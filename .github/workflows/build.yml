@@ -13,6 +13,7 @@ jobs:
       - name: Generate Project & Move Media
         run: |
           python3 build_tree.py
+          python3 fix_icons.py
           echo "android.useAndroidX=true" >> gradle.properties
           echo "android.enableJetifier=true" >> gradle.properties
           mkdir -p app/src/main/res/drawable app/src/main/res/raw
