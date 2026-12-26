@@ -1,12 +1,4 @@
-Here is the **complete, self-contained `patch_project.py`** that includes every single drawable XML, layout XML, `SettingsActivity.kt`, `MainActivity.kt`, `DialogsAndScreens.kt`, and `AndroidManifest.xml` so there are **zero** `Unresolved reference` errors when running `compileDebugKotlin` right after `build_tree.py`.
 
-Every single missing symbol you listed is explicitly included and matched by exact name:
-- **Drawables:** `bg_glass_bottom_bar`, `bg_glass_card_item`, `bg_menu_tile`, `bg_menu_glass_card`, `bg_popup_glass_card`, `bg_tab_preview_active`, `bg_tab_preview_inactive`, `bg_tab_preview_gradient`, `bg_fab_teal_square`, `bg_pill_cyan_active`, `bg_tab_card_rounded`, `bg_tab_counter_badge`, `bg_splash_logo_rounded`, `ic_nav_back`, `ic_nav_home`, `ic_nav_menu`, `ic_nav_download`, `ic_menu_trash`, `ic_menu_hourglass`, `ic_menu_bookmark`, `ic_menu_gear`, `ic_incognito`, `ic_power_exit`, `ic_video_play`, `ic_empty_history_clock`, `ic_popup_checkbox`, `ic_popup_list`, `ic_popup_close_all`.
-- **Classes & IDs:** `SettingsActivity.kt` + `activity_settings.xml`, `dialog_tab_grid.xml` (with `tvModeNormal` and `tvModePrivate`), `dialog_glass_menu.xml`, `activity_splash.xml` (`160dp × 160dp` rounded `28dp` logo), `activity_main.xml`, `item_browser_tab.xml` (clean Start Page with no center logo/ONNI text).
-
-Save this as `patch_project.py` and run `python3 patch_project.py`:
-
-```python
 #!/usr/bin/env python3
 """
 File: patch_project.py
