@@ -4,7 +4,8 @@ File: build_tree.py
 Project: Onni Browser (com.onni.browser)
 Purpose: 100% self-contained generator that creates the complete, zero-error
          Android Kotlin project for Onni Browser (minSdk 24, targetSdk 34,
-         Gradle Kotlin DSL, ViewBinding enabled) with all 6 critical fixes.
+         Gradle Kotlin DSL, ViewBinding enabled) with all visual and animation
+         bug fixes applied.
 """
 
 from pathlib import Path
@@ -21,7 +22,7 @@ FILES: dict[str, str] = {
 
 ## Architecture
 - `SplashActivity`: Pure `#000000` background with full-width 1:1 `ic_onni_logo` zoom-in reveal.
-- `MainActivity`: ViewPager2 (`isUserInputEnabled = false`) driven by `SwipeableBottomBar` fake-drag, keyboard auto-popup suppression, full-screen WebView video (`onShowCustomView`), JS `OnniBridge` video watch-history tracking, ad/cookie/popup shield, and smart `onCreateWindow` confirmation prompt.
+- `MainActivity`: Full-width ViewPager2 (`isUserInputEnabled = false`, 0px neighbor peek when idle) driven by `SwipeableBottomBar` fake-drag with smooth 280ms `DecelerateInterpolator` transitions, keyboard auto-popup suppression, full-screen WebView video (`onShowCustomView`), JS `OnniBridge` video watch-history tracking, ad/cookie/popup shield, and smart `onCreateWindow` confirmation prompt.
 - `SwipeableBottomBar`: Custom `LinearLayout` overriding `onInterceptTouchEvent` for smooth horizontal tab swipes while keeping icon taps responsive.
 - `SettingsActivity`: Full-screen dark-glass Settings page.
 - `DialogsAndScreens`: Shield/Ad-Block page, Glass Menu, 2-column Tab Switcher, 2-page Dual History (`Site History` / `Watch History`), Bookmarks page, Downloads page, and 11-option Long-Press sheet.
@@ -593,6 +594,22 @@ jobs:
             android:layout_height="match_parent"
             android:background="#4412151E" />
 
+        <TextView
+            android:id="@+id/tvStartHeaderTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|center_horizontal"
+            android:layout_marginTop="44dp"
+            android:letterSpacing="0.28"
+            android:shadowColor="#80000000"
+            android:shadowDx="0"
+            android:shadowDy="2"
+            android:shadowRadius="8"
+            android:text="ONNI"
+            android:textColor="#E6FFFFFF"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
         <EditText
             android:id="@+id/etStartSearch"
             android:layout_width="match_parent"
@@ -703,6 +720,9 @@ jobs:
             android:layout_width="0dp"
             android:layout_height="0dp"
             android:background="#0D0F14"
+            android:clipChildren="true"
+            android:clipToPadding="true"
+            android:paddingHorizontal="0dp"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
@@ -1660,6 +1680,9 @@ class SettingsActivity : AppCompatActivity() {
  */
 package com.onni.browser
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.content.ClipData
@@ -1721,6 +1744,7 @@ class MainActivity : AppCompatActivity() {
     private val webViewCache = mutableMapOf<String, WebView>()
     private var customVideoView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
+    private var isEdgeAnimating = false
 
     private val settingsLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -1815,21 +1839,69 @@ class MainActivity : AppCompatActivity() {
         WindowInsetsControllerCompat(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
     }
 
+    private fun smoothScrollToTab(targetItem: Int, durationMs: Long = 280L) {
+        val pager = binding.tabViewPager
+        if (targetItem !in activeTabs.indices) return
+        val distance = (targetItem - pager.currentItem) * pager.width
+        if (distance == 0 || pager.width == 0) {
+            pager.setCurrentItem(targetItem, false)
+            isEdgeAnimating = false
+            return
+        }
+        val animator = ValueAnimator.ofInt(0, distance)
+        var previousValue = 0
+        animator.duration = durationMs
+        animator.interpolator = DecelerateInterpolator(1.6f)
+        animator.addUpdateListener { va ->
+            val currentValue = va.animatedValue as Int
+            val step = -(currentValue - previousValue).toFloat()
+            previousValue = currentValue
+            if (pager.isFakeDragging) {
+                pager.fakeDragBy(step)
+            }
+        }
+        animator.addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationStart(animation: Animator) {
+                pager.beginFakeDrag()
+            }
+            override fun onAnimationEnd(animation: Animator) {
+                if (pager.isFakeDragging) pager.endFakeDrag()
+                pager.post { pager.requestTransform() }
+                isEdgeAnimating = false
+                updateChromeUI()
+            }
+            override fun onAnimationCancel(animation: Animator) {
+                if (pager.isFakeDragging) pager.endFakeDrag()
+                isEdgeAnimating = false
+            }
+        })
+        animator.start()
+    }
+
     private fun setupViewPager() {
+        val gapPx = (12f * resources.displayMetrics.density)
         tabAdapter = TabPagerAdapter()
         binding.tabViewPager.adapter = tabAdapter
         binding.tabViewPager.offscreenPageLimit = 2
         binding.tabViewPager.isUserInputEnabled = false
         binding.tabViewPager.setBackgroundColor(Color.parseColor("#0D0F14"))
 
+        // Strict 0px neighbor peek when idle; apply scale (0.94f) & 12dp dark gap ONLY while position != 0f
         binding.tabViewPager.setPageTransformer { page, position ->
-            val absPos = abs(position).coerceAtMost(1f)
-            val eased = DecelerateInterpolator().getInterpolation(absPos)
-            val scale = 1f - (0.06f * eased)
-            page.scaleY = scale
-            page.scaleX = scale
-            page.translationX = -position * 26f
-            page.alpha = 1f - (0.16f * eased)
+            if (position == 0f) {
+                page.scaleX = 1f
+                page.scaleY = 1f
+                page.translationX = 0f
+                page.alpha = 1f
+            } else {
+                val absPos = abs(position).coerceAtMost(1f)
+                val eased = DecelerateInterpolator().getInterpolation(absPos)
+                val scale = 1f - (0.06f * eased)
+                page.scaleX = scale
+                page.scaleY = scale
+                page.translationX = -position * gapPx
+                page.alpha = 1f - (0.14f * eased)
+            }
         }
 
         binding.tabViewPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
@@ -1843,24 +1915,35 @@ class MainActivity : AppCompatActivity() {
     private fun setupBottomBarSwipeGesture() {
         var fakeDragging = false
         binding.bottomNavBar.onDragStart = {
-            hideKeyboardAndClearFocus()
-            fakeDragging = binding.tabViewPager.beginFakeDrag()
-            fakeDragging
+            if (isEdgeAnimating) {
+                false
+            } else {
+                hideKeyboardAndClearFocus()
+                fakeDragging = binding.tabViewPager.beginFakeDrag()
+                fakeDragging
+            }
         }
         binding.bottomNavBar.onDragBy = { dx ->
-            if (fakeDragging) binding.tabViewPager.fakeDragBy(dx)
+            if (fakeDragging && !isEdgeAnimating) binding.tabViewPager.fakeDragBy(dx)
         }
         binding.bottomNavBar.onDragEnd = { totalDx ->
             if (fakeDragging) {
                 binding.tabViewPager.endFakeDrag()
                 fakeDragging = false
             }
+            if (isEdgeAnimating) return@onDragEnd
             val current = binding.tabViewPager.currentItem
             val threshold = 110f
             if (totalDx < -threshold && current == activeTabs.lastIndex) {
-                createNewTab(isPrivate = isPrivateMode, switchTo = true)
+                isEdgeAnimating = true
+                createNewTab(isPrivate = isPrivateMode, switchTo = false, insertAtStart = false)
+                val newIndex = activeTabs.lastIndex
+                binding.tabViewPager.post { smoothScrollToTab(newIndex, 280L) }
             } else if (totalDx > threshold && current == 0) {
-                createNewTab(isPrivate = isPrivateMode, switchTo = true, insertAtStart = true)
+                isEdgeAnimating = true
+                createNewTab(isPrivate = isPrivateMode, switchTo = false, insertAtStart = true)
+                binding.tabViewPager.setCurrentItem(1, false)
+                binding.tabViewPager.post { smoothScrollToTab(0, 280L) }
             }
         }
     }
@@ -1932,6 +2015,7 @@ class MainActivity : AppCompatActivity() {
         tab.url = url; tab.isStartPage = false; tab.lastUpdated = System.currentTimeMillis()
         hideKeyboardAndClearFocus()
         tabAdapter.notifyItemChanged(binding.tabViewPager.currentItem)
+        binding.tabViewPager.post { binding.tabViewPager.requestTransform() }
         updateChromeUI()
     }
 
@@ -1940,11 +2024,19 @@ class MainActivity : AppCompatActivity() {
         tab.isStartPage = true; tab.title = "Start Page"; tab.url = ""
         hideKeyboardAndClearFocus()
         tabAdapter.notifyItemChanged(binding.tabViewPager.currentItem)
+        binding.tabViewPager.post { binding.tabViewPager.requestTransform() }
         updateChromeUI()
     }
 
-    fun createNewTab(url: String? = null, isPrivate: Boolean = false, switchTo: Boolean = true, insertAtStart: Boolean = false) {
+    fun createNewTab(
+        url: String? = null,
+        isPrivate: Boolean = false,
+        switchTo: Boolean = true,
+        insertAtStart: Boolean = false
+    ) {
+        val switchingMode = switchTo && (isPrivateMode != isPrivate)
         if (switchTo) isPrivateMode = isPrivate
+
         val targetList = if (isPrivate) privateTabs else normalTabs
         val newTab = BrowserTab(
             url = url ?: "",
@@ -1953,11 +2045,21 @@ class MainActivity : AppCompatActivity() {
             isDesktopMode = storage.getSettings().desktopModeDefault,
             isStartPage = url.isNullOrBlank()
         )
-        if (insertAtStart) targetList.add(0, newTab) else targetList.add(newTab)
-        tabAdapter.notifyDataSetChanged()
-        if (switchTo) {
+        val insertIndex = if (insertAtStart) 0 else targetList.size
+        targetList.add(insertIndex, newTab)
+
+        if (switchingMode) {
+            tabAdapter.notifyDataSetChanged()
             hideKeyboardAndClearFocus()
-            binding.tabViewPager.setCurrentItem(if (insertAtStart) 0 else targetList.lastIndex, true)
+            binding.tabViewPager.setCurrentItem(insertIndex, false)
+            binding.tabViewPager.post { binding.tabViewPager.requestTransform() }
+        } else if (isPrivate == isPrivateMode) {
+            tabAdapter.notifyItemInserted(insertIndex)
+            binding.tabViewPager.post { binding.tabViewPager.requestTransform() }
+            if (switchTo) {
+                hideKeyboardAndClearFocus()
+                binding.tabViewPager.post { smoothScrollToTab(insertIndex, 280L) }
+            }
         }
         updateChromeUI()
     }
@@ -1971,6 +2073,7 @@ class MainActivity : AppCompatActivity() {
         if (index in activeTabs.indices) {
             hideKeyboardAndClearFocus()
             binding.tabViewPager.setCurrentItem(index, false)
+            binding.tabViewPager.post { binding.tabViewPager.requestTransform() }
         }
         updateChromeUI()
     }
@@ -1980,8 +2083,13 @@ class MainActivity : AppCompatActivity() {
         if (index !in list.indices) return
         val removed = list.removeAt(index)
         webViewCache.remove(removed.id)?.destroy()
-        if (list.isEmpty()) list.add(BrowserTab(isPrivate = privateList))
-        tabAdapter.notifyDataSetChanged()
+        if (list.isEmpty()) {
+            list.add(BrowserTab(isPrivate = privateList))
+            if (privateList == isPrivateMode) tabAdapter.notifyDataSetChanged()
+        } else if (privateList == isPrivateMode) {
+            tabAdapter.notifyItemRemoved(index)
+        }
+        binding.tabViewPager.post { binding.tabViewPager.requestTransform() }
         updateChromeUI()
     }
 
@@ -1990,7 +2098,8 @@ class MainActivity : AppCompatActivity() {
         list.forEach { webViewCache.remove(it.id)?.destroy() }
         list.clear()
         list.add(BrowserTab(isPrivate = privateList))
-        tabAdapter.notifyDataSetChanged()
+        if (privateList == isPrivateMode) tabAdapter.notifyDataSetChanged()
+        binding.tabViewPager.post { binding.tabViewPager.requestTransform() }
         updateChromeUI()
     }
 
@@ -2053,31 +2162,29 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun injectVideoObserver(webView: WebView?) {
-        val js = """
-            (function() {
-                if (window.__onniVideoHooked) return;
-                window.__onniVideoHooked = true;
-                function bindVideo(v) {
-                    if (v.__onniBound) return;
-                    v.__onniBound = true;
-                    var handler = function() {
-                        try {
-                            var src = v.currentSrc || window.location.href;
-                            if (window.OnniBridge && window.OnniBridge.onVideoPlayed) {
-                                window.OnniBridge.onVideoPlayed(document.title || src, window.location.href);
-                            }
-                        } catch(e) {}
-                    };
-                    v.addEventListener('play', handler, { passive: true });
-                    v.addEventListener('playing', handler, { passive: true });
-                }
-                document.querySelectorAll('video').forEach(bindVideo);
-                var mo = new MutationObserver(function() {
-                    document.querySelectorAll('video').forEach(bindVideo);
-                });
-                mo.observe(document.documentElement || document.body, { childList: true, subtree: true });
-            })();
-        """.trimIndent()
+        val js = "(function(){" +
+            "if(window.__onniVideoHooked)return;" +
+            "window.__onniVideoHooked=true;" +
+            "function bindVideo(v){" +
+            "if(v.__onniBound)return;" +
+            "v.__onniBound=true;" +
+            "var handler=function(){" +
+            "try{" +
+            "var src=v.currentSrc||window.location.href;" +
+            "if(window.OnniBridge&&window.OnniBridge.onVideoPlayed){" +
+            "window.OnniBridge.onVideoPlayed(document.title||src,window.location.href);" +
+            "}" +
+            "}catch(e){}" +
+            "};" +
+            "v.addEventListener('play',handler,{passive:true});" +
+            "v.addEventListener('playing',handler,{passive:true});" +
+            "}" +
+            "document.querySelectorAll('video').forEach(bindVideo);" +
+            "var mo=new MutationObserver(function(){" +
+            "document.querySelectorAll('video').forEach(bindVideo);" +
+            "});" +
+            "mo.observe(document.documentElement||document.body,{childList:true,subtree:true});" +
+            "})();"
         webView?.evaluateJavascript(js, null)
     }
 
