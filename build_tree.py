@@ -2,19 +2,17 @@
 """
 File: build_tree.py
 Project: Onni Browser (com.onni.browser)
-Purpose: 100% self-contained generator that creates the complete, zero-error
-         Android Kotlin project for Onni Browser (minSdk 24, targetSdk 34,
-         Gradle Kotlin DSL, ViewBinding enabled) with all visual and animation
-         bug fixes applied.
+Purpose: 100% self-contained generator creating a complete, zero-error Android
+         Kotlin project (minSdk 24, targetSdk 34, Gradle Kotlin DSL, ViewBinding).
 """
 
 from pathlib import Path
 
 FILES: dict[str, str] = {
     "PROJECT_BLUEPRINT.md": """# Onni Browser — Project Blueprint
-**Package:** `com.onni.browser`  
-**Language:** Kotlin  
-**Min SDK:** 24 (Android 7.0) | **Target SDK:** 34 (Android 14)  
+**Package:** `com.onni.browser`
+**Language:** Kotlin
+**Min SDK:** 24 (Android 7.0) | **Target SDK:** 34 (Android 14)
 
 ## Required Binary Assets
 - `app/src/main/res/drawable/ic_onni_logo.png` (App launcher icon & full-width SplashActivity logo)
@@ -22,7 +20,7 @@ FILES: dict[str, str] = {
 
 ## Architecture
 - `SplashActivity`: Pure `#000000` background with full-width 1:1 `ic_onni_logo` zoom-in reveal.
-- `MainActivity`: Full-width ViewPager2 (`isUserInputEnabled = false`, 0px neighbor peek when idle) driven by `SwipeableBottomBar` fake-drag with smooth 280ms `DecelerateInterpolator` transitions, keyboard auto-popup suppression, full-screen WebView video (`onShowCustomView`), JS `OnniBridge` video watch-history tracking, ad/cookie/popup shield, and smart `onCreateWindow` confirmation prompt.
+- `MainActivity`: Zero-peek full-width ViewPager2 (`isUserInputEnabled = false`) driven by `SwipeableBottomBar` fake-drag with smooth 280ms `DecelerateInterpolator` transitions, keyboard auto-popup suppression, full-screen WebView video (`onShowCustomView`), JS `OnniBridge` video watch-history tracking, ad/cookie/popup shield, and smart `onCreateWindow` confirmation prompt.
 - `SwipeableBottomBar`: Custom `LinearLayout` overriding `onInterceptTouchEvent` for smooth horizontal tab swipes while keeping icon taps responsive.
 - `SettingsActivity`: Full-screen dark-glass Settings page.
 - `DialogsAndScreens`: Shield/Ad-Block page, Glass Menu, 2-column Tab Switcher, 2-page Dual History (`Site History` / `Watch History`), Bookmarks page, Downloads page, and 11-option Long-Press sheet.
@@ -818,7 +816,6 @@ jobs:
         </com.onni.browser.SwipeableBottomBar>
     </androidx.constraintlayout.widget.ConstraintLayout>
 
-    <!-- Full-Screen Video Container for WebChromeClient.onShowCustomView -->
     <FrameLayout
         android:id="@+id/fullscreenVideoContainer"
         android:layout_width="match_parent"
@@ -1036,7 +1033,8 @@ jobs:
         android:id="@+id/rvTabGrid"
         android:layout_width="0dp"
         android:layout_height="0dp"
-        android:clipToPadding="false"
+        android:clipChildren="true"
+        android:clipToPadding="true"
         android:padding="10dp"
         app:layout_constraintBottom_toTopOf="@id/tabsBottomBar"
         app:layout_constraintEnd_toEndOf="parent"
@@ -1369,12 +1367,17 @@ class BrowserStorage(context: Context) {
         val list = getHistory(entry.isVideo).toMutableList()
         list.removeAll { it.url == entry.url }
         list.add(0, entry)
-        if (list.size > MAX_HISTORY_ITEMS) list.subList(MAX_HISTORY_ITEMS, list.size).clear()
+        if (list.size > MAX_HISTORY_ITEMS) {
+            list.subList(MAX_HISTORY_ITEMS, list.size).clear()
+        }
         val arr = JSONArray()
         list.forEach {
             arr.put(JSONObject().apply {
-                put("id", it.id); put("title", it.title); put("url", it.url)
-                put("timestamp", it.timestamp); put("isVideo", it.isVideo)
+                put("id", it.id)
+                put("title", it.title)
+                put("url", it.url)
+                put("timestamp", it.timestamp)
+                put("isVideo", it.isVideo)
             })
         }
         prefs.edit().putString(key, arr.toString()).apply()
@@ -1403,7 +1406,9 @@ class BrowserStorage(context: Context) {
         list.add(0, entry)
         val arr = JSONArray()
         list.forEach {
-            arr.put(JSONObject().apply { put("id", it.id); put("title", it.title); put("url", it.url); put("createdAt", it.createdAt) })
+            arr.put(JSONObject().apply {
+                put("id", it.id); put("title", it.title); put("url", it.url); put("createdAt", it.createdAt)
+            })
         }
         prefs.edit().putString(KEY_BOOKMARKS, arr.toString()).apply()
     }
@@ -1412,7 +1417,9 @@ class BrowserStorage(context: Context) {
         val list = getBookmarks().filterNot { it.url == url }
         val arr = JSONArray()
         list.forEach {
-            arr.put(JSONObject().apply { put("id", it.id); put("title", it.title); put("url", it.url); put("createdAt", it.createdAt) })
+            arr.put(JSONObject().apply {
+                put("id", it.id); put("title", it.title); put("url", it.url); put("createdAt", it.createdAt)
+            })
         }
         prefs.edit().putString(KEY_BOOKMARKS, arr.toString()).apply()
     }
@@ -1444,7 +1451,9 @@ class BrowserStorage(context: Context) {
     private fun saveDownloads(list: List<DownloadEntry>) {
         val arr = JSONArray()
         list.forEach {
-            arr.put(JSONObject().apply { put("id", it.id); put("fileName", it.fileName); put("url", it.url); put("timestamp", it.timestamp) })
+            arr.put(JSONObject().apply {
+                put("id", it.id); put("fileName", it.fileName); put("url", it.url); put("timestamp", it.timestamp)
+            })
         }
         prefs.edit().putString(KEY_DOWNLOADS, arr.toString()).apply()
     }
@@ -1549,7 +1558,10 @@ class SwipeableBottomBar @JvmOverloads constructor(
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                downX = ev.rawX; downY = ev.rawY; lastX = ev.rawX; isDragging = false
+                downX = ev.rawX
+                downY = ev.rawY
+                lastX = ev.rawX
+                isDragging = false
             }
             MotionEvent.ACTION_MOVE -> {
                 val dx = ev.rawX - downX
@@ -1560,7 +1572,9 @@ class SwipeableBottomBar @JvmOverloads constructor(
                     return true
                 }
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> isDragging = false
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                isDragging = false
+            }
         }
         return super.onInterceptTouchEvent(ev)
     }
@@ -1628,7 +1642,8 @@ class SettingsActivity : AppCompatActivity() {
 
         binding.btnSettingsBack.setOnClickListener { finish() }
         binding.rowOpenShield.setOnClickListener {
-            setResult(RESULT_OK, Intent().putExtra("action", "shield")); finish()
+            setResult(RESULT_OK, Intent().putExtra("action", "shield"))
+            finish()
         }
         binding.switchDesktopDefault.setOnCheckedChangeListener { _, checked ->
             storage.saveSettings(storage.getSettings().copy(desktopModeDefault = checked))
@@ -1646,20 +1661,26 @@ class SettingsActivity : AppCompatActivity() {
                 .setTitle("Theme")
                 .setItems(themes) { _, idx ->
                     binding.tvThemeModeValue.text = themes[idx]
-                    binding.settingsRoot.setBackgroundColor(if (idx == 1) Color.BLACK else Color.parseColor("#141720"))
+                    binding.settingsRoot.setBackgroundColor(
+                        if (idx == 1) Color.BLACK else Color.parseColor("#141720")
+                    )
                 }.show()
         }
         binding.rowSearchHistory.setOnClickListener {
-            setResult(RESULT_OK, Intent().putExtra("action", "history")); finish()
+            setResult(RESULT_OK, Intent().putExtra("action", "history"))
+            finish()
         }
         binding.rowVideoHistory.setOnClickListener {
-            setResult(RESULT_OK, Intent().putExtra("action", "video_history")); finish()
+            setResult(RESULT_OK, Intent().putExtra("action", "video_history"))
+            finish()
         }
         binding.rowBookmarks.setOnClickListener {
-            setResult(RESULT_OK, Intent().putExtra("action", "bookmarks")); finish()
+            setResult(RESULT_OK, Intent().putExtra("action", "bookmarks"))
+            finish()
         }
         binding.rowDownloads.setOnClickListener {
-            setResult(RESULT_OK, Intent().putExtra("action", "downloads")); finish()
+            setResult(RESULT_OK, Intent().putExtra("action", "downloads"))
+            finish()
         }
         binding.rowClearHistory.setOnClickListener {
             storage.clearHistory()
@@ -1674,7 +1695,7 @@ class SettingsActivity : AppCompatActivity() {
 }
 """,
 
-    "app/src/main/java/com/onni/browser/MainActivity.kt": '''/**
+    "app/src/main/java/com/onni/browser/MainActivity.kt": r'''/**
  * File: app/src/main/java/com/onni/browser/MainActivity.kt
  * Project: Onni Browser (com.onni.browser)
  */
@@ -1770,10 +1791,11 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun onVideoPlayed(title: String?, url: String?) {
             val cleanUrl = (url ?: "").trim()
-            if (cleanUrl.isBlank() || tab.isPrivate || !cleanUrl.startsWith("http")) return
-            val cleanTitle = if (!title.isNullOrBlank()) title.trim() else tab.title.ifBlank { cleanUrl }
-            runOnUiThread {
-                storage.addHistory(HistoryEntry(title = cleanTitle, url = cleanUrl, isVideo = true))
+            if (cleanUrl.isNotBlank() && !tab.isPrivate && cleanUrl.startsWith("http")) {
+                val cleanTitle = if (!title.isNullOrBlank()) title.trim() else tab.title.ifBlank { cleanUrl }
+                runOnUiThread {
+                    storage.addHistory(HistoryEntry(title = cleanTitle, url = cleanUrl, isVideo = true))
+                }
             }
         }
     }
@@ -1794,7 +1816,11 @@ class MainActivity : AppCompatActivity() {
         setupBottomBarSwipeGesture()
         setupBackNavigation()
 
-        intent?.data?.toString()?.let { if (it.startsWith("http")) loadUrlInCurrentTab(it) }
+        intent?.data?.toString()?.let { extUrl ->
+            if (extUrl.startsWith("http")) {
+                loadUrlInCurrentTab(extUrl)
+            }
+        }
         hideKeyboardAndClearFocus()
         updateChromeUI()
     }
@@ -1812,70 +1838,78 @@ class MainActivity : AppCompatActivity() {
     private fun enterFullscreenVideo(view: View, callback: WebChromeClient.CustomViewCallback) {
         if (customVideoView != null) {
             callback.onCustomViewHidden()
-            return
-        }
-        customVideoView = view
-        customViewCallback = callback
-        binding.fullscreenVideoContainer.removeAllViews()
-        binding.fullscreenVideoContainer.addView(view)
-        binding.fullscreenVideoContainer.visibility = View.VISIBLE
-        binding.mainRoot.visibility = View.GONE
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        WindowInsetsControllerCompat(window, window.decorView).let { controller ->
-            controller.hide(WindowInsetsCompat.Type.systemBars())
-            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        } else {
+            customVideoView = view
+            customViewCallback = callback
+            binding.fullscreenVideoContainer.removeAllViews()
+            binding.fullscreenVideoContainer.addView(view)
+            binding.fullscreenVideoContainer.visibility = View.VISIBLE
+            binding.mainRoot.visibility = View.GONE
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            WindowInsetsControllerCompat(window, window.decorView).let { controller ->
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+                controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
         }
     }
 
     private fun exitFullscreenVideo() {
-        if (customVideoView == null) return
-        binding.fullscreenVideoContainer.visibility = View.GONE
-        binding.fullscreenVideoContainer.removeAllViews()
-        binding.mainRoot.visibility = View.VISIBLE
-        customVideoView = null
-        customViewCallback?.onCustomViewHidden()
-        customViewCallback = null
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        WindowInsetsControllerCompat(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
+        if (customVideoView != null) {
+            binding.fullscreenVideoContainer.visibility = View.GONE
+            binding.fullscreenVideoContainer.removeAllViews()
+            binding.mainRoot.visibility = View.VISIBLE
+            customVideoView = null
+            customViewCallback?.onCustomViewHidden()
+            customViewCallback = null
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            WindowInsetsControllerCompat(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
+        }
     }
 
     private fun smoothScrollToTab(targetItem: Int, durationMs: Long = 280L) {
         val pager = binding.tabViewPager
-        if (targetItem !in activeTabs.indices) return
-        val distance = (targetItem - pager.currentItem) * pager.width
-        if (distance == 0 || pager.width == 0) {
-            pager.setCurrentItem(targetItem, false)
+        if (targetItem !in activeTabs.indices) {
             isEdgeAnimating = false
-            return
-        }
-        val animator = ValueAnimator.ofInt(0, distance)
-        var previousValue = 0
-        animator.duration = durationMs
-        animator.interpolator = DecelerateInterpolator(1.6f)
-        animator.addUpdateListener { va ->
-            val currentValue = va.animatedValue as Int
-            val step = -(currentValue - previousValue).toFloat()
-            previousValue = currentValue
-            if (pager.isFakeDragging) {
-                pager.fakeDragBy(step)
-            }
-        }
-        animator.addListener(object : AnimatorListenerAdapter() {
-            override fun onAnimationStart(animation: Animator) {
-                pager.beginFakeDrag()
-            }
-            override fun onAnimationEnd(animation: Animator) {
-                if (pager.isFakeDragging) pager.endFakeDrag()
-                pager.post { pager.requestTransform() }
+        } else {
+            val distance = (targetItem - pager.currentItem) * pager.width
+            if (distance == 0 || pager.width == 0) {
+                pager.setCurrentItem(targetItem, false)
                 isEdgeAnimating = false
-                updateChromeUI()
+            } else {
+                val animator = ValueAnimator.ofInt(0, distance)
+                var previousValue = 0
+                animator.duration = durationMs
+                animator.interpolator = DecelerateInterpolator(1.6f)
+                animator.addUpdateListener { va ->
+                    val currentValue = va.animatedValue as Int
+                    val step = -(currentValue - previousValue).toFloat()
+                    previousValue = currentValue
+                    if (pager.isFakeDragging) {
+                        pager.fakeDragBy(step)
+                    }
+                }
+                animator.addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationStart(animation: Animator) {
+                        pager.beginFakeDrag()
+                    }
+                    override fun onAnimationEnd(animation: Animator) {
+                        if (pager.isFakeDragging) {
+                            pager.endFakeDrag()
+                        }
+                        pager.post { pager.requestTransform() }
+                        isEdgeAnimating = false
+                        updateChromeUI()
+                    }
+                    override fun onAnimationCancel(animation: Animator) {
+                        if (pager.isFakeDragging) {
+                            pager.endFakeDrag()
+                        }
+                        isEdgeAnimating = false
+                    }
+                })
+                animator.start()
             }
-            override fun onAnimationCancel(animation: Animator) {
-                if (pager.isFakeDragging) pager.endFakeDrag()
-                isEdgeAnimating = false
-            }
-        })
-        animator.start()
+        }
     }
 
     private fun setupViewPager() {
@@ -1886,7 +1920,6 @@ class MainActivity : AppCompatActivity() {
         binding.tabViewPager.isUserInputEnabled = false
         binding.tabViewPager.setBackgroundColor(Color.parseColor("#0D0F14"))
 
-        // Strict 0px neighbor peek when idle; apply scale (0.94f) & 12dp dark gap ONLY while position != 0f
         binding.tabViewPager.setPageTransformer { page, position ->
             if (position == 0f) {
                 page.scaleX = 1f
@@ -1924,26 +1957,29 @@ class MainActivity : AppCompatActivity() {
             }
         }
         binding.bottomNavBar.onDragBy = { dx ->
-            if (fakeDragging && !isEdgeAnimating) binding.tabViewPager.fakeDragBy(dx)
+            if (fakeDragging && !isEdgeAnimating) {
+                binding.tabViewPager.fakeDragBy(dx)
+            }
         }
         binding.bottomNavBar.onDragEnd = { totalDx ->
             if (fakeDragging) {
                 binding.tabViewPager.endFakeDrag()
                 fakeDragging = false
             }
-            if (isEdgeAnimating) return@onDragEnd
-            val current = binding.tabViewPager.currentItem
-            val threshold = 110f
-            if (totalDx < -threshold && current == activeTabs.lastIndex) {
-                isEdgeAnimating = true
-                createNewTab(isPrivate = isPrivateMode, switchTo = false, insertAtStart = false)
-                val newIndex = activeTabs.lastIndex
-                binding.tabViewPager.post { smoothScrollToTab(newIndex, 280L) }
-            } else if (totalDx > threshold && current == 0) {
-                isEdgeAnimating = true
-                createNewTab(isPrivate = isPrivateMode, switchTo = false, insertAtStart = true)
-                binding.tabViewPager.setCurrentItem(1, false)
-                binding.tabViewPager.post { smoothScrollToTab(0, 280L) }
+            if (!isEdgeAnimating) {
+                val current = binding.tabViewPager.currentItem
+                val threshold = 110f
+                if (totalDx < -threshold && current == activeTabs.lastIndex) {
+                    isEdgeAnimating = true
+                    createNewTab(isPrivate = isPrivateMode, switchTo = false, insertAtStart = false)
+                    val newIndex = activeTabs.lastIndex
+                    binding.tabViewPager.post { smoothScrollToTab(newIndex, 280L) }
+                } else if (totalDx > threshold && current == 0) {
+                    isEdgeAnimating = true
+                    createNewTab(isPrivate = isPrivateMode, switchTo = false, insertAtStart = true)
+                    binding.tabViewPager.setCurrentItem(1, false)
+                    binding.tabViewPager.post { smoothScrollToTab(0, 280L) }
+                }
             }
         }
     }
@@ -1957,7 +1993,9 @@ class MainActivity : AppCompatActivity() {
                     loadUrlInCurrentTab(resolveUrl(input))
                 }
                 true
-            } else false
+            } else {
+                false
+            }
         }
         binding.btnReload.setOnClickListener { currentWebView()?.reload() }
     }
@@ -1965,7 +2003,11 @@ class MainActivity : AppCompatActivity() {
     private fun setupBottomBar() {
         binding.btnBack.setOnClickListener {
             val wv = currentWebView()
-            if (wv != null && wv.canGoBack()) wv.goBack() else showStartPageInCurrentTab()
+            if (wv != null && wv.canGoBack()) {
+                wv.goBack()
+            } else {
+                showStartPageInCurrentTab()
+            }
         }
         binding.btnHome.setOnClickListener { showStartPageInCurrentTab() }
         binding.btnMenu.setOnClickListener {
@@ -1988,13 +2030,18 @@ class MainActivity : AppCompatActivity() {
             override fun handleOnBackPressed() {
                 if (customVideoView != null) {
                     exitFullscreenVideo()
-                    return
+                } else {
+                    val wv = currentWebView()
+                    val tab = currentTab()
+                    if (tab != null && !tab.isStartPage && wv?.canGoBack() == true) {
+                        wv.goBack()
+                    } else if (tab != null && !tab.isStartPage) {
+                        showStartPageInCurrentTab()
+                    } else {
+                        isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                    }
                 }
-                val wv = currentWebView()
-                val tab = currentTab()
-                if (tab != null && !tab.isStartPage && wv?.canGoBack() == true) wv.goBack()
-                else if (tab != null && !tab.isStartPage) showStartPageInCurrentTab()
-                else { isEnabled = false; onBackPressedDispatcher.onBackPressed() }
             }
         })
     }
@@ -2011,21 +2058,29 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun loadUrlInCurrentTab(url: String) {
-        val tab = currentTab() ?: return
-        tab.url = url; tab.isStartPage = false; tab.lastUpdated = System.currentTimeMillis()
-        hideKeyboardAndClearFocus()
-        tabAdapter.notifyItemChanged(binding.tabViewPager.currentItem)
-        binding.tabViewPager.post { binding.tabViewPager.requestTransform() }
-        updateChromeUI()
+        val tab = currentTab()
+        if (tab != null) {
+            tab.url = url
+            tab.isStartPage = false
+            tab.lastUpdated = System.currentTimeMillis()
+            hideKeyboardAndClearFocus()
+            tabAdapter.notifyItemChanged(binding.tabViewPager.currentItem)
+            binding.tabViewPager.post { binding.tabViewPager.requestTransform() }
+            updateChromeUI()
+        }
     }
 
     private fun showStartPageInCurrentTab() {
-        val tab = currentTab() ?: return
-        tab.isStartPage = true; tab.title = "Start Page"; tab.url = ""
-        hideKeyboardAndClearFocus()
-        tabAdapter.notifyItemChanged(binding.tabViewPager.currentItem)
-        binding.tabViewPager.post { binding.tabViewPager.requestTransform() }
-        updateChromeUI()
+        val tab = currentTab()
+        if (tab != null) {
+            tab.isStartPage = true
+            tab.title = "Start Page"
+            tab.url = ""
+            hideKeyboardAndClearFocus()
+            tabAdapter.notifyItemChanged(binding.tabViewPager.currentItem)
+            binding.tabViewPager.post { binding.tabViewPager.requestTransform() }
+            updateChromeUI()
+        }
     }
 
     fun createNewTab(
@@ -2035,7 +2090,9 @@ class MainActivity : AppCompatActivity() {
         insertAtStart: Boolean = false
     ) {
         val switchingMode = switchTo && (isPrivateMode != isPrivate)
-        if (switchTo) isPrivateMode = isPrivate
+        if (switchTo) {
+            isPrivateMode = isPrivate
+        }
 
         val targetList = if (isPrivate) privateTabs else normalTabs
         val newTab = BrowserTab(
@@ -2067,7 +2124,9 @@ class MainActivity : AppCompatActivity() {
     fun switchToTab(index: Int, privateList: Boolean) {
         if (isPrivateMode != privateList) {
             isPrivateMode = privateList
-            if (isPrivateMode && privateTabs.isEmpty()) privateTabs.add(BrowserTab(isPrivate = true))
+            if (isPrivateMode && privateTabs.isEmpty()) {
+                privateTabs.add(BrowserTab(isPrivate = true))
+            }
             tabAdapter.notifyDataSetChanged()
         }
         if (index in activeTabs.indices) {
@@ -2080,17 +2139,20 @@ class MainActivity : AppCompatActivity() {
 
     fun closeTab(index: Int, privateList: Boolean) {
         val list = if (privateList) privateTabs else normalTabs
-        if (index !in list.indices) return
-        val removed = list.removeAt(index)
-        webViewCache.remove(removed.id)?.destroy()
-        if (list.isEmpty()) {
-            list.add(BrowserTab(isPrivate = privateList))
-            if (privateList == isPrivateMode) tabAdapter.notifyDataSetChanged()
-        } else if (privateList == isPrivateMode) {
-            tabAdapter.notifyItemRemoved(index)
+        if (index in list.indices) {
+            val removed = list.removeAt(index)
+            webViewCache.remove(removed.id)?.destroy()
+            if (list.isEmpty()) {
+                list.add(BrowserTab(isPrivate = privateList))
+                if (privateList == isPrivateMode) {
+                    tabAdapter.notifyDataSetChanged()
+                }
+            } else if (privateList == isPrivateMode) {
+                tabAdapter.notifyItemRemoved(index)
+            }
+            binding.tabViewPager.post { binding.tabViewPager.requestTransform() }
+            updateChromeUI()
         }
-        binding.tabViewPager.post { binding.tabViewPager.requestTransform() }
-        updateChromeUI()
     }
 
     fun closeAllTabs(privateList: Boolean) {
@@ -2098,19 +2160,23 @@ class MainActivity : AppCompatActivity() {
         list.forEach { webViewCache.remove(it.id)?.destroy() }
         list.clear()
         list.add(BrowserTab(isPrivate = privateList))
-        if (privateList == isPrivateMode) tabAdapter.notifyDataSetChanged()
+        if (privateList == isPrivateMode) {
+            tabAdapter.notifyDataSetChanged()
+        }
         binding.tabViewPager.post { binding.tabViewPager.requestTransform() }
         updateChromeUI()
     }
 
     fun toggleDesktopModeCurrentTab() {
-        val tab = currentTab() ?: return
-        tab.isDesktopMode = !tab.isDesktopMode
-        currentWebView()?.let { wv ->
-            wv.settings.userAgentString = if (tab.isDesktopMode) DESKTOP_UA else null
-            wv.settings.useWideViewPort = tab.isDesktopMode
-            wv.settings.loadWithOverviewMode = tab.isDesktopMode
-            wv.reload()
+        val tab = currentTab()
+        if (tab != null) {
+            tab.isDesktopMode = !tab.isDesktopMode
+            currentWebView()?.let { wv ->
+                wv.settings.userAgentString = if (tab.isDesktopMode) DESKTOP_UA else null
+                wv.settings.useWideViewPort = tab.isDesktopMode
+                wv.settings.loadWithOverviewMode = tab.isDesktopMode
+                wv.reload()
+            }
         }
     }
 
@@ -2150,7 +2216,8 @@ class MainActivity : AppCompatActivity() {
 
     fun shareText(text: String) {
         startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-            putExtra(Intent.EXTRA_TEXT, text); type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+            type = "text/plain"
         }, "Share via"))
     }
 
@@ -2204,7 +2271,11 @@ class MainActivity : AppCompatActivity() {
                 b.swipeRefreshLayout.visibility = View.GONE
                 val videoUri = Uri.parse("android.resource://$packageName/${R.raw.bg_anime_loop}")
                 b.bgVideoView.setVideoURI(videoUri)
-                b.bgVideoView.setOnPreparedListener { mp -> mp.isLooping = true; mp.setVolume(0f, 0f); b.bgVideoView.start() }
+                b.bgVideoView.setOnPreparedListener { mp ->
+                    mp.isLooping = true
+                    mp.setVolume(0f, 0f)
+                    b.bgVideoView.start()
+                }
                 b.etStartSearch.setText("")
                 b.etStartSearch.clearFocus()
                 b.etStartSearch.setOnEditorActionListener { v, actionId, _ ->
@@ -2215,7 +2286,9 @@ class MainActivity : AppCompatActivity() {
                             loadUrlInCurrentTab(resolveUrl(q))
                         }
                         true
-                    } else false
+                    } else {
+                        false
+                    }
                 }
             } else {
                 b.startPageContainer.visibility = View.GONE
@@ -2258,14 +2331,19 @@ class MainActivity : AppCompatActivity() {
                     override fun onPageFinished(view: WebView?, url: String?) {
                         b.swipeRefreshLayout.isRefreshing = false
                         binding.pageProgressBar.visibility = View.GONE
-                        val loadedUrl = url ?: return
-                        tab.url = loadedUrl; tab.title = view?.title ?: loadedUrl
-                        if (!tab.isPrivate && loadedUrl.startsWith("http")) {
-                            val isVid = isVideoUrl(loadedUrl)
-                            storage.addHistory(HistoryEntry(title = tab.title, url = loadedUrl, isVideo = isVid))
+                        val loadedUrl = url ?: ""
+                        if (loadedUrl.isNotBlank()) {
+                            tab.url = loadedUrl
+                            tab.title = view?.title ?: loadedUrl
+                            if (!tab.isPrivate && loadedUrl.startsWith("http")) {
+                                val isVid = isVideoUrl(loadedUrl)
+                                storage.addHistory(HistoryEntry(title = tab.title, url = loadedUrl, isVideo = isVid))
+                            }
+                            injectVideoObserver(view)
+                            if (binding.tabViewPager.currentItem == holder.bindingAdapterPosition) {
+                                updateChromeUI()
+                            }
                         }
-                        injectVideoObserver(view)
-                        if (binding.tabViewPager.currentItem == holder.bindingAdapterPosition) updateChromeUI()
                     }
                 }
 
@@ -2278,7 +2356,9 @@ class MainActivity : AppCompatActivity() {
                     }
 
                     override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
-                        if (view != null && callback != null) enterFullscreenVideo(view, callback)
+                        if (view != null && callback != null) {
+                            enterFullscreenVideo(view, callback)
+                        }
                     }
 
                     override fun onHideCustomView() {
@@ -2304,7 +2384,9 @@ class MainActivity : AppCompatActivity() {
                                         val temp = WebView(this@MainActivity)
                                         temp.webViewClient = object : WebViewClient() {
                                             override fun shouldOverrideUrlLoading(v: WebView?, req: WebResourceRequest?): Boolean {
-                                                req?.url?.toString()?.let { createNewTab(it, isPrivate = isPrivateMode, switchTo = true) }
+                                                req?.url?.toString()?.let { targetUrl ->
+                                                    createNewTab(targetUrl, isPrivate = isPrivateMode, switchTo = true)
+                                                }
                                                 temp.destroy()
                                                 return true
                                             }
@@ -2332,13 +2414,22 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
-                wv.setDownloadListener { url, _, cd, mime, _ -> downloadUrl(url, URLUtil.guessFileName(url, cd, mime)) }
+                wv.setDownloadListener { url, _, cd, mime, _ ->
+                    downloadUrl(url, URLUtil.guessFileName(url, cd, mime))
+                }
                 wv.setOnLongClickListener {
                     val extra = wv.hitTestResult.extra
-                    if (!extra.isNullOrBlank()) { DialogsAndScreens.showLongPressContextSheet(this@MainActivity, extra); true } else false
+                    if (!extra.isNullOrBlank()) {
+                        DialogsAndScreens.showLongPressContextSheet(this@MainActivity, extra)
+                        true
+                    } else {
+                        false
+                    }
                 }
                 b.swipeRefreshLayout.setOnRefreshListener { wv.reload() }
-                if (wv.url != tab.url && tab.url.isNotBlank()) wv.loadUrl(tab.url)
+                if (wv.url != tab.url && tab.url.isNotBlank()) {
+                    wv.loadUrl(tab.url)
+                }
             }
         }
     }
@@ -2451,10 +2542,16 @@ object DialogsAndScreens {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
             texts.addView(TextView(activity).apply {
-                text = title; textSize = 16f; setTypeface(null, Typeface.BOLD); setTextColor(Color.parseColor("#F5F7FA"))
+                text = title
+                textSize = 16f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor("#F5F7FA"))
             })
             texts.addView(TextView(activity).apply {
-                text = subtitle; textSize = 12f; setTextColor(Color.parseColor("#4DD0E1")); setPadding(0, 6, 0, 0)
+                text = subtitle
+                textSize = 12f
+                setTextColor(Color.parseColor("#4DD0E1"))
+                setPadding(0, 6, 0, 0)
             })
             val sw = MaterialSwitch(activity).apply {
                 isChecked = checked
@@ -2581,7 +2678,9 @@ object DialogsAndScreens {
             setPadding(24, 24, 24, 24)
         }
         container.addView(TextView(activity).apply {
-            text = targetUrl; maxLines = 2; textSize = 13f
+            text = targetUrl
+            maxLines = 2
+            textSize = 13f
             setTextColor(Color.parseColor("#4DD0E1"))
             setPadding(16, 12, 16, 16)
         })
@@ -2603,13 +2702,21 @@ object DialogsAndScreens {
             "Copy image" to { activity.copyToClipboard("Image", targetUrl) },
             "Share image" to { activity.shareText(targetUrl) },
             "Search image" to {
-                activity.createNewTab("https://lens.google.com/uploadbyurl?url=${java.net.URLEncoder.encode(targetUrl, "UTF-8")}", false, true)
+                activity.createNewTab(
+                    "https://lens.google.com/uploadbyurl?url=${java.net.URLEncoder.encode(targetUrl, "UTF-8")}",
+                    isPrivate = false,
+                    switchTo = true
+                )
             }
         )
         container.addView(ListView(activity).apply {
-            divider = ColorDrawable(Color.parseColor("#26FFFFFF")); dividerHeight = 1
+            divider = ColorDrawable(Color.parseColor("#26FFFFFF"))
+            dividerHeight = 1
             adapter = ArrayAdapter(activity, android.R.layout.simple_list_item_1, options.map { it.first })
-            setOnItemClickListener { _, _, pos, _ -> options[pos].second.invoke(); sheet.dismiss() }
+            setOnItemClickListener { _, _, pos, _ ->
+                options[pos].second.invoke()
+                sheet.dismiss()
+            }
         })
         sheet.setContentView(container)
         sheet.show()
@@ -2625,13 +2732,34 @@ object DialogsAndScreens {
             Toast.makeText(activity, "History cleared", Toast.LENGTH_SHORT).show()
             sheet.dismiss()
         }
-        b.tileHistory.setOnClickListener { sheet.dismiss(); showDualHistoryDialog(activity) }
-        b.tileBookmarks.setOnClickListener { sheet.dismiss(); showBookmarksDialog(activity) }
-        b.tileSettings.setOnClickListener { sheet.dismiss(); activity.openSettingsScreen() }
-        b.rowNewPrivateTab.setOnClickListener { activity.createNewTab(isPrivate = true, switchTo = true); sheet.dismiss() }
-        b.rowShieldAdBlock.setOnClickListener { sheet.dismiss(); showShieldScreen(activity) }
-        b.switchDesktopSite.setOnCheckedChangeListener { _, _ -> activity.toggleDesktopModeCurrentTab(); sheet.dismiss() }
-        b.rowExit.setOnClickListener { sheet.dismiss(); activity.finishAffinity() }
+        b.tileHistory.setOnClickListener {
+            sheet.dismiss()
+            showDualHistoryDialog(activity)
+        }
+        b.tileBookmarks.setOnClickListener {
+            sheet.dismiss()
+            showBookmarksDialog(activity)
+        }
+        b.tileSettings.setOnClickListener {
+            sheet.dismiss()
+            activity.openSettingsScreen()
+        }
+        b.rowNewPrivateTab.setOnClickListener {
+            activity.createNewTab(isPrivate = true, switchTo = true)
+            sheet.dismiss()
+        }
+        b.rowShieldAdBlock.setOnClickListener {
+            sheet.dismiss()
+            showShieldScreen(activity)
+        }
+        b.switchDesktopSite.setOnCheckedChangeListener { _, _ ->
+            activity.toggleDesktopModeCurrentTab()
+            sheet.dismiss()
+        }
+        b.rowExit.setOnClickListener {
+            sheet.dismiss()
+            activity.finishAffinity()
+        }
 
         sheet.setContentView(b.root)
         sheet.show()
@@ -2670,20 +2798,25 @@ object DialogsAndScreens {
                         .apply { setMargins(12, 12, 12, 12) }
                 }
                 val header = LinearLayout(parent.context).apply {
-                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
                     setPadding(20, 12, 8, 12)
                 }
                 val title = TextView(parent.context).apply {
-                    id = android.R.id.text1; maxLines = 1; textSize = 12f
+                    id = android.R.id.text1
+                    maxLines = 1
+                    textSize = 12f
                     setTextColor(Color.parseColor("#F5F7FA"))
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 }
                 val close = ImageButton(parent.context).apply {
-                    id = android.R.id.button1; setBackgroundColor(Color.TRANSPARENT)
+                    id = android.R.id.button1
+                    setBackgroundColor(Color.TRANSPARENT)
                     setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
                     setColorFilter(Color.parseColor("#9AA5B8"))
                 }
-                header.addView(title); header.addView(close)
+                header.addView(title)
+                header.addView(close)
                 val body = FrameLayout(parent.context).apply {
                     setBackgroundResource(R.drawable.bg_tab_preview_gradient)
                     layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
@@ -2693,7 +2826,8 @@ object DialogsAndScreens {
                     setBackgroundColor(Color.parseColor("#66000000"))
                     layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 22, Gravity.BOTTOM)
                 })
-                card.addView(header); card.addView(body)
+                card.addView(header)
+                card.addView(body)
                 return object : RecyclerView.ViewHolder(card) {}
             }
             override fun getItemCount() = list().size
@@ -2704,31 +2838,55 @@ object DialogsAndScreens {
                     if (isCurrent) R.drawable.bg_tab_preview_active else R.drawable.bg_tab_preview_inactive
                 )
                 holder.itemView.findViewById<TextView>(android.R.id.text1).text = tab.title.ifBlank { "Start Page" }
-                holder.itemView.setOnClickListener { activity.switchToTab(position, showingPrivate); dialog.dismiss() }
+                holder.itemView.setOnClickListener {
+                    activity.switchToTab(position, showingPrivate)
+                    dialog.dismiss()
+                }
                 holder.itemView.findViewById<ImageButton>(android.R.id.button1).setOnClickListener {
-                    activity.closeTab(position, showingPrivate); notifyDataSetChanged()
+                    activity.closeTab(position, showingPrivate)
+                    notifyDataSetChanged()
                 }
             }
         }
 
         b.rvTabGrid.layoutManager = GridLayoutManager(activity, 2)
         b.rvTabGrid.adapter = adapter
-        b.btnModeNormal.setOnClickListener { showingPrivate = false; refreshModeUI() }
-        b.btnModePrivate.setOnClickListener { showingPrivate = true; refreshModeUI() }
-        b.fabNewTab.setOnClickListener { activity.createNewTab(isPrivate = showingPrivate, switchTo = true); dialog.dismiss() }
+        b.btnModeNormal.setOnClickListener {
+            showingPrivate = false
+            refreshModeUI()
+        }
+        b.btnModePrivate.setOnClickListener {
+            showingPrivate = true
+            refreshModeUI()
+        }
+        b.fabNewTab.setOnClickListener {
+            activity.createNewTab(isPrivate = showingPrivate, switchTo = true)
+            dialog.dismiss()
+        }
         b.btnTabMoreMenu.setOnClickListener { anchor ->
             val popupView = LinearLayout(activity).apply {
-                orientation = LinearLayout.VERTICAL; setBackgroundResource(R.drawable.bg_popup_glass_card)
+                orientation = LinearLayout.VERTICAL
+                setBackgroundResource(R.drawable.bg_popup_glass_card)
                 setPadding(16, 16, 16, 16)
             }
             val popup = PopupWindow(popupView, 480, ViewGroup.LayoutParams.WRAP_CONTENT, true)
             fun addRow(iconRes: Int, label: String, color: Int, onClick: () -> Unit) {
                 val row = LinearLayout(activity).apply {
-                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                    setPadding(24, 28, 24, 28); setOnClickListener { popup.dismiss(); onClick() }
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(24, 28, 24, 28)
+                    setOnClickListener {
+                        popup.dismiss()
+                        onClick()
+                    }
                 }
                 row.addView(ImageView(activity).apply { setImageResource(iconRes) })
-                row.addView(TextView(activity).apply { text = label; textSize = 14f; setTextColor(color); setPadding(28, 0, 0, 0) })
+                row.addView(TextView(activity).apply {
+                    text = label
+                    textSize = 14f
+                    setTextColor(color)
+                    setPadding(28, 0, 0, 0)
+                })
                 popupView.addView(row)
             }
             addRow(R.drawable.ic_popup_checkbox, "Select", Color.parseColor("#F5F7FA")) {
@@ -2739,7 +2897,8 @@ object DialogsAndScreens {
                 b.rvTabGrid.layoutManager = if (isGrid) GridLayoutManager(activity, 2) else LinearLayoutManager(activity)
             }
             addRow(R.drawable.ic_popup_close_all, "Close all tabs", Color.parseColor("#EF5350")) {
-                activity.closeAllTabs(showingPrivate); dialog.dismiss()
+                activity.closeAllTabs(showingPrivate)
+                dialog.dismiss()
             }
             popup.showAsDropDown(anchor, -380, 10)
         }
@@ -2771,7 +2930,8 @@ object DialogsAndScreens {
         }
 
         val topBar = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             setPadding(16, 16, 16, 16)
             addView(ImageButton(activity).apply {
                 setBackgroundColor(Color.TRANSPARENT)
@@ -2784,7 +2944,9 @@ object DialogsAndScreens {
                 setBackgroundColor(Color.TRANSPARENT)
                 setImageResource(android.R.drawable.ic_menu_search)
                 setColorFilter(Color.parseColor("#F5F7FA"))
-                setOnClickListener { searchBox.visibility = if (searchBox.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
+                setOnClickListener {
+                    searchBox.visibility = if (searchBox.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+                }
             })
         }
 
@@ -2827,7 +2989,10 @@ object DialogsAndScreens {
                                 rowFrame.addView(buildGlassCardRow(
                                     activity, entry.title, entry.url,
                                     if (isVideoPage) "#FF4081" else "#4DD0E1",
-                                    onClick = { activity.loadUrlInCurrentTab(entry.url); dialog.dismiss() },
+                                    onClick = {
+                                        activity.loadUrlInCurrentTab(entry.url)
+                                        dialog.dismiss()
+                                    },
                                     onDelete = {
                                         val remaining = activity.storage.getHistory(isVideoPage).filterNot { it.id == entry.id }
                                         activity.storage.clearHistory(isVideoPage)
@@ -2844,16 +3009,22 @@ object DialogsAndScreens {
         historyPager.adapter = pagerAdapter
 
         val bottomBar = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
-            setBackgroundResource(R.drawable.bg_glass_bottom_bar); setPadding(24, 24, 24, 24)
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setBackgroundResource(R.drawable.bg_glass_bottom_bar)
+            setPadding(24, 24, 24, 24)
         }
         val btnSites = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(44, 18, 44, 18)
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(44, 18, 44, 18)
             addView(ImageView(activity).apply { setImageResource(R.drawable.ic_menu_hourglass); layoutParams = LinearLayout.LayoutParams(44, 44) })
             addView(TextView(activity).apply { text = "History"; textSize = 13f; setPadding(16, 0, 0, 0); setTextColor(Color.parseColor("#F5F7FA")) })
         }
         val btnVideos = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(44, 18, 44, 18)
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(44, 18, 44, 18)
             addView(ImageView(activity).apply { setImageResource(R.drawable.ic_video_play); layoutParams = LinearLayout.LayoutParams(40, 40) })
             addView(TextView(activity).apply { text = "Video history"; textSize = 13f; setPadding(16, 0, 0, 0); setTextColor(Color.parseColor("#9AA5B8")) })
         }
@@ -2886,7 +3057,10 @@ object DialogsAndScreens {
         historyPager.setCurrentItem(initialPage, false)
         updateTabUI(initialPage)
 
-        root.addView(topBar); root.addView(searchBox); root.addView(historyPager); root.addView(bottomBar)
+        root.addView(topBar)
+        root.addView(searchBox)
+        root.addView(historyPager)
+        root.addView(bottomBar)
         dialog.setContentView(root)
         dialog.show()
     }
@@ -2894,7 +3068,8 @@ object DialogsAndScreens {
     fun showBookmarksDialog(activity: MainActivity) {
         val dialog = Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         val root = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor("#141720"))
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#141720"))
         }
         val contentFrame = FrameLayout(activity).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
@@ -2904,7 +3079,8 @@ object DialogsAndScreens {
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
         val emptyView = buildCenteredEmptyView(activity, null, "No bookmarks yet", "Saved pages will appear here")
-        contentFrame.addView(recycler); contentFrame.addView(emptyView)
+        contentFrame.addView(recycler)
+        contentFrame.addView(emptyView)
 
         fun reload() {
             val items = activity.storage.getBookmarks()
@@ -2922,28 +3098,43 @@ object DialogsAndScreens {
                     frame.removeAllViews()
                     frame.addView(buildGlassCardRow(
                         activity, entry.title, entry.url, "#4DD0E1",
-                        onClick = { activity.loadUrlInCurrentTab(entry.url); dialog.dismiss() },
-                        onDelete = { activity.storage.removeBookmark(entry.url); reload() }
+                        onClick = {
+                            activity.loadUrlInCurrentTab(entry.url)
+                            dialog.dismiss()
+                        },
+                        onDelete = {
+                            activity.storage.removeBookmark(entry.url)
+                            reload()
+                        }
                     ))
                 }
             }
         }
 
         val topBar = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             setPadding(16, 16, 20, 16)
         }
         topBar.addView(ImageButton(activity).apply {
-            setBackgroundColor(Color.TRANSPARENT); setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
-            setColorFilter(Color.parseColor("#F5F7FA")); setOnClickListener { dialog.dismiss() }
+            setBackgroundColor(Color.TRANSPARENT)
+            setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
+            setColorFilter(Color.parseColor("#F5F7FA"))
+            setOnClickListener { dialog.dismiss() }
         })
         topBar.addView(TextView(activity).apply {
-            text = "Bookmarks"; textSize = 19f; setTypeface(null, Typeface.BOLD); setTextColor(Color.parseColor("#F5F7FA"))
+            text = "Bookmarks"
+            textSize = 19f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#F5F7FA"))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = 24 }
         })
         topBar.addView(TextView(activity).apply {
-            text = "+ Add Current"; textSize = 13f; setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#4DD0E1")); setPadding(24, 14, 24, 14)
+            text = "+ Add Current"
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#4DD0E1"))
+            setPadding(24, 14, 24, 14)
             setBackgroundResource(R.drawable.bg_pill_cyan_active)
             setOnClickListener {
                 activity.currentTab()?.takeIf { !it.isStartPage }?.let {
@@ -2954,7 +3145,8 @@ object DialogsAndScreens {
             }
         })
 
-        root.addView(topBar); root.addView(contentFrame)
+        root.addView(topBar)
+        root.addView(contentFrame)
         reload()
         dialog.setContentView(root)
         dialog.show()
@@ -2963,7 +3155,8 @@ object DialogsAndScreens {
     fun showDownloadsDialog(activity: MainActivity) {
         val dialog = Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         val root = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor("#141720"))
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#141720"))
         }
         val contentFrame = FrameLayout(activity).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
@@ -2973,7 +3166,8 @@ object DialogsAndScreens {
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
         val emptyView = buildCenteredEmptyView(activity, null, "No downloads yet", "Downloaded files will appear here")
-        contentFrame.addView(recycler); contentFrame.addView(emptyView)
+        contentFrame.addView(recycler)
+        contentFrame.addView(emptyView)
 
         fun reload() {
             val items = activity.storage.getDownloads()
@@ -2992,34 +3186,54 @@ object DialogsAndScreens {
                     frame.addView(buildGlassCardRow(
                         activity, entry.fileName, "Completed • ${entry.url}", "#9AA5B8",
                         onClick = {
-                            try { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(entry.url))) }
-                            catch (_: Exception) { Toast.makeText(activity, entry.fileName, Toast.LENGTH_SHORT).show() }
+                            try {
+                                activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(entry.url)))
+                            } catch (_: Exception) {
+                                Toast.makeText(activity, entry.fileName, Toast.LENGTH_SHORT).show()
+                            }
                         },
-                        onDelete = { activity.storage.removeDownload(entry.id); reload() }
+                        onDelete = {
+                            activity.storage.removeDownload(entry.id)
+                            reload()
+                        }
                     ))
                 }
             }
         }
 
         val topBar = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             setPadding(16, 16, 20, 16)
         }
         topBar.addView(ImageButton(activity).apply {
-            setBackgroundColor(Color.TRANSPARENT); setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
-            setColorFilter(Color.parseColor("#F5F7FA")); setOnClickListener { dialog.dismiss() }
+            setBackgroundColor(Color.TRANSPARENT)
+            setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
+            setColorFilter(Color.parseColor("#F5F7FA"))
+            setOnClickListener { dialog.dismiss() }
         })
         topBar.addView(TextView(activity).apply {
-            text = "Downloads"; textSize = 19f; setTypeface(null, Typeface.BOLD); setTextColor(Color.parseColor("#F5F7FA"))
+            text = "Downloads"
+            textSize = 19f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#F5F7FA"))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = 24 }
         })
         topBar.addView(TextView(activity).apply {
-            text = "Clear"; textSize = 13f; setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#EF5350")); setPadding(20, 12, 20, 12)
-            setOnClickListener { activity.storage.clearDownloads(); reload(); Toast.makeText(activity, "Downloads cleared", Toast.LENGTH_SHORT).show() }
+            text = "Clear"
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#EF5350"))
+            setPadding(20, 12, 20, 12)
+            setOnClickListener {
+                activity.storage.clearDownloads()
+                reload()
+                Toast.makeText(activity, "Downloads cleared", Toast.LENGTH_SHORT).show()
+            }
         })
 
-        root.addView(topBar); root.addView(contentFrame)
+        root.addView(topBar)
+        root.addView(contentFrame)
         reload()
         dialog.setContentView(root)
         dialog.show()
