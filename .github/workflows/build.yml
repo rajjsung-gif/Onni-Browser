@@ -13,6 +13,8 @@ jobs:
       - name: Generate Project & Move Media
         run: |
           python3 build_tree.py
+          echo "android.useAndroidX=true" >> gradle.properties
+          echo "android.enableJetifier=true" >> gradle.properties
           mkdir -p app/src/main/res/drawable app/src/main/res/raw
           [ -f ic_onni_logo.png ] && cp ic_onni_logo.png app/src/main/res/drawable/
           [ -f bg_anime_loop.mp4 ] && cp bg_anime_loop.mp4 app/src/main/res/raw/
