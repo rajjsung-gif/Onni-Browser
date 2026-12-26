@@ -1654,7 +1654,7 @@ class SettingsActivity : AppCompatActivity() {
 }
 """,
 
-    "app/src/main/java/com/onni/browser/MainActivity.kt": """/**
+    "app/src/main/java/com/onni/browser/MainActivity.kt": '''/**
  * File: app/src/main/java/com/onni/browser/MainActivity.kt
  * Project: Onni Browser (com.onni.browser)
  */
@@ -2241,7 +2241,7 @@ class MainActivity : AppCompatActivity() {
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
     }
 }
-""",
+''',
 
     "app/src/main/java/com/onni/browser/DialogsAndScreens.kt": """/**
  * File: app/src/main/java/com/onni/browser/DialogsAndScreens.kt
