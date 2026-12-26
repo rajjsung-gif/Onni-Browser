@@ -4,7 +4,7 @@ File: build_tree.py
 Project: Onni Browser (com.onni.browser)
 Purpose: 100% self-contained generator that creates the complete, zero-error
          Android Kotlin project for Onni Browser (minSdk 24, targetSdk 34,
-         Gradle Kotlin DSL, ViewBinding enabled).
+         Gradle Kotlin DSL, ViewBinding enabled) with all 6 critical fixes.
 """
 
 from pathlib import Path
@@ -16,12 +16,12 @@ FILES: dict[str, str] = {
 **Min SDK:** 24 (Android 7.0) | **Target SDK:** 34 (Android 14)  
 
 ## Required Binary Assets
-- `app/src/main/res/drawable/ic_onni_logo.png` (App launcher icon & SplashActivity logo)
+- `app/src/main/res/drawable/ic_onni_logo.png` (App launcher icon & full-width SplashActivity logo)
 - `app/src/main/res/raw/bg_anime_loop.mp4` (Looping muted Start Page background video)
 
 ## Architecture
-- `SplashActivity`: 220dp x 220dp rounded (32dp) zoom-in splash screen.
-- `MainActivity`: ViewPager2 (`isUserInputEnabled = false`) driven by `SwipeableBottomBar` fake-drag, edge-swipe new Start Page tab creation, clean VideoView Start Page, ad/cookie/popup shield, and smart `onCreateWindow` confirmation prompt.
+- `SplashActivity`: Pure `#000000` background with full-width 1:1 `ic_onni_logo` zoom-in reveal.
+- `MainActivity`: ViewPager2 (`isUserInputEnabled = false`) driven by `SwipeableBottomBar` fake-drag, keyboard auto-popup suppression, full-screen WebView video (`onShowCustomView`), JS `OnniBridge` video watch-history tracking, ad/cookie/popup shield, and smart `onCreateWindow` confirmation prompt.
 - `SwipeableBottomBar`: Custom `LinearLayout` overriding `onInterceptTouchEvent` for smooth horizontal tab swipes while keeping icon taps responsive.
 - `SettingsActivity`: Full-screen dark-glass Settings page.
 - `DialogsAndScreens`: Shield/Ad-Block page, Glass Menu, 2-column Tab Switcher, 2-page Dual History (`Site History` / `Watch History`), Bookmarks page, Downloads page, and 11-option Long-Press sheet.
@@ -214,7 +214,7 @@ jobs:
             android:name=".MainActivity"
             android:exported="true"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
-            android:windowSoftInputMode="adjustResize">
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -396,13 +396,6 @@ jobs:
 </shape>
 """,
 
-    "app/src/main/res/drawable/bg_splash_logo_rounded.xml": """<?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="#141720" />
-    <corners android:radius="32dp" />
-</shape>
-""",
-
     "app/src/main/res/drawable/ic_nav_back.xml": """<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
@@ -549,50 +542,28 @@ jobs:
 """,
 
     "app/src/main/res/layout/activity_splash.xml": """<?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#141720"
-    android:gravity="center">
+    android:background="#000000">
 
-    <LinearLayout
-        android:id="@+id/splashBrandContainer"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        android:gravity="center"
-        android:orientation="vertical"
+    <ImageView
+        android:id="@+id/ivSplashLogo"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
         android:alpha="0"
-        android:scaleX="0.78"
-        android:scaleY="0.78">
-
-        <FrameLayout
-            android:layout_width="220dp"
-            android:layout_height="220dp"
-            android:background="@drawable/bg_splash_logo_rounded"
-            android:clipToOutline="true">
-
-            <ImageView
-                android:id="@+id/ivSplashLogo"
-                android:layout_width="220dp"
-                android:layout_height="220dp"
-                android:contentDescription="Onni Logo"
-                android:scaleType="centerCrop"
-                android:src="@drawable/ic_onni_logo" />
-        </FrameLayout>
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:letterSpacing="0.2"
-            android:text="ONNI"
-            android:textAlignment="center"
-            android:textColor="#F5F7FA"
-            android:textSize="22sp"
-            android:textStyle="bold" />
-    </LinearLayout>
-</FrameLayout>
+        android:contentDescription="Onni Logo"
+        android:scaleType="centerCrop"
+        android:scaleX="0.88"
+        android:scaleY="0.88"
+        android:src="@drawable/ic_onni_logo"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintDimensionRatio="1:1"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+</androidx.constraintlayout.widget.ConstraintLayout>
 """,
 
     "app/src/main/res/layout/item_browser_tab.xml": """<?xml version="1.0" encoding="utf-8"?>
@@ -600,7 +571,10 @@ jobs:
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/bg_tab_card_rounded"
-    android:clipToOutline="true">
+    android:clipToOutline="true"
+    android:descendantFocusability="beforeDescendants"
+    android:focusable="true"
+    android:focusableInTouchMode="true">
 
     <FrameLayout
         android:id="@+id/startPageContainer"
@@ -657,164 +631,181 @@ jobs:
 """,
 
     "app/src/main/res/layout/activity_main.xml": """<?xml version="1.0" encoding="utf-8"?>
-<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:id="@+id/mainRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#141720">
 
-    <LinearLayout
-        android:id="@+id/topUrlBar"
-        android:layout_width="0dp"
-        android:layout_height="52dp"
-        android:background="#1A1F2C"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="12dp"
-        android:visibility="gone"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent">
+    <androidx.constraintlayout.widget.ConstraintLayout
+        android:id="@+id/mainRoot"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#141720"
+        android:descendantFocusability="beforeDescendants"
+        android:focusable="true"
+        android:focusableInTouchMode="true">
 
-        <EditText
-            android:id="@+id/etTopUrl"
+        <LinearLayout
+            android:id="@+id/topUrlBar"
             android:layout_width="0dp"
-            android:layout_height="38dp"
-            android:layout_weight="1"
-            android:background="@drawable/bg_glass_pill"
-            android:hint="Search or enter URL"
-            android:imeOptions="actionGo"
-            android:inputType="textUri"
-            android:maxLines="1"
-            android:paddingHorizontal="16dp"
-            android:singleLine="true"
-            android:textColor="#F5F7FA"
-            android:textColorHint="#9AA5B8"
-            android:textSize="14sp" />
+            android:layout_height="52dp"
+            android:background="#1A1F2C"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="12dp"
+            android:visibility="gone"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent">
 
-        <ImageButton
-            android:id="@+id/btnReload"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:layout_marginStart="6dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Reload"
-            android:src="@android:drawable/ic_popup_sync"
-            app:tint="#4DD0E1" />
-    </LinearLayout>
-
-    <ProgressBar
-        android:id="@+id/pageProgressBar"
-        style="?android:attr/progressBarStyleHorizontal"
-        android:layout_width="0dp"
-        android:layout_height="3dp"
-        android:max="100"
-        android:progressTint="#4DD0E1"
-        android:visibility="gone"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/topUrlBar" />
-
-    <androidx.viewpager2.widget.ViewPager2
-        android:id="@+id/tabViewPager"
-        android:layout_width="0dp"
-        android:layout_height="0dp"
-        android:background="#0D0F14"
-        app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/pageProgressBar" />
-
-    <com.onni.browser.SwipeableBottomBar
-        android:id="@+id/bottomNavBar"
-        android:layout_width="0dp"
-        android:layout_height="58dp"
-        android:background="@drawable/bg_glass_bottom_bar"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="8dp"
-        app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent">
-
-        <ImageButton
-            android:id="@+id/btnBack"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Back"
-            android:src="@drawable/ic_nav_back" />
-
-        <ImageButton
-            android:id="@+id/btnHome"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Home"
-            android:src="@drawable/ic_nav_home" />
-
-        <FrameLayout
-            android:id="@+id/btnMenu"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:clickable="true"
-            android:focusable="true"
-            android:foreground="?attr/selectableItemBackgroundBorderless">
-
-            <ImageView
-                android:layout_width="24dp"
-                android:layout_height="24dp"
-                android:layout_gravity="center"
-                android:contentDescription="Menu"
-                android:src="@drawable/ic_nav_menu" />
-
-            <View
-                android:id="@+id/menuPinkDot"
-                android:layout_width="8dp"
-                android:layout_height="8dp"
-                android:layout_gravity="center"
-                android:layout_marginStart="11dp"
-                android:layout_marginBottom="9dp"
+            <EditText
+                android:id="@+id/etTopUrl"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_weight="1"
                 android:background="@drawable/bg_glass_pill"
-                android:backgroundTint="#FF4081" />
-        </FrameLayout>
-
-        <ImageButton
-            android:id="@+id/btnDownloads"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Downloads"
-            android:src="@drawable/ic_nav_download" />
-
-        <FrameLayout
-            android:id="@+id/btnTabs"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:clickable="true"
-            android:focusable="true"
-            android:foreground="?attr/selectableItemBackgroundBorderless">
-
-            <TextView
-                android:id="@+id/tvTabCount"
-                android:layout_width="24dp"
-                android:layout_height="24dp"
-                android:layout_gravity="center"
-                android:background="@drawable/bg_tab_counter_badge"
-                android:gravity="center"
-                android:text="1"
+                android:hint="Search or enter URL"
+                android:imeOptions="actionGo"
+                android:inputType="textUri"
+                android:maxLines="1"
+                android:paddingHorizontal="16dp"
+                android:singleLine="true"
                 android:textColor="#F5F7FA"
-                android:textSize="11sp"
-                android:textStyle="bold" />
-        </FrameLayout>
-    </com.onni.browser.SwipeableBottomBar>
-</androidx.constraintlayout.widget.ConstraintLayout>
+                android:textColorHint="#9AA5B8"
+                android:textSize="14sp" />
+
+            <ImageButton
+                android:id="@+id/btnReload"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="6dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Reload"
+                android:src="@android:drawable/ic_popup_sync"
+                app:tint="#4DD0E1" />
+        </LinearLayout>
+
+        <ProgressBar
+            android:id="@+id/pageProgressBar"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="0dp"
+            android:layout_height="3dp"
+            android:max="100"
+            android:progressTint="#4DD0E1"
+            android:visibility="gone"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/topUrlBar" />
+
+        <androidx.viewpager2.widget.ViewPager2
+            android:id="@+id/tabViewPager"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:background="#0D0F14"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/pageProgressBar" />
+
+        <com.onni.browser.SwipeableBottomBar
+            android:id="@+id/bottomNavBar"
+            android:layout_width="0dp"
+            android:layout_height="58dp"
+            android:background="@drawable/bg_glass_bottom_bar"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="8dp"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent">
+
+            <ImageButton
+                android:id="@+id/btnBack"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Back"
+                android:src="@drawable/ic_nav_back" />
+
+            <ImageButton
+                android:id="@+id/btnHome"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Home"
+                android:src="@drawable/ic_nav_home" />
+
+            <FrameLayout
+                android:id="@+id/btnMenu"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true"
+                android:foreground="?attr/selectableItemBackgroundBorderless">
+
+                <ImageView
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="Menu"
+                    android:src="@drawable/ic_nav_menu" />
+
+                <View
+                    android:id="@+id/menuPinkDot"
+                    android:layout_width="8dp"
+                    android:layout_height="8dp"
+                    android:layout_gravity="center"
+                    android:layout_marginStart="11dp"
+                    android:layout_marginBottom="9dp"
+                    android:background="@drawable/bg_glass_pill"
+                    android:backgroundTint="#FF4081" />
+            </FrameLayout>
+
+            <ImageButton
+                android:id="@+id/btnDownloads"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Downloads"
+                android:src="@drawable/ic_nav_download" />
+
+            <FrameLayout
+                android:id="@+id/btnTabs"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true"
+                android:foreground="?attr/selectableItemBackgroundBorderless">
+
+                <TextView
+                    android:id="@+id/tvTabCount"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:layout_gravity="center"
+                    android:background="@drawable/bg_tab_counter_badge"
+                    android:gravity="center"
+                    android:text="1"
+                    android:textColor="#F5F7FA"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+            </FrameLayout>
+        </com.onni.browser.SwipeableBottomBar>
+    </androidx.constraintlayout.widget.ConstraintLayout>
+
+    <!-- Full-Screen Video Container for WebChromeClient.onShowCustomView -->
+    <FrameLayout
+        android:id="@+id/fullscreenVideoContainer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#000000"
+        android:visibility="gone" />
+</FrameLayout>
 """,
 
     "app/src/main/res/layout/dialog_glass_menu.xml": """<?xml version="1.0" encoding="utf-8"?>
@@ -1484,11 +1475,11 @@ class SplashActivity : AppCompatActivity() {
         binding = ActivitySplashBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        binding.splashBrandContainer.animate()
+        binding.ivSplashLogo.animate()
             .alpha(1f)
             .scaleX(1f)
             .scaleY(1f)
-            .setDuration(750L)
+            .setDuration(700L)
             .setInterpolator(DecelerateInterpolator(2f))
             .start()
 
@@ -1496,7 +1487,7 @@ class SplashActivity : AppCompatActivity() {
             startActivity(Intent(this, MainActivity::class.java).apply { data = intent?.data })
             overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
             finish()
-        }, 1250L)
+        }, 1200L)
     }
 
     override fun onDestroy() {
@@ -1675,6 +1666,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
@@ -1683,8 +1675,11 @@ import android.os.Message
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.URLUtil
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -1697,6 +1692,8 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 import com.onni.browser.databinding.ActivityMainBinding
@@ -1722,6 +1719,8 @@ class MainActivity : AppCompatActivity() {
         get() = if (isPrivateMode) privateTabs else normalTabs
 
     private val webViewCache = mutableMapOf<String, WebView>()
+    private var customVideoView: View? = null
+    private var customViewCallback: WebChromeClient.CustomViewCallback? = null
 
     private val settingsLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -1743,6 +1742,18 @@ class MainActivity : AppCompatActivity() {
         "outbrain.com", "popads.net", "propellerads.com", "pagead2.googlesyndication.com"
     )
 
+    inner class OnniJsBridge(private val tab: BrowserTab) {
+        @JavascriptInterface
+        fun onVideoPlayed(title: String?, url: String?) {
+            val cleanUrl = (url ?: "").trim()
+            if (cleanUrl.isBlank() || tab.isPrivate || !cleanUrl.startsWith("http")) return
+            val cleanTitle = if (!title.isNullOrBlank()) title.trim() else tab.title.ifBlank { cleanUrl }
+            runOnUiThread {
+                storage.addHistory(HistoryEntry(title = cleanTitle, url = cleanUrl, isVideo = true))
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
@@ -1760,7 +1771,48 @@ class MainActivity : AppCompatActivity() {
         setupBackNavigation()
 
         intent?.data?.toString()?.let { if (it.startsWith("http")) loadUrlInCurrentTab(it) }
+        hideKeyboardAndClearFocus()
         updateChromeUI()
+    }
+
+    private fun hideKeyboardAndClearFocus() {
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        currentFocus?.let { focused ->
+            imm.hideSoftInputFromWindow(focused.windowToken, 0)
+            focused.clearFocus()
+        }
+        binding.etTopUrl.clearFocus()
+        binding.mainRoot.requestFocus()
+    }
+
+    private fun enterFullscreenVideo(view: View, callback: WebChromeClient.CustomViewCallback) {
+        if (customVideoView != null) {
+            callback.onCustomViewHidden()
+            return
+        }
+        customVideoView = view
+        customViewCallback = callback
+        binding.fullscreenVideoContainer.removeAllViews()
+        binding.fullscreenVideoContainer.addView(view)
+        binding.fullscreenVideoContainer.visibility = View.VISIBLE
+        binding.mainRoot.visibility = View.GONE
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        WindowInsetsControllerCompat(window, window.decorView).let { controller ->
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
+
+    private fun exitFullscreenVideo() {
+        if (customVideoView == null) return
+        binding.fullscreenVideoContainer.visibility = View.GONE
+        binding.fullscreenVideoContainer.removeAllViews()
+        binding.mainRoot.visibility = View.VISIBLE
+        customVideoView = null
+        customViewCallback?.onCustomViewHidden()
+        customViewCallback = null
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        WindowInsetsControllerCompat(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
     }
 
     private fun setupViewPager() {
@@ -1772,21 +1824,26 @@ class MainActivity : AppCompatActivity() {
 
         binding.tabViewPager.setPageTransformer { page, position ->
             val absPos = abs(position).coerceAtMost(1f)
-            val scale = 1f - (0.07f * absPos)
+            val eased = DecelerateInterpolator().getInterpolation(absPos)
+            val scale = 1f - (0.06f * eased)
             page.scaleY = scale
             page.scaleX = scale
             page.translationX = -position * 26f
-            page.alpha = 1f - (0.18f * absPos)
+            page.alpha = 1f - (0.16f * eased)
         }
 
         binding.tabViewPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
-            override fun onPageSelected(position: Int) { updateChromeUI() }
+            override fun onPageSelected(position: Int) {
+                hideKeyboardAndClearFocus()
+                updateChromeUI()
+            }
         })
     }
 
     private fun setupBottomBarSwipeGesture() {
         var fakeDragging = false
         binding.bottomNavBar.onDragStart = {
+            hideKeyboardAndClearFocus()
             fakeDragging = binding.tabViewPager.beginFakeDrag()
             fakeDragging
         }
@@ -1812,7 +1869,10 @@ class MainActivity : AppCompatActivity() {
         binding.etTopUrl.setOnEditorActionListener { v, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_SEARCH) {
                 val input = v.text.toString().trim()
-                if (input.isNotEmpty()) loadUrlInCurrentTab(resolveUrl(input))
+                if (input.isNotEmpty()) {
+                    hideKeyboardAndClearFocus()
+                    loadUrlInCurrentTab(resolveUrl(input))
+                }
                 true
             } else false
         }
@@ -1826,16 +1886,27 @@ class MainActivity : AppCompatActivity() {
         }
         binding.btnHome.setOnClickListener { showStartPageInCurrentTab() }
         binding.btnMenu.setOnClickListener {
+            hideKeyboardAndClearFocus()
             binding.menuPinkDot.visibility = View.GONE
             DialogsAndScreens.showGlassMenuSheet(this)
         }
-        binding.btnDownloads.setOnClickListener { DialogsAndScreens.showDownloadsDialog(this) }
-        binding.btnTabs.setOnClickListener { DialogsAndScreens.showTabGridDialog(this) }
+        binding.btnDownloads.setOnClickListener {
+            hideKeyboardAndClearFocus()
+            DialogsAndScreens.showDownloadsDialog(this)
+        }
+        binding.btnTabs.setOnClickListener {
+            hideKeyboardAndClearFocus()
+            DialogsAndScreens.showTabGridDialog(this)
+        }
     }
 
     private fun setupBackNavigation() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (customVideoView != null) {
+                    exitFullscreenVideo()
+                    return
+                }
                 val wv = currentWebView()
                 val tab = currentTab()
                 if (tab != null && !tab.isStartPage && wv?.canGoBack() == true) wv.goBack()
@@ -1859,6 +1930,7 @@ class MainActivity : AppCompatActivity() {
     fun loadUrlInCurrentTab(url: String) {
         val tab = currentTab() ?: return
         tab.url = url; tab.isStartPage = false; tab.lastUpdated = System.currentTimeMillis()
+        hideKeyboardAndClearFocus()
         tabAdapter.notifyItemChanged(binding.tabViewPager.currentItem)
         updateChromeUI()
     }
@@ -1866,6 +1938,7 @@ class MainActivity : AppCompatActivity() {
     private fun showStartPageInCurrentTab() {
         val tab = currentTab() ?: return
         tab.isStartPage = true; tab.title = "Start Page"; tab.url = ""
+        hideKeyboardAndClearFocus()
         tabAdapter.notifyItemChanged(binding.tabViewPager.currentItem)
         updateChromeUI()
     }
@@ -1882,7 +1955,10 @@ class MainActivity : AppCompatActivity() {
         )
         if (insertAtStart) targetList.add(0, newTab) else targetList.add(newTab)
         tabAdapter.notifyDataSetChanged()
-        if (switchTo) binding.tabViewPager.setCurrentItem(if (insertAtStart) 0 else targetList.lastIndex, true)
+        if (switchTo) {
+            hideKeyboardAndClearFocus()
+            binding.tabViewPager.setCurrentItem(if (insertAtStart) 0 else targetList.lastIndex, true)
+        }
         updateChromeUI()
     }
 
@@ -1892,7 +1968,10 @@ class MainActivity : AppCompatActivity() {
             if (isPrivateMode && privateTabs.isEmpty()) privateTabs.add(BrowserTab(isPrivate = true))
             tabAdapter.notifyDataSetChanged()
         }
-        if (index in activeTabs.indices) binding.tabViewPager.setCurrentItem(index, false)
+        if (index in activeTabs.indices) {
+            hideKeyboardAndClearFocus()
+            binding.tabViewPager.setCurrentItem(index, false)
+        }
         updateChromeUI()
     }
 
@@ -1930,7 +2009,9 @@ class MainActivity : AppCompatActivity() {
         val tab = currentTab()
         val isStart = tab?.isStartPage ?: true
         binding.topUrlBar.visibility = if (isStart) View.GONE else View.VISIBLE
-        if (!isStart && tab != null) binding.etTopUrl.setText(tab.url)
+        if (!isStart && tab != null && !binding.etTopUrl.hasFocus()) {
+            binding.etTopUrl.setText(tab.url)
+        }
         binding.tvTabCount.text = activeTabs.size.toString()
         binding.tvTabCount.setBackgroundResource(
             if (isPrivateMode) R.drawable.bg_tab_active_border else R.drawable.bg_tab_counter_badge
@@ -1966,8 +2047,38 @@ class MainActivity : AppCompatActivity() {
 
     private fun isVideoUrl(url: String): Boolean {
         val lower = url.lowercase()
-        return lower.contains(".mp4") || lower.contains(".m3u8") ||
-            lower.contains("youtube.com/watch") || lower.contains("youtu.be/") || lower.contains("vimeo.com/")
+        return lower.contains("/watch") || lower.contains(".mp4") || lower.contains(".m3u8") ||
+            lower.contains("embed") || lower.contains("video") || lower.contains("youtu.be/") ||
+            lower.contains("vimeo.com/")
+    }
+
+    private fun injectVideoObserver(webView: WebView?) {
+        val js = """
+            (function() {
+                if (window.__onniVideoHooked) return;
+                window.__onniVideoHooked = true;
+                function bindVideo(v) {
+                    if (v.__onniBound) return;
+                    v.__onniBound = true;
+                    var handler = function() {
+                        try {
+                            var src = v.currentSrc || window.location.href;
+                            if (window.OnniBridge && window.OnniBridge.onVideoPlayed) {
+                                window.OnniBridge.onVideoPlayed(document.title || src, window.location.href);
+                            }
+                        } catch(e) {}
+                    };
+                    v.addEventListener('play', handler, { passive: true });
+                    v.addEventListener('playing', handler, { passive: true });
+                }
+                document.querySelectorAll('video').forEach(bindVideo);
+                var mo = new MutationObserver(function() {
+                    document.querySelectorAll('video').forEach(bindVideo);
+                });
+                mo.observe(document.documentElement || document.body, { childList: true, subtree: true });
+            })();
+        """.trimIndent()
+        webView?.evaluateJavascript(js, null)
     }
 
     inner class TabPagerAdapter : RecyclerView.Adapter<TabPagerAdapter.TabViewHolder>() {
@@ -1988,10 +2099,14 @@ class MainActivity : AppCompatActivity() {
                 b.bgVideoView.setVideoURI(videoUri)
                 b.bgVideoView.setOnPreparedListener { mp -> mp.isLooping = true; mp.setVolume(0f, 0f); b.bgVideoView.start() }
                 b.etStartSearch.setText("")
+                b.etStartSearch.clearFocus()
                 b.etStartSearch.setOnEditorActionListener { v, actionId, _ ->
                     if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_GO) {
                         val q = v.text.toString().trim()
-                        if (q.isNotEmpty()) loadUrlInCurrentTab(resolveUrl(q))
+                        if (q.isNotEmpty()) {
+                            hideKeyboardAndClearFocus()
+                            loadUrlInCurrentTab(resolveUrl(q))
+                        }
                         true
                     } else false
                 }
@@ -2006,6 +2121,9 @@ class MainActivity : AppCompatActivity() {
                 webViewCache[tab.id] = wv
                 val currentSettings = storage.getSettings()
                 CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !currentSettings.cookieBlockerEnabled)
+
+                wv.removeJavascriptInterface("OnniBridge")
+                wv.addJavascriptInterface(OnniJsBridge(tab), "OnniBridge")
 
                 wv.settings.apply {
                     javaScriptEnabled = true
@@ -2036,8 +2154,10 @@ class MainActivity : AppCompatActivity() {
                         val loadedUrl = url ?: return
                         tab.url = loadedUrl; tab.title = view?.title ?: loadedUrl
                         if (!tab.isPrivate && loadedUrl.startsWith("http")) {
-                            storage.addHistory(HistoryEntry(title = tab.title, url = loadedUrl, isVideo = isVideoUrl(loadedUrl)))
+                            val isVid = isVideoUrl(loadedUrl)
+                            storage.addHistory(HistoryEntry(title = tab.title, url = loadedUrl, isVideo = isVid))
                         }
+                        injectVideoObserver(view)
                         if (binding.tabViewPager.currentItem == holder.bindingAdapterPosition) updateChromeUI()
                     }
                 }
@@ -2048,6 +2168,14 @@ class MainActivity : AppCompatActivity() {
                             binding.pageProgressBar.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
                             binding.pageProgressBar.progress = newProgress
                         }
+                    }
+
+                    override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                        if (view != null && callback != null) enterFullscreenVideo(view, callback)
+                    }
+
+                    override fun onHideCustomView() {
+                        exitFullscreenVideo()
                     }
 
                     override fun onCreateWindow(
@@ -2230,29 +2358,18 @@ object DialogsAndScreens {
             content.addView(card)
         }
 
-        addShieldCard(
-            "Ad Blocker",
-            "${s.adsBlockedCount} ads blocked",
-            s.adBlockerEnabled
-        ) { enabled -> activity.storage.saveSettings(activity.storage.getSettings().copy(adBlockerEnabled = enabled)) }
-
-        addShieldCard(
-            "Cookie Blocker",
-            "Blocks third-party & tracking cookies",
-            s.cookieBlockerEnabled
-        ) { enabled -> activity.storage.saveSettings(activity.storage.getSettings().copy(cookieBlockerEnabled = enabled)) }
-
-        addShieldCard(
-            "Pop-up & Redirect Blocker",
-            "${s.popupsBlockedCount} pop-ups blocked",
-            s.popupBlockerEnabled
-        ) { enabled -> activity.storage.saveSettings(activity.storage.getSettings().copy(popupBlockerEnabled = enabled)) }
-
-        addShieldCard(
-            "Ask before opening new tab",
-            "Show confirmation prompt for auto-opened tabs",
-            s.askBeforeNewTab
-        ) { enabled -> activity.storage.saveSettings(activity.storage.getSettings().copy(askBeforeNewTab = enabled)) }
+        addShieldCard("Ad Blocker", "${s.adsBlockedCount} ads blocked", s.adBlockerEnabled) { enabled ->
+            activity.storage.saveSettings(activity.storage.getSettings().copy(adBlockerEnabled = enabled))
+        }
+        addShieldCard("Cookie Blocker", "Blocks third-party & tracking cookies", s.cookieBlockerEnabled) { enabled ->
+            activity.storage.saveSettings(activity.storage.getSettings().copy(cookieBlockerEnabled = enabled))
+        }
+        addShieldCard("Pop-up & Redirect Blocker", "${s.popupsBlockedCount} pop-ups blocked", s.popupBlockerEnabled) { enabled ->
+            activity.storage.saveSettings(activity.storage.getSettings().copy(popupBlockerEnabled = enabled))
+        }
+        addShieldCard("Ask before opening new tab", "Show confirmation prompt for auto-opened tabs", s.askBeforeNewTab) { enabled ->
+            activity.storage.saveSettings(activity.storage.getSettings().copy(askBeforeNewTab = enabled))
+        }
 
         root.addView(topBar)
         root.addView(content)
@@ -2363,9 +2480,15 @@ object DialogsAndScreens {
         })
         val options = listOf(
             "Open" to { activity.loadUrlInCurrentTab(targetUrl) },
-            "Open in new tab" to { activity.createNewTab(targetUrl, false, true) },
-            "Open in background tab" to { activity.createNewTab(targetUrl, false, false) },
-            "Open in new private tab" to { activity.createNewTab(targetUrl, true, true) },
+            "Open in new tab" to {
+                activity.createNewTab(targetUrl, isPrivate = false, switchTo = false)
+                Toast.makeText(activity, "Opened in background tab", Toast.LENGTH_SHORT).show()
+            },
+            "Open in background tab" to {
+                activity.createNewTab(targetUrl, isPrivate = false, switchTo = false)
+                Toast.makeText(activity, "Opened in background tab", Toast.LENGTH_SHORT).show()
+            },
+            "Open in new private tab" to { activity.createNewTab(targetUrl, isPrivate = true, switchTo = true) },
             "Copy link" to { activity.copyToClipboard("Link", targetUrl) },
             "Copy link text" to { activity.copyToClipboard("Link text", targetUrl) },
             "Download image" to { activity.downloadUrl(targetUrl) },
