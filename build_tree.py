@@ -8,12 +8,10 @@ Purpose: 100% self-contained generator creating a complete, zero-error Android
          LiquidGlowSwitch (58dp x 32dp, 28dp frosted square thumb, directional
          bloom & dot-matrix icon), zero-flash in-window Tab Grid Overlay with
          3D Hero expansion, zero-lag 60fps pre-inserted edge-swipe new-tab
-         creation with hardware layer caching & cachedHomeBitmap, milky
-         translucent 2-column Bento Frosted Glass UI for Settings, History,
-         Bookmarks & Downloads (launched directly on top of SettingsActivity
-         for proper Back navigation), strict wrap_content Glass Menu &
-         Long-Press sheets, PixelCopy WebView thumbnails, Floating Top Omnibar,
-         and 360° Prism Search Glow.
+         creation with cachedHomeBitmap, milky translucent 2-column Bento
+         Frosted Glass UI for Settings, History, Bookmarks & Downloads, strict
+         wrap_content Glass Menu & Long-Press sheets, PixelCopy WebView
+         thumbnails, Floating Top Omnibar, and 360° Prism Search Glow.
 """
 
 from pathlib import Path
@@ -33,8 +31,8 @@ FILES: dict[str, str] = {
 - `LiquidGlowSwitch`: Unified single-thumb dark-frosted pill toggle (`58dp x 32dp`, `16dp` radius) with a single rounded-square frosted glass thumb (`28dp x 28dp`, `9dp` radius) driven by one `SpringAnimation` (`dampingRatio=0.72f`, `stiffness=380f`), directional `SweepGradient` + `BlurMaskFilter` edge glow (cyan/white ON, amber/white OFF), and a centered dot-matrix glow icon.
 - `SwipeableBottomBar`: Floating capsule with velocity-stretching `56dp x 44dp` frosted glass Liquid Lens (`SpringAnimation`, `scaleX` jelly stretch up to `1.20f`, `1.28x` icon zoom with `#4DD0E1` cyan tint, `600ms` delayed fade on release).
 - `MainActivity`: True 3D perspective card `PageTransformer` (`cameraDistance=20000f`, edge-hinged `pivotX`, `rotationY=-position*14f`, `scaleY=1f-0.08f*abs(position)`, `translationX=-position*16dp`), hardware layer caching during scroll, pre-decoded `cachedHomeBitmap`, `offscreenPageLimit=3`, live pre-inserted edge-swipe new-tab creation during `ACTION_MOVE`, embedded `tabGridOverlay` (zero black flash), floating top omnibar, Chrome 131 Mobile UA, `PixelCopy` WebView thumbnails, and in-window `glassOverlayContainer`.
-- `DialogsAndScreens`: Accepts any `AppCompatActivity` + `BrowserStorage` + `onOpenUrl` callback so Settings -> History/Bookmarks/Downloads/Shield returns cleanly to Settings on Back. Uses vibrant blurred `bg_home` backdrop, milky translucent frosted Bento glass cards (`28dp` empty-state card with pastel radial glow), and `SpringAnimation` staggered entrances.
-- `SettingsActivity`: True milky translucent 2-column Bento Frosted Glass Card layout (`#36FFFFFF` base frost + pastel radial tints, `8dp` gaps, `24dp` radius, `1.2dp` specular white bevel `#A6FFFFFF` -> `#1FFFFFFF`) over a vibrant blurred `bg_home` backdrop.
+- `DialogsAndScreens`: In-window Tab Grid Overlay with `25ms` staggered `SpringAnimation` and `240ms` Hero zoom expansion, milky Bento Frosted Glass cards over vibrant blurred `bg_home` backdrop for Dual History (Lavender-Blue / Rose-Pink), Bookmarks (Warm Amber), and Downloads (Cyan) with `30ms` staggered `SpringAnimation` and `AppCompatActivity` + `onOpenUrl` support, Shield screen with `LiquidGlowSwitch`, compact `wrap_content` Glass Menu, and `wrap_content` Long-Press sheet.
+- `SettingsActivity`: True milky translucent 2-column Bento Frosted Glass Card layout (`#36FFFFFF` base frost + pastel radial tints, `8dp` gaps, `24dp` radius, `1.2dp` specular white bevel `#A6FFFFFF` -> `#1FFFFFFF`) over a vibrant blurred `bg_home` backdrop, launching Shield/History/Bookmarks/Downloads dialogs directly on top so Back returns cleanly to Settings.
 """,
 
     "settings.gradle.kts": """/**
@@ -2365,9 +2363,9 @@ object GlassBlurHelper {
     }
 
     /**
-     * True milky translucent Bento Frosted Glass card background:
-     * #36FFFFFF base frost + subtle pastel radial tint + 1.2dp top-left specular
-     * white bevel rim (#A6FFFFFF -> #1FFFFFFF).
+     * True milky translucent Bento Frosted Glass card background for Settings,
+     * History, Bookmarks & Downloads: #36FFFFFF base frost + subtle pastel radial
+     * tint + 1.2dp top-left specular white bevel rim (#A6FFFFFF -> #1FFFFFFF).
      */
     fun buildMilkyBentoGlassDrawable(context: Context, glowColor: Int, cornerDp: Float = 24f): Drawable {
         val density = context.resources.displayMetrics.density
@@ -2416,6 +2414,68 @@ object GlassBlurHelper {
 
             override fun setAlpha(alpha: Int) {
                 frostPaint.alpha = alpha
+                glowPaint.alpha = alpha
+                rimPaint.alpha = alpha
+            }
+
+            override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {}
+
+            @Deprecated("Deprecated in Java")
+            override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+        }
+    }
+
+    /**
+     * Bento Frosted Glass card background for Shield: blurred dark surface,
+     * translucent inner radial color glow, and crisp 1.2dp top-left specular rim.
+     */
+    fun buildBentoGlassDrawable(context: Context, glowColor: Int, cornerDp: Float = 22f): Drawable {
+        val density = context.resources.displayMetrics.density
+        val r = cornerDp * density
+        val strokeW = 1.2f * density
+        return object : Drawable() {
+            private val rect = RectF()
+            private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                color = Color.parseColor("#B3141722")
+            }
+            private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+            private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = strokeW
+            }
+
+            override fun onBoundsChange(bounds: android.graphics.Rect) {
+                super.onBoundsChange(bounds)
+                val half = strokeW / 2f
+                rect.set(bounds.left + half, bounds.top + half, bounds.right - half, bounds.bottom - half)
+                val radius = max(rect.width(), rect.height()) * 0.95f
+                if (radius > 0f) {
+                    glowPaint.shader = RadialGradient(
+                        rect.left + rect.width() * 0.22f,
+                        rect.top + rect.height() * 0.22f,
+                        radius,
+                        glowColor,
+                        Color.TRANSPARENT,
+                        Shader.TileMode.CLAMP
+                    )
+                    rimPaint.shader = LinearGradient(
+                        rect.left, rect.top, rect.right, rect.bottom,
+                        Color.parseColor("#80FFFFFF"),
+                        Color.parseColor("#14FFFFFF"),
+                        Shader.TileMode.CLAMP
+                    )
+                }
+            }
+
+            override fun draw(canvas: Canvas) {
+                canvas.drawRoundRect(rect, r, r, basePaint)
+                canvas.drawRoundRect(rect, r, r, glowPaint)
+                canvas.drawRoundRect(rect, r, r, rimPaint)
+            }
+
+            override fun setAlpha(alpha: Int) {
+                basePaint.alpha = alpha
                 glowPaint.alpha = alpha
                 rimPaint.alpha = alpha
             }
@@ -3281,8 +3341,8 @@ class SwipeableBottomBar @JvmOverloads constructor(
  *          (#36FFFFFF base frost + pastel radial tints, 8dp gaps, 24dp radius,
  *          1.2dp specular white bevel #A6FFFFFF -> #1FFFFFFF) over vibrant
  *          blurred bg_home backdrop with staggered SpringAnimation entrances.
- *          Launches Shield/History/Bookmarks/Downloads directly on top of
- *          SettingsActivity so pressing Back returns cleanly to Settings.
+ *          Shield, History, Bookmarks & Downloads open directly on top so Back
+ *          returns cleanly to SettingsActivity.
  */
 package com.onni.browser
 
@@ -3321,7 +3381,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.switchDesktopDefault.setCheckedImmediate(storage.getSettings().desktopModeDefault)
         applyBentoCardsAndAnimate()
 
-        val openUrlAndReturn: (String) -> Unit = { url ->
+        val openUrlAndFinish: (String) -> Unit = { url ->
             setResult(RESULT_OK, Intent().putExtra("open_url", url))
             finish()
         }
@@ -3358,13 +3418,13 @@ class SettingsActivity : AppCompatActivity() {
             showCustomThemeDialog()
         }
         binding.rowSearchHistory.setOnClickListener {
-            DialogsAndScreens.showDualHistoryDialog(this, storage, startOnVideos = false, onOpenUrl = openUrlAndReturn)
+            DialogsAndScreens.showDualHistoryDialog(this, storage, startOnVideos = false, onOpenUrl = openUrlAndFinish)
         }
         binding.rowVideoHistory.setOnClickListener {
-            DialogsAndScreens.showDualHistoryDialog(this, storage, startOnVideos = true, onOpenUrl = openUrlAndReturn)
+            DialogsAndScreens.showDualHistoryDialog(this, storage, startOnVideos = true, onOpenUrl = openUrlAndFinish)
         }
         binding.rowBookmarks.setOnClickListener {
-            DialogsAndScreens.showBookmarksDialog(this, storage, onOpenUrl = openUrlAndReturn)
+            DialogsAndScreens.showBookmarksDialog(this, storage, onOpenUrl = openUrlAndFinish)
         }
         binding.rowDownloads.setOnClickListener {
             DialogsAndScreens.showDownloadsDialog(this, storage)
@@ -3641,9 +3701,8 @@ class MainActivity : AppCompatActivity() {
     ) { result ->
         applyThemeLive()
         if (result.resultCode == RESULT_OK) {
-            val openUrl = result.data?.getStringExtra("open_url")
-            if (!openUrl.isNullOrBlank()) {
-                loadUrlInCurrentTab(openUrl)
+            result.data?.getStringExtra("open_url")?.takeIf { it.isNotBlank() }?.let { url ->
+                loadUrlInCurrentTab(url)
             }
         }
     }
@@ -3677,6 +3736,7 @@ class MainActivity : AppCompatActivity() {
         edgeZonePx = 28f * resources.displayMetrics.density
         touchSlop = ViewConfiguration.get(this).scaledTouchSlop
 
+        // Pre-decode bg_home once so inflating new Start Page tabs never stalls the UI thread
         cachedHomeBitmap = try {
             BitmapFactory.decodeResource(resources, R.drawable.bg_home)
         } catch (_: Exception) {
@@ -3939,6 +3999,7 @@ class MainActivity : AppCompatActivity() {
                             hideKeyboardAndClearFocus()
 
                             val current = binding.tabViewPager.currentItem
+                            // Pre-insert new Start Page tab immediately during ACTION_MOVE so it glides in live at 60fps
                             if (dx < 0f && current == activeTabs.lastIndex) {
                                 createNewTab(isPrivate = isPrivateMode, switchTo = false, insertAtStart = false)
                                 edgePreInsertedSide = 1
@@ -3984,7 +4045,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Ultra-smooth 60fps glide to target tab using ViewPager2's internal RecyclerView
+     * Silky smooth 60fps glide to target tab using ViewPager2's internal RecyclerView
      * LinearSmoothScroller (240ms DecelerateInterpolator) with a single CLOCK_TICK haptic.
      */
     private fun smoothScrollToTab(targetItem: Int) {
@@ -4122,7 +4183,7 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * True 3D perspective card swipe with offscreenPageLimit=3 and hardware layer
-     * caching while scrolling (LAYER_TYPE_HARDWARE -> LAYER_TYPE_NONE on idle).
+     * caching while scrolling so new Start Page tabs glide in at a fluid 60fps.
      */
     private fun setupViewPager() {
         val density = resources.displayMetrics.density
@@ -4502,6 +4563,7 @@ class MainActivity : AppCompatActivity() {
             val theme = storage.getThemeConfig()
             b.prismSearchContainer.applyGlassInterior(Color.argb(150, 18, 20, 28))
 
+            // Reuse pre-decoded cachedHomeBitmap so new Start Page tabs never stall the UI thread
             cachedHomeBitmap?.let { bmp ->
                 if (!bmp.isRecycled) b.ivHomeBackground.setImageBitmap(bmp)
             }
@@ -4736,8 +4798,34 @@ import com.onni.browser.databinding.DialogTabGridBinding
 
 object DialogsAndScreens {
 
+    private fun buildBlurredBackdropRoot(activity: AppCompatActivity): Pair<FrameLayout, LinearLayout> {
+        val outer = FrameLayout(activity).apply {
+            setBackgroundColor(Color.parseColor("#201C30"))
+        }
+        val bg = ImageView(activity).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+        GlassBlurHelper.getBlurredWallpaper(activity)?.let { bmp ->
+            bg.setImageBitmap(bmp)
+        } ?: bg.setImageResource(R.drawable.bg_home)
+        val content = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+        outer.addView(bg)
+        outer.addView(content)
+        return outer to content
+    }
+
     fun showPopupPermissionDialog(
-        activity: AppCompatActivity,
+        activity: MainActivity,
         onAllow: () -> Unit,
         onBlock: () -> Unit
     ) {
@@ -4750,36 +4838,12 @@ object DialogsAndScreens {
             .show()
     }
 
-    /**
-     * Wraps a full-screen dialog content layout over the exact same vibrant
-     * blurred R.drawable.bg_home backdrop used in SettingsActivity.
-     */
-    private fun wrapWithBlurredBackdrop(activity: AppCompatActivity, content: View): FrameLayout {
-        val outer = FrameLayout(activity).apply {
-            setBackgroundColor(Color.parseColor("#201C30"))
-        }
-        val bg = ImageView(activity).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-            GlassBlurHelper.getBlurredWallpaper(activity)?.let { setImageBitmap(it) }
-                ?: setImageResource(R.drawable.bg_home)
-        }
-        outer.addView(bg)
-        outer.addView(content)
-        return outer
-    }
-
     fun showShieldScreen(activity: AppCompatActivity, storage: BrowserStorage) {
+        val theme = storage.getThemeConfig()
         val dialog = Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
+            setBackgroundColor(theme.backgroundColor)
         }
 
         val topBar = LinearLayout(activity).apply {
@@ -4795,7 +4859,7 @@ object DialogsAndScreens {
                 text = "Shield / Ad-Block"
                 textSize = 20f
                 setTypeface(null, Typeface.BOLD)
-                setTextColor(Color.WHITE)
+                setTextColor(Color.parseColor("#F5F7FA"))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = 16 }
             })
         }
@@ -4812,11 +4876,11 @@ object DialogsAndScreens {
             val card = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = GlassBlurHelper.buildMilkyBentoGlassDrawable(activity, Color.parseColor("#2E4DD0E1"), 24f)
+                background = GlassBlurHelper.buildBentoGlassDrawable(activity, Color.parseColor("#334DD0E1"), 22f)
                 setPadding(36, 28, 28, 28)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { setMargins(0, 0, 0, (10 * density).toInt()) }
+                ).apply { setMargins(0, 0, 0, 24) }
             }
             val texts = LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
@@ -4824,11 +4888,11 @@ object DialogsAndScreens {
             }
             texts.addView(TextView(activity).apply {
                 text = title; textSize = 16f; setTypeface(null, Typeface.BOLD)
-                setTextColor(Color.WHITE)
+                setTextColor(Color.parseColor("#F5F7FA"))
             })
             texts.addView(TextView(activity).apply {
                 text = subtitle; textSize = 12f
-                setTextColor(Color.parseColor("#E6FFFFFF"))
+                setTextColor(theme.accentGlowColor)
                 setPadding(0, 6, 0, 0)
             })
             val sw = LiquidGlowSwitch(activity).apply {
@@ -4857,14 +4921,15 @@ object DialogsAndScreens {
 
         root.addView(topBar)
         root.addView(content)
-        dialog.setContentView(wrapWithBlurredBackdrop(activity, root))
+        dialog.setContentView(root)
         dialog.show()
     }
 
-    private fun buildMilkyBentoCardRow(
+    private fun buildBentoCardRow(
         activity: AppCompatActivity,
         titleText: String,
         subtitleText: String,
+        subtitleColor: String,
         glowColor: Int,
         index: Int,
         onClick: () -> Unit,
@@ -4883,7 +4948,7 @@ object DialogsAndScreens {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply {
-                setMargins((14 * density).toInt(), (4 * density).toInt(), (14 * density).toInt(), (4 * density).toInt())
+                setMargins((14 * density).toInt(), (5 * density).toInt(), (14 * density).toInt(), (5 * density).toInt())
             }
             setOnClickListener { onClick() }
         }
@@ -4899,14 +4964,14 @@ object DialogsAndScreens {
         })
         texts.addView(TextView(activity).apply {
             text = subtitleText; textSize = 12f
-            setTextColor(Color.parseColor("#E6FFFFFF"))
+            setTextColor(Color.parseColor(subtitleColor))
             maxLines = 1; ellipsize = TextUtils.TruncateAt.END
             setPadding(0, (3 * density).toInt(), 0, 0)
         })
         val btnDel = ImageButton(activity).apply {
             setBackgroundColor(Color.TRANSPARENT)
             setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
-            setColorFilter(Color.parseColor("#CCFFFFFF"))
+            setColorFilter(Color.parseColor("#E6FFFFFF"))
             setOnClickListener { onDelete() }
         }
         card.addView(texts)
@@ -4915,11 +4980,7 @@ object DialogsAndScreens {
         return card
     }
 
-    /**
-     * Centered translucent milky frosted glass empty-state card (28dp radius,
-     * #36FFFFFF frost + 1.2dp white specular bevel + soft pastel radial glow).
-     */
-    private fun buildCenteredEmptyCard(
+    private fun buildCenteredEmptyView(
         activity: AppCompatActivity,
         iconRes: Int?,
         title: String,
@@ -4927,13 +4988,6 @@ object DialogsAndScreens {
         glowColor: Int
     ): FrameLayout {
         val density = activity.resources.displayMetrics.density
-        val wrapper = FrameLayout(activity).apply {
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                Gravity.CENTER
-            )
-        }
         val card = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -4946,11 +5000,12 @@ object DialogsAndScreens {
             )
             if (iconRes != null) addView(ImageView(activity).apply { setImageResource(iconRes) })
             addView(TextView(activity).apply {
-                text = title; textSize = 18f; setTypeface(null, Typeface.BOLD)
+                text = title; textSize = 18f
+                setTypeface(null, Typeface.BOLD)
                 textAlignment = View.TEXT_ALIGNMENT_CENTER
                 gravity = Gravity.CENTER
                 setTextColor(Color.WHITE)
-                setPadding(0, if (iconRes != null) (18 * density).toInt() else 0, 0, (6 * density).toInt())
+                setPadding(16, if (iconRes != null) 20 else 0, 16, 8)
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             })
             if (subtitle != null) {
@@ -4958,14 +5013,21 @@ object DialogsAndScreens {
                     text = subtitle; textSize = 13f
                     textAlignment = View.TEXT_ALIGNMENT_CENTER
                     gravity = Gravity.CENTER
-                    setTextColor(Color.parseColor("#E6FFFFFF"))
+                    setTextColor(Color.parseColor("#D9FFFFFF"))
+                    setPadding(16, 0, 16, 0)
                     layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 })
             }
         }
-        wrapper.addView(card)
         GlassBlurHelper.animateBentoEntrance(card, 0)
-        return wrapper
+        return FrameLayout(activity).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                Gravity.CENTER
+            )
+            addView(card)
+        }
     }
 
     fun showLongPressContextSheet(activity: MainActivity, targetUrl: String) {
@@ -5114,18 +5176,29 @@ object DialogsAndScreens {
             v.background = GlassBlurHelper.buildGlassPressDrawable(r)
         }
 
-        val onOpenUrl: (String) -> Unit = { url -> activity.loadUrlInCurrentTab(url) }
-
         b.tileClearHistory.setOnClickListener {
             activity.storage.clearHistory()
             Toast.makeText(activity, "History cleared", Toast.LENGTH_SHORT).show()
             activity.dismissGlassOverlay()
         }
         b.tileHistory.setOnClickListener {
-            activity.dismissGlassOverlay { showDualHistoryDialog(activity, activity.storage, false, onOpenUrl) }
+            activity.dismissGlassOverlay {
+                showDualHistoryDialog(activity, activity.storage, startOnVideos = false) { url ->
+                    activity.loadUrlInCurrentTab(url)
+                }
+            }
         }
         b.tileBookmarks.setOnClickListener {
-            activity.dismissGlassOverlay { showBookmarksDialog(activity, activity.storage, onOpenUrl) }
+            val tab = activity.currentTab()?.takeIf { !it.isStartPage }
+            activity.dismissGlassOverlay {
+                showBookmarksDialog(
+                    activity,
+                    activity.storage,
+                    currentTabInfo = tab?.let { it.title to it.url }
+                ) { url ->
+                    activity.loadUrlInCurrentTab(url)
+                }
+            }
         }
         b.tileSettings.setOnClickListener {
             activity.dismissGlassOverlay { activity.openSettingsScreen() }
@@ -5149,6 +5222,13 @@ object DialogsAndScreens {
         activity.showGlassOverlay(b.root, fromBottomCapsule = true)
     }
 
+    /**
+     * In-window Multi-Tab Switcher overlay (zero black flash, zero Dialog window lag).
+     * Cards enter with staggered SpringAnimation (0.88f -> 1.0f, alpha 0f -> 1f).
+     * On tap: immediately switches tabViewPager underneath and expands the tapped
+     * card from its exact bounds to full-screen (240ms, DecelerateInterpolator(2f))
+     * while fading out tabGridOverlay.
+     */
     fun showTabGridDialog(activity: MainActivity) {
         val theme = activity.storage.getThemeConfig()
         val b = DialogTabGridBinding.inflate(LayoutInflater.from(activity))
@@ -5366,13 +5446,10 @@ object DialogsAndScreens {
     ) {
         val density = activity.resources.displayMetrics.density
         val dialog = Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
-        val root = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        }
+        val (outerRoot, contentRoot) = buildBlurredBackdropRoot(activity)
+
+        val lavenderGlow = Color.parseColor("#38B388FF")
+        val roseGlow = Color.parseColor("#38FF4081")
 
         val tvHeaderTitle = TextView(activity).apply {
             text = if (startOnVideos) "Watch History" else "Site History"
@@ -5382,9 +5459,9 @@ object DialogsAndScreens {
         }
         val searchBox = EditText(activity).apply {
             hint = "Search history..."; visibility = View.GONE
-            background = GlassBlurHelper.buildMilkyBentoGlassDrawable(activity, Color.parseColor("#33B388FF"), 20f)
+            background = GlassBlurHelper.buildMilkyBentoGlassDrawable(activity, lavenderGlow, cornerDp = 20f)
             setTextColor(Color.WHITE)
-            setHintTextColor(Color.parseColor("#CCFFFFFF"))
+            setHintTextColor(Color.parseColor("#D9FFFFFF"))
             setPadding(40, 22, 40, 22)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 setMargins((14 * density).toInt(), 0, (14 * density).toInt(), (8 * density).toInt())
@@ -5397,8 +5474,7 @@ object DialogsAndScreens {
             setPadding(16, 16, 16, 16)
             addView(ImageButton(activity).apply {
                 setBackgroundColor(Color.TRANSPARENT)
-                setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
-                setColorFilter(Color.WHITE)
+                setImageResource(R.drawable.ic_nav_back)
                 setOnClickListener { dialog.dismiss() }
             })
             addView(tvHeaderTitle)
@@ -5416,9 +5492,6 @@ object DialogsAndScreens {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
 
-        val lavenderGlow = Color.parseColor("#33B388FF")
-        val roseGlow = Color.parseColor("#2EFF4081")
-
         var currentQuery = ""
         val pagerAdapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
@@ -5434,12 +5507,13 @@ object DialogsAndScreens {
                 val items = storage.getHistory(isVideoPage)
                     .filter { currentQuery.isBlank() || it.title.contains(currentQuery, true) || it.url.contains(currentQuery, true) }
                 if (items.isEmpty()) {
-                    frame.addView(buildCenteredEmptyCard(
+                    frame.addView(buildCenteredEmptyView(
                         activity, R.drawable.ic_empty_history_clock, "No history",
                         if (isVideoPage) "Watched videos will appear here" else "Browsing history will appear here",
                         glowCol
                     ))
                 } else {
+                    val subCol = if (isVideoPage) "#FFD1E3" else "#E6DDFF"
                     frame.addView(RecyclerView(activity).apply {
                         layoutManager = LinearLayoutManager(activity)
                         layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -5453,8 +5527,8 @@ object DialogsAndScreens {
                                 val entry = items[idx]
                                 val rowFrame = h.itemView as FrameLayout
                                 rowFrame.removeAllViews()
-                                rowFrame.addView(buildMilkyBentoCardRow(
-                                    activity, entry.title, entry.url, glowCol, idx,
+                                rowFrame.addView(buildBentoCardRow(
+                                    activity, entry.title, entry.url, subCol, glowCol, idx,
                                     onClick = { dialog.dismiss(); onOpenUrl(entry.url) },
                                     onDelete = {
                                         val remaining = storage.getHistory(isVideoPage).filterNot { it.id == entry.id }
@@ -5471,44 +5545,42 @@ object DialogsAndScreens {
         }
         historyPager.adapter = pagerAdapter
 
-        // Floating milky frosted Bento bottom capsule switcher
-        val bottomCapsuleWrapper = FrameLayout(activity).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                setMargins((24 * density).toInt(), (8 * density).toInt(), (24 * density).toInt(), (18 * density).toInt())
-            }
-        }
         val bottomBar = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             background = GlassBlurHelper.buildMilkyBentoGlassDrawable(activity, lavenderGlow, cornerDp = 28f)
             setPadding((10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                setMargins(0, (8 * density).toInt(), 0, (16 * density).toInt())
+            }
         }
         val btnSites = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            setPadding((14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt(), (10 * density).toInt())
+            setPadding(44, 18, 44, 18)
             addView(ImageView(activity).apply { setImageResource(R.drawable.ic_menu_hourglass); layoutParams = LinearLayout.LayoutParams(44, 44) })
-            addView(TextView(activity).apply { text = "History"; textSize = 13f; setTypeface(null, Typeface.BOLD); setPadding(14, 0, 0, 0); setTextColor(Color.WHITE) })
+            addView(TextView(activity).apply { text = "History"; textSize = 13f; setPadding(16, 0, 0, 0); setTextColor(Color.WHITE) })
         }
         val btnVideos = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            setPadding((14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt(), (10 * density).toInt())
+            setPadding(44, 18, 44, 18)
             addView(ImageView(activity).apply { setImageResource(R.drawable.ic_video_play); layoutParams = LinearLayout.LayoutParams(40, 40) })
-            addView(TextView(activity).apply { text = "Video history"; textSize = 13f; setTypeface(null, Typeface.BOLD); setPadding(14, 0, 0, 0); setTextColor(Color.parseColor("#E6FFFFFF")) })
+            addView(TextView(activity).apply { text = "Video history"; textSize = 13f; setPadding(16, 0, 0, 0); setTextColor(Color.parseColor("#D9FFFFFF")) })
         }
         bottomBar.addView(btnSites)
-        bottomBar.addView(View(activity).apply { layoutParams = LinearLayout.LayoutParams((8 * density).toInt(), 1) })
+        bottomBar.addView(View(activity).apply { layoutParams = LinearLayout.LayoutParams(16, 1) })
         bottomBar.addView(btnVideos)
-        bottomCapsuleWrapper.addView(bottomBar)
 
         fun updateTabUI(pageIndex: Int) {
             val onVideos = pageIndex == 1
             tvHeaderTitle.text = if (onVideos) "Watch History" else "Site History"
-            btnSites.background = if (!onVideos) GlassBlurHelper.buildMilkyBentoGlassDrawable(activity, lavenderGlow, 22f) else null
-            btnVideos.background = if (onVideos) GlassBlurHelper.buildMilkyBentoGlassDrawable(activity, roseGlow, 22f) else null
+            btnSites.setBackgroundResource(if (!onVideos) R.drawable.bg_pill_cyan_active else 0)
+            btnVideos.setBackgroundResource(if (onVideos) R.drawable.bg_pill_cyan_active else 0)
         }
 
         historyPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
@@ -5529,27 +5601,22 @@ object DialogsAndScreens {
         historyPager.setCurrentItem(initialPage, false)
         updateTabUI(initialPage)
 
-        root.addView(topBar)
-        root.addView(searchBox)
-        root.addView(historyPager)
-        root.addView(bottomCapsuleWrapper)
-        dialog.setContentView(wrapWithBlurredBackdrop(activity, root))
+        contentRoot.addView(topBar)
+        contentRoot.addView(searchBox)
+        contentRoot.addView(historyPager)
+        contentRoot.addView(bottomBar)
+        dialog.setContentView(outerRoot)
         dialog.show()
     }
 
     fun showBookmarksDialog(
         activity: AppCompatActivity,
         storage: BrowserStorage,
+        currentTabInfo: Pair<String, String>? = null,
         onOpenUrl: (String) -> Unit
     ) {
         val dialog = Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
-        val root = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        }
+        val (outerRoot, contentRoot) = buildBlurredBackdropRoot(activity)
         val contentFrame = FrameLayout(activity).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
@@ -5557,8 +5624,8 @@ object DialogsAndScreens {
             layoutManager = LinearLayoutManager(activity)
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
-        val amberGlow = Color.parseColor("#2EFFAB40")
-        val emptyView = buildCenteredEmptyCard(activity, null, "No bookmarks yet", "Saved pages will appear here", amberGlow)
+        val amberGlow = Color.parseColor("#38FFAB40")
+        val emptyView = buildCenteredEmptyView(activity, null, "No bookmarks yet", "Saved pages will appear here", amberGlow)
         contentFrame.addView(recycler)
         contentFrame.addView(emptyView)
 
@@ -5576,8 +5643,8 @@ object DialogsAndScreens {
                     val entry = items[position]
                     val frame = holder.itemView as FrameLayout
                     frame.removeAllViews()
-                    frame.addView(buildMilkyBentoCardRow(
-                        activity, entry.title, entry.url, amberGlow, position,
+                    frame.addView(buildBentoCardRow(
+                        activity, entry.title, entry.url, "#FFE0B2", amberGlow, position,
                         onClick = { dialog.dismiss(); onOpenUrl(entry.url) },
                         onDelete = { storage.removeBookmark(entry.url); reload() }
                     ))
@@ -5592,8 +5659,7 @@ object DialogsAndScreens {
         }
         topBar.addView(ImageButton(activity).apply {
             setBackgroundColor(Color.TRANSPARENT)
-            setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
-            setColorFilter(Color.WHITE)
+            setImageResource(R.drawable.ic_nav_back)
             setOnClickListener { dialog.dismiss() }
         })
         topBar.addView(TextView(activity).apply {
@@ -5601,65 +5667,132 @@ object DialogsAndScreens {
             setTextColor(Color.WHITE)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = 24 }
         })
-        if (activity is MainActivity) {
+        if (currentTabInfo != null) {
             topBar.addView(TextView(activity).apply {
-                text = "+ Add Current"; textSize = 13f; setTypeface(null, Typeface.BOLD)
-                setTextColor(Color.WHITE)
-                setPadding(24, 14, 24, 14)
-                background = GlassBlurHelper.buildMilkyBentoGlassDrawable(activity, amberGlow, 20f)
-                setOnClickListener {
-                    activity.currentTab()?.takeIf { !it.isStartPage }?.let {
-                        storage.addBookmark(BookmarkEntry(title = it.title, url = it.url))
-                        Toast.makeText(activity, "Bookmark added", Toast.LENGTH_SHORT).show()
-                        reload()
-                    }
-                }
-            })
-        }
-
-        root.addView(topBar)
-        root.addView(contentFrame)
-        reload()
-        dialog.setContentView(wrapWithBlurredBackdrop(activity, root))
-        dialog.show()
+                           text = "+ Add Current"
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#FFE082"))
+            setPadding(24, 14, 24, 14)
+            setBackgroundResource(R.drawable.bg_pill_cyan_active)
+            setOnClickListener {
+                storage.addBookmark(BookmarkEntry(title = currentTabInfo.first, url = currentTabInfo.second))
+                Toast.makeText(activity, "Bookmark added", Toast.LENGTH_SHORT).show()
+                reload()
+            }
+        })
     }
 
-    fun showDownloadsDialog(activity: AppCompatActivity, storage: BrowserStorage) {
-        val dialog = Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
-        val root = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        }
-        val contentFrame = FrameLayout(activity).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-        }
-        val recycler = RecyclerView(activity).apply {
-            layoutManager = LinearLayoutManager(activity)
-            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        }
-        val cyanGlow = Color.parseColor("#2E4DD0E1")
-        val emptyView = buildCenteredEmptyCard(activity, null, "No downloads yet", "Downloaded files will appear here", cyanGlow)
-        contentFrame.addView(recycler)
-        contentFrame.addView(emptyView)
+    contentRoot.addView(topBar)
+    contentRoot.addView(contentFrame)
+    reload()
+    dialog.setContentView(outerRoot)
+    dialog.show()
+}
 
-        fun reload() {
-            val items = storage.getDownloads()
-            emptyView.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
-            recycler.visibility = if (items.isEmpty()) View.GONE else View.VISIBLE
-            recycler.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
-                override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
-                    object : RecyclerView.ViewHolder(FrameLayout(parent.context).apply {
-                        layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                    }) {}
-                override fun getItemCount() = items.size
-                override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
-                    val entry = items[position]
-                    val frame = holder.itemView as FrameLayout
-                    frame.removeAllViews()
-                    frame.addView(buildMilkyBentoCardRow(
-                        activity, entry.fileName, "Completed • ${entry.url}", cyanGlow, position,
-                        onClick = {
-                            try {
+fun showDownloadsDialog(
+    activity: AppCompatActivity,
+    storage: BrowserStorage,
+    onOpenUrl: (String) -> Unit
+) {
+    val dialog = Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+    val (outerRoot, contentRoot) = buildBlurredBackdropRoot(activity)
+    val contentFrame = FrameLayout(activity).apply {
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+    }
+    val recycler = RecyclerView(activity).apply {
+        layoutManager = LinearLayoutManager(activity)
+        layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+    }
+    val cyanGlow = Color.parseColor("#4DD0E1")
+    val emptyView = buildCenteredEmptyView(activity, null, "No downloads yet", "Downloaded files will appear here", cyanGlow)
+    contentFrame.addView(recycler)
+    contentFrame.addView(emptyView)
+
+    fun reload() {
+        val items = storage.getDownloads()
+        emptyView.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
+        recycler.visibility = if (items.isEmpty()) View.GONE else View.VISIBLE
+        recycler.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+            override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
+                object : RecyclerView.ViewHolder(FrameLayout(parent.context).apply {
+                    layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                }) {}
+            override fun getItemCount() = items.size
+            override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+                val entry = items[position]
+                val frame = holder.itemView as FrameLayout
+                frame.removeAllViews()
+                frame.addView(buildBentoCardRow(
+                    activity, entry.fileName, "Completed • ${entry.url}", "#4DD0E1", cyanGlow, position,
+                    onClick = {
+                        try {
+                            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(entry.url)))
+                        } catch (_: Exception) {
+                            dialog.dismiss()
+                            onOpenUrl(entry.url)
+                        }
+                    },
+                    onDelete = {
+                        storage.removeDownload(entry.id)
+                        reload()
+                    }
+                ))
+            }
+        }
+    }
+
+    val topBar = LinearLayout(activity).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(16, 16, 20, 16)
+    }
+    topBar.addView(ImageButton(activity).apply {
+        setBackgroundColor(Color.TRANSPARENT)
+        setImageResource(R.drawable.ic_nav_back)
+        setOnClickListener { dialog.dismiss() }
+    })
+    topBar.addView(TextView(activity).apply {
+        text = "Downloads"
+        textSize = 20f
+        setTypeface(null, Typeface.BOLD)
+        setTextColor(Color.WHITE)
+        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = 24 }
+    })
+    topBar.addView(TextView(activity).apply {
+        text = "Clear"
+        textSize = 13f
+        setTypeface(null, Typeface.BOLD)
+        setTextColor(Color.parseColor("#EF5350"))
+        setPadding(20, 12, 20, 12)
+        setOnClickListener {
+            storage.clearDownloads()
+            reload()
+            Toast.makeText(activity, "Downloads cleared", Toast.LENGTH_SHORT).show()
+        }
+    })
+
+    contentRoot.addView(topBar)
+    contentRoot.addView(contentFrame)
+    reload()
+    dialog.setContentView(outerRoot)
+    dialog.show()
+}
+}
+''',
+}
+
+def main() -> None:
+    root = Path.cwd()
+    for rel_path, content in FILES.items():
+        target = root / rel_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+        print(f"Created: {rel_path}")
+    (root / "app/src/main/res/raw").mkdir(parents=True, exist_ok=True)
+    (root / "app/src/main/res/drawable").mkdir(parents=True, exist_ok=True)
+    print(f"\nDone! Generated {len(FILES)} files.")
+
+if __name__ == "__main__":
+    main()
+ 
