@@ -17,7 +17,8 @@ jobs:
           echo "android.enableJetifier=true" >> gradle.properties
           mkdir -p app/src/main/res/drawable app/src/main/res/raw
           [ -f ic_onni_logo.png ] && cp ic_onni_logo.png app/src/main/res/drawable/
-          [ -f bg_anime_loop.mp4 ] && cp bg_anime_loop.mp4 app/src/main/res/raw/
+          [ -f bg_splash.png ] && cp bg_splash.png app/src/main/res/drawable/
+          [ -f bg_home.png ] && cp bg_home.png app/src/main/res/drawable/
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -32,3 +33,4 @@ jobs:
         with:
           name: Onni-Browser-APK
           path: app/build/outputs/apk/debug/app-debug.apk
+
