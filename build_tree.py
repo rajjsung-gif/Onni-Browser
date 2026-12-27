@@ -7,11 +7,11 @@ Purpose: 100% self-contained generator creating a complete, zero-error Android
          with Velocity-Stretch Liquid Glass Bottom Lens, unified single-thumb
          LiquidGlowSwitch (58dp x 32dp, 28dp frosted square thumb, directional
          bloom & dot-matrix icon), zero-flash in-window Tab Grid Overlay with
-         3D Hero expansion, silky smooth 60fps LinearSmoothScroller edge-swipe,
-         2-column Bento Frosted Glass UI for Settings/History/Bookmarks with
-         staggered SpringAnimation entrances, strict wrap_content Glass Menu &
-         Long-Press sheets, PixelCopy WebView thumbnails, Floating Top Omnibar,
-         and 360° Prism Search Glow.
+         3D Hero expansion, zero-lag 60fps pre-inserted edge-swipe new-tab
+         creation with cachedHomeBitmap, milky translucent 2-column Bento
+         Frosted Glass UI for Settings, Bento History/Bookmarks cards, strict
+         wrap_content Glass Menu & Long-Press sheets, PixelCopy WebView
+         thumbnails, Floating Top Omnibar, and 360° Prism Search Glow.
 """
 
 from pathlib import Path
@@ -30,9 +30,9 @@ FILES: dict[str, str] = {
 ## Architecture
 - `LiquidGlowSwitch`: Unified single-thumb dark-frosted pill toggle (`58dp x 32dp`, `16dp` radius) with a single rounded-square frosted glass thumb (`28dp x 28dp`, `9dp` radius) driven by one `SpringAnimation` (`dampingRatio=0.72f`, `stiffness=380f`), directional `SweepGradient` + `BlurMaskFilter` edge glow (cyan/white ON, amber/white OFF), and a centered dot-matrix glow icon.
 - `SwipeableBottomBar`: Floating capsule with velocity-stretching `56dp x 44dp` frosted glass Liquid Lens (`SpringAnimation`, `scaleX` jelly stretch up to `1.20f`, `1.28x` icon zoom with `#4DD0E1` cyan tint, `600ms` delayed fade on release).
-- `MainActivity`: True 3D perspective card `PageTransformer` (`cameraDistance=20000f`, edge-hinged `pivotX`, `rotationY=-position*14f`, `scaleY=1f-0.08f*abs(position)`, `translationX=-position*16dp`), silky smooth `RecyclerView` `LinearSmoothScroller` (`260ms`) for new-tab edge swipes, embedded `tabGridOverlay` (zero black flash), floating top omnibar, Chrome 131 Mobile UA, `PixelCopy` WebView thumbnails, and in-window `glassOverlayContainer`.
+- `MainActivity`: True 3D perspective card `PageTransformer` (`cameraDistance=20000f`, edge-hinged `pivotX`, `rotationY=-position*14f`, `scaleY=1f-0.08f*abs(position)`, `translationX=-position*16dp`), pre-decoded `cachedHomeBitmap`, `offscreenPageLimit=3`, live pre-inserted edge-swipe new-tab creation during `ACTION_MOVE`, embedded `tabGridOverlay` (zero black flash), floating top omnibar, Chrome 131 Mobile UA, `PixelCopy` WebView thumbnails, and in-window `glassOverlayContainer`.
 - `DialogsAndScreens`: In-window Tab Grid Overlay with `25ms` staggered `SpringAnimation` and `240ms` Hero zoom expansion, Bento Frosted Glass cards for Dual History (Lavender-Blue / Rose-Pink) & Bookmarks (Warm Amber) with `30ms` staggered `SpringAnimation`, Shield screen with `LiquidGlowSwitch`, compact `wrap_content` Glass Menu, Downloads, and `wrap_content` Long-Press sheet.
-- `SettingsActivity`: 2-column Bento Frosted Glass Card layout with translucent inner radial color glows (Mint-Cyan, Lavender-Violet, Warm Amber, Rose-Pink), `1.2dp` top-left specular white rim, and staggered `SpringAnimation` entrances.
+- `SettingsActivity`: True milky translucent 2-column Bento Frosted Glass Card layout (`#36FFFFFF` base frost + pastel radial tints, `8dp` gaps, `24dp` radius, `1.2dp` specular white bevel `#A6FFFFFF` -> `#1FFFFFFF`) over a vibrant blurred `bg_home` backdrop.
 """,
 
     "settings.gradle.kts": """/**
@@ -1289,19 +1289,15 @@ jobs:
     android:id="@+id/settingsRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#0D0F16">
+    android:background="#201C30">
 
+    <!-- Vibrant brightly blurred bg_home backdrop (no dark black overlay) -->
     <ImageView
         android:id="@+id/ivSettingsBg"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:contentDescription="Settings Backdrop"
         android:scaleType="centerCrop" />
-
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:background="#B30A0C12" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -1325,6 +1321,10 @@ jobs:
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
+                android:shadowColor="#40000000"
+                android:shadowDx="0"
+                android:shadowDy="1"
+                android:shadowRadius="4"
                 android:text="Settings"
                 android:textColor="#FFFFFF"
                 android:textSize="22sp"
@@ -1344,16 +1344,18 @@ jobs:
                 android:layout_height="wrap_content"
                 android:orientation="vertical">
 
-                <!-- GENERAL & SHIELD (Mint-Cyan Frosted Glass Bento) -->
+                <!-- GENERAL & SHIELD -->
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="4dp"
                     android:layout_marginTop="8dp"
-                    android:layout_marginBottom="8dp"
+                    android:layout_marginBottom="6dp"
                     android:letterSpacing="0.08"
+                    android:shadowColor="#40000000"
+                    android:shadowRadius="3"
                     android:text="GENERAL &amp; SHIELD"
-                    android:textColor="#4DD0E1"
+                    android:textColor="#E6FFFFFF"
                     android:textSize="11sp"
                     android:textStyle="bold" />
 
@@ -1366,7 +1368,7 @@ jobs:
                         android:id="@+id/rowSearchEngine"
                         android:layout_width="0dp"
                         android:layout_height="108dp"
-                        android:layout_marginEnd="6dp"
+                        android:layout_marginEnd="4dp"
                         android:layout_weight="1"
                         android:clickable="true"
                         android:focusable="true"
@@ -1376,14 +1378,14 @@ jobs:
                             android:layout_width="22dp"
                             android:layout_height="22dp"
                             android:src="@android:drawable/ic_menu_search"
-                            app:tint="#4DD0E1" />
+                            app:tint="#FFFFFF" />
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="0dp"
                             android:layout_marginTop="10dp"
                             android:layout_weight="1"
                             android:text="Search Engine"
-                            android:textColor="#F5F7FA"
+                            android:textColor="#FFFFFF"
                             android:textSize="14sp"
                             android:textStyle="bold" />
                         <TextView
@@ -1391,7 +1393,7 @@ jobs:
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="Google"
-                            android:textColor="#4DD0E1"
+                            android:textColor="#E6FFFFFF"
                             android:textSize="12sp" />
                     </LinearLayout>
 
@@ -1399,7 +1401,7 @@ jobs:
                         android:id="@+id/rowOpenShield"
                         android:layout_width="0dp"
                         android:layout_height="108dp"
-                        android:layout_marginStart="6dp"
+                        android:layout_marginStart="4dp"
                         android:layout_weight="1"
                         android:clickable="true"
                         android:focusable="true"
@@ -1408,21 +1410,22 @@ jobs:
                         <ImageView
                             android:layout_width="22dp"
                             android:layout_height="22dp"
-                            android:src="@drawable/ic_shield" />
+                            android:src="@drawable/ic_shield"
+                            app:tint="#FFFFFF" />
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="0dp"
                             android:layout_marginTop="10dp"
                             android:layout_weight="1"
                             android:text="Onni Shield"
-                            android:textColor="#F5F7FA"
+                            android:textColor="#FFFFFF"
                             android:textSize="14sp"
                             android:textStyle="bold" />
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="Ad-Block &amp; Pop-ups"
-                            android:textColor="#994DD0E1"
+                            android:textColor="#CCFFFFFF"
                             android:textSize="12sp" />
                     </LinearLayout>
                 </LinearLayout>
@@ -1431,7 +1434,7 @@ jobs:
                     android:id="@+id/rowDesktopMode"
                     android:layout_width="match_parent"
                     android:layout_height="64dp"
-                    android:layout_marginTop="10dp"
+                    android:layout_marginTop="8dp"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
@@ -1441,7 +1444,7 @@ jobs:
                         android:layout_width="22dp"
                         android:layout_height="22dp"
                         android:src="@android:drawable/ic_menu_view"
-                        app:tint="#4DD0E1" />
+                        app:tint="#FFFFFF" />
                     <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
@@ -1452,14 +1455,14 @@ jobs:
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="Desktop Mode"
-                            android:textColor="#F5F7FA"
+                            android:textColor="#FFFFFF"
                             android:textSize="15sp"
                             android:textStyle="bold" />
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="Default for new tabs"
-                            android:textColor="#B0B8C5"
+                            android:textColor="#CCFFFFFF"
                             android:textSize="11sp" />
                     </LinearLayout>
                     <com.onni.browser.LiquidGlowSwitch
@@ -1468,16 +1471,18 @@ jobs:
                         android:layout_height="32dp" />
                 </LinearLayout>
 
-                <!-- THEME & GLASS CUSTOMIZER (Lavender-Violet Frosted Glass Bento) -->
+                <!-- THEME & GLASS CUSTOMIZER -->
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="4dp"
-                    android:layout_marginTop="20dp"
-                    android:layout_marginBottom="8dp"
+                    android:layout_marginTop="16dp"
+                    android:layout_marginBottom="6dp"
                     android:letterSpacing="0.08"
+                    android:shadowColor="#40000000"
+                    android:shadowRadius="3"
                     android:text="THEME &amp; GLASS CUSTOMIZER"
-                    android:textColor="#B388FF"
+                    android:textColor="#E6FFFFFF"
                     android:textSize="11sp"
                     android:textStyle="bold" />
 
@@ -1490,7 +1495,7 @@ jobs:
                         android:id="@+id/rowThemePreset"
                         android:layout_width="0dp"
                         android:layout_height="108dp"
-                        android:layout_marginEnd="6dp"
+                        android:layout_marginEnd="4dp"
                         android:layout_weight="1"
                         android:clickable="true"
                         android:focusable="true"
@@ -1500,14 +1505,14 @@ jobs:
                             android:layout_width="22dp"
                             android:layout_height="22dp"
                             android:src="@android:drawable/ic_menu_gallery"
-                            app:tint="#B388FF" />
+                            app:tint="#FFFFFF" />
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="0dp"
                             android:layout_marginTop="10dp"
                             android:layout_weight="1"
                             android:text="Preset Theme"
-                            android:textColor="#F5F7FA"
+                            android:textColor="#FFFFFF"
                             android:textSize="14sp"
                             android:textStyle="bold" />
                         <TextView
@@ -1515,7 +1520,7 @@ jobs:
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="Clear Frost"
-                            android:textColor="#B388FF"
+                            android:textColor="#E6FFFFFF"
                             android:textSize="12sp" />
                     </LinearLayout>
 
@@ -1523,7 +1528,7 @@ jobs:
                         android:id="@+id/rowCustomTheme"
                         android:layout_width="0dp"
                         android:layout_height="108dp"
-                        android:layout_marginStart="6dp"
+                        android:layout_marginStart="4dp"
                         android:layout_weight="1"
                         android:clickable="true"
                         android:focusable="true"
@@ -1533,35 +1538,37 @@ jobs:
                             android:layout_width="22dp"
                             android:layout_height="22dp"
                             android:src="@android:drawable/ic_menu_edit"
-                            app:tint="#B388FF" />
+                            app:tint="#FFFFFF" />
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="0dp"
                             android:layout_marginTop="10dp"
                             android:layout_weight="1"
                             android:text="Custom Editor"
-                            android:textColor="#F5F7FA"
+                            android:textColor="#FFFFFF"
                             android:textSize="14sp"
                             android:textStyle="bold" />
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="Tint &amp; Opacity"
-                            android:textColor="#99B388FF"
+                            android:textColor="#CCFFFFFF"
                             android:textSize="12sp" />
                     </LinearLayout>
                 </LinearLayout>
 
-                <!-- YOUR LIBRARY (Warm Amber & Rose Frosted Glass Bento) -->
+                <!-- YOUR LIBRARY -->
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="4dp"
-                    android:layout_marginTop="20dp"
-                    android:layout_marginBottom="8dp"
+                    android:layout_marginTop="16dp"
+                    android:layout_marginBottom="6dp"
                     android:letterSpacing="0.08"
+                    android:shadowColor="#40000000"
+                    android:shadowRadius="3"
                     android:text="YOUR LIBRARY"
-                    android:textColor="#FFAB40"
+                    android:textColor="#E6FFFFFF"
                     android:textSize="11sp"
                     android:textStyle="bold" />
 
@@ -1574,7 +1581,7 @@ jobs:
                         android:id="@+id/rowSearchHistory"
                         android:layout_width="0dp"
                         android:layout_height="96dp"
-                        android:layout_marginEnd="6dp"
+                        android:layout_marginEnd="4dp"
                         android:layout_weight="1"
                         android:clickable="true"
                         android:focusable="true"
@@ -1584,13 +1591,13 @@ jobs:
                             android:layout_width="22dp"
                             android:layout_height="22dp"
                             android:src="@drawable/ic_menu_hourglass"
-                            app:tint="#FFAB40" />
+                            app:tint="#FFFFFF" />
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="12dp"
                             android:text="Site History"
-                            android:textColor="#F5F7FA"
+                            android:textColor="#FFFFFF"
                             android:textSize="14sp"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -1599,7 +1606,7 @@ jobs:
                         android:id="@+id/rowVideoHistory"
                         android:layout_width="0dp"
                         android:layout_height="96dp"
-                        android:layout_marginStart="6dp"
+                        android:layout_marginStart="4dp"
                         android:layout_weight="1"
                         android:clickable="true"
                         android:focusable="true"
@@ -1609,13 +1616,13 @@ jobs:
                             android:layout_width="22dp"
                             android:layout_height="22dp"
                             android:src="@drawable/ic_video_play"
-                            app:tint="#FF4081" />
+                            app:tint="#FFFFFF" />
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="12dp"
                             android:text="Watch History"
-                            android:textColor="#F5F7FA"
+                            android:textColor="#FFFFFF"
                             android:textSize="14sp"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -1624,14 +1631,14 @@ jobs:
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
+                    android:layout_marginTop="8dp"
                     android:orientation="horizontal">
 
                     <LinearLayout
                         android:id="@+id/rowBookmarks"
                         android:layout_width="0dp"
                         android:layout_height="96dp"
-                        android:layout_marginEnd="6dp"
+                        android:layout_marginEnd="4dp"
                         android:layout_weight="1"
                         android:clickable="true"
                         android:focusable="true"
@@ -1641,13 +1648,13 @@ jobs:
                             android:layout_width="22dp"
                             android:layout_height="22dp"
                             android:src="@drawable/ic_menu_bookmark"
-                            app:tint="#FFAB40" />
+                            app:tint="#FFFFFF" />
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="12dp"
                             android:text="Bookmarks"
-                            android:textColor="#F5F7FA"
+                            android:textColor="#FFFFFF"
                             android:textSize="14sp"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -1656,7 +1663,7 @@ jobs:
                         android:id="@+id/rowDownloads"
                         android:layout_width="0dp"
                         android:layout_height="96dp"
-                        android:layout_marginStart="6dp"
+                        android:layout_marginStart="4dp"
                         android:layout_weight="1"
                         android:clickable="true"
                         android:focusable="true"
@@ -1666,28 +1673,30 @@ jobs:
                             android:layout_width="22dp"
                             android:layout_height="22dp"
                             android:src="@drawable/ic_nav_download"
-                            app:tint="#4DD0E1" />
+                            app:tint="#FFFFFF" />
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="12dp"
                             android:text="Downloads"
-                            android:textColor="#F5F7FA"
+                            android:textColor="#FFFFFF"
                             android:textSize="14sp"
                             android:textStyle="bold" />
                     </LinearLayout>
                 </LinearLayout>
 
-                <!-- PRIVACY & DATA (Rose Frosted Glass Bento) -->
+                <!-- PRIVACY & DATA -->
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="4dp"
-                    android:layout_marginTop="20dp"
-                    android:layout_marginBottom="8dp"
+                    android:layout_marginTop="16dp"
+                    android:layout_marginBottom="6dp"
                     android:letterSpacing="0.08"
+                    android:shadowColor="#40000000"
+                    android:shadowRadius="3"
                     android:text="PRIVACY &amp; DATA"
-                    android:textColor="#FF4081"
+                    android:textColor="#E6FFFFFF"
                     android:textSize="11sp"
                     android:textStyle="bold" />
 
@@ -1700,7 +1709,7 @@ jobs:
                         android:id="@+id/rowClearHistory"
                         android:layout_width="0dp"
                         android:layout_height="92dp"
-                        android:layout_marginEnd="6dp"
+                        android:layout_marginEnd="4dp"
                         android:layout_weight="1"
                         android:clickable="true"
                         android:focusable="true"
@@ -1710,13 +1719,13 @@ jobs:
                             android:layout_width="22dp"
                             android:layout_height="22dp"
                             android:src="@drawable/ic_menu_trash"
-                            app:tint="#FF4081" />
+                            app:tint="#FFFFFF" />
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="12dp"
                             android:text="Clear History"
-                            android:textColor="#F5F7FA"
+                            android:textColor="#FFFFFF"
                             android:textSize="14sp"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -1725,7 +1734,7 @@ jobs:
                         android:id="@+id/rowClearCache"
                         android:layout_width="0dp"
                         android:layout_height="92dp"
-                        android:layout_marginStart="6dp"
+                        android:layout_marginStart="4dp"
                         android:layout_weight="1"
                         android:clickable="true"
                         android:focusable="true"
@@ -1735,13 +1744,13 @@ jobs:
                             android:layout_width="22dp"
                             android:layout_height="22dp"
                             android:src="@android:drawable/ic_menu_delete"
-                            app:tint="#FF4081" />
+                            app:tint="#FFFFFF" />
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="12dp"
                             android:text="Clear Cache"
-                            android:textColor="#FF6B8B"
+                            android:textColor="#FFFFFF"
                             android:textSize="14sp"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -2354,8 +2363,71 @@ object GlassBlurHelper {
     }
 
     /**
-     * Bento Frosted Glass card background: blurred dark surface, translucent inner
-     * radial color glow, and crisp 1.2dp top-left specular white rim (#80FFFFFF -> #14FFFFFF).
+     * True milky translucent Bento Frosted Glass card background for Settings:
+     * #36FFFFFF base frost + subtle pastel radial tint + 1.2dp top-left specular
+     * white bevel rim (#A6FFFFFF -> #1FFFFFFF).
+     */
+    fun buildMilkyBentoGlassDrawable(context: Context, glowColor: Int, cornerDp: Float = 24f): Drawable {
+        val density = context.resources.displayMetrics.density
+        val r = cornerDp * density
+        val strokeW = 1.2f * density
+        return object : Drawable() {
+            private val rect = RectF()
+            private val frostPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                color = Color.parseColor("#36FFFFFF")
+            }
+            private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+            private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = strokeW
+            }
+
+            override fun onBoundsChange(bounds: android.graphics.Rect) {
+                super.onBoundsChange(bounds)
+                val half = strokeW / 2f
+                rect.set(bounds.left + half, bounds.top + half, bounds.right - half, bounds.bottom - half)
+                val radius = max(rect.width(), rect.height()) * 0.98f
+                if (radius > 0f) {
+                    glowPaint.shader = RadialGradient(
+                        rect.left + rect.width() * 0.25f,
+                        rect.top + rect.height() * 0.25f,
+                        radius,
+                        glowColor,
+                        Color.TRANSPARENT,
+                        Shader.TileMode.CLAMP
+                    )
+                    rimPaint.shader = LinearGradient(
+                        rect.left, rect.top, rect.right, rect.bottom,
+                        Color.parseColor("#A6FFFFFF"),
+                        Color.parseColor("#1FFFFFFF"),
+                        Shader.TileMode.CLAMP
+                    )
+                }
+            }
+
+            override fun draw(canvas: Canvas) {
+                canvas.drawRoundRect(rect, r, r, frostPaint)
+                canvas.drawRoundRect(rect, r, r, glowPaint)
+                canvas.drawRoundRect(rect, r, r, rimPaint)
+            }
+
+            override fun setAlpha(alpha: Int) {
+                frostPaint.alpha = alpha
+                glowPaint.alpha = alpha
+                rimPaint.alpha = alpha
+            }
+
+            override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {}
+
+            @Deprecated("Deprecated in Java")
+            override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+        }
+    }
+
+    /**
+     * Bento Frosted Glass card background for History/Bookmarks/Shield: blurred dark
+     * surface, translucent inner radial color glow, and crisp 1.2dp top-left specular rim.
      */
     fun buildBentoGlassDrawable(context: Context, glowColor: Int, cornerDp: Float = 22f): Drawable {
         val density = context.resources.displayMetrics.density
@@ -3265,9 +3337,10 @@ class SwipeableBottomBar @JvmOverloads constructor(
     "app/src/main/java/com/onni/browser/SettingsActivity.kt": """/**
  * File: app/src/main/java/com/onni/browser/SettingsActivity.kt
  * Project: Onni Browser (com.onni.browser)
- * Purpose: 2-column Bento Frosted Glass Cards layout with radial inner color
- *          glows (Mint-Cyan, Lavender-Violet, Warm Amber, Rose-Pink), 1.2dp
- *          top-left specular white rim, and staggered SpringAnimation entrance.
+ * Purpose: True milky translucent 2-column Bento Frosted Glass Cards layout
+ *          (#36FFFFFF base frost + pastel radial tints, 8dp gaps, 24dp radius,
+ *          1.2dp specular white bevel #A6FFFFFF -> #1FFFFFFF) over vibrant
+ *          blurred bg_home backdrop with staggered SpringAnimation entrances.
  */
 package com.onni.browser
 
@@ -3369,29 +3442,29 @@ class SettingsActivity : AppCompatActivity() {
         val t = storage.getThemeConfig()
         binding.tvThemeModeValue.text = t.name
         val density = resources.displayMetrics.density
-        val r = 22f * density
+        val r = 24f * density
 
-        val mintCyan = Color.parseColor("#334DD0E1")
-        val lavenderViolet = Color.parseColor("#38B388FF")
-        val warmAmber = Color.parseColor("#33FFAB40")
-        val rosePink = Color.parseColor("#33FF4081")
+        val lavender = Color.parseColor("#33B388FF")
+        val cyan = Color.parseColor("#2E4DD0E1")
+        val amber = Color.parseColor("#2EFFAB40")
+        val rose = Color.parseColor("#2EFF4081")
 
         val cards = listOf(
-            binding.rowSearchEngine to mintCyan,
-            binding.rowOpenShield to mintCyan,
-            binding.rowDesktopMode to mintCyan,
-            binding.rowThemePreset to lavenderViolet,
-            binding.rowCustomTheme to lavenderViolet,
-            binding.rowSearchHistory to warmAmber,
-            binding.rowVideoHistory to rosePink,
-            binding.rowBookmarks to warmAmber,
-            binding.rowDownloads to mintCyan,
-            binding.rowClearHistory to rosePink,
-            binding.rowClearCache to rosePink
+            binding.rowSearchEngine to cyan,
+            binding.rowOpenShield to cyan,
+            binding.rowDesktopMode to cyan,
+            binding.rowThemePreset to lavender,
+            binding.rowCustomTheme to lavender,
+            binding.rowSearchHistory to amber,
+            binding.rowVideoHistory to rose,
+            binding.rowBookmarks to amber,
+            binding.rowDownloads to cyan,
+            binding.rowClearHistory to rose,
+            binding.rowClearCache to rose
         )
 
         cards.forEachIndexed { idx, (view, glowColor) ->
-            val bento = GlassBlurHelper.buildBentoGlassDrawable(this, glowColor, cornerDp = 22f)
+            val bento = GlassBlurHelper.buildMilkyBentoGlassDrawable(this, glowColor, cornerDp = 24f)
             val press = GlassBlurHelper.buildGlassPressDrawable(r)
             view.background = LayerDrawable(arrayOf(bento, press))
             GlassBlurHelper.animateBentoEntrance(view, idx)
@@ -3534,6 +3607,7 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
@@ -3601,6 +3675,7 @@ class MainActivity : AppCompatActivity() {
 
     private val webViewCache = mutableMapOf<String, WebView>()
     val tabThumbnails = mutableMapOf<String, Bitmap>()
+    private var cachedHomeBitmap: Bitmap? = null
 
     private var customVideoView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
@@ -3617,6 +3692,7 @@ class MainActivity : AppCompatActivity() {
     private var edgeLastX = 0f
     private var isEdgeCandidate = false
     private var isEdgeDragging = false
+    private var edgePreInsertedSide = 0
 
     private val settingsLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -3661,6 +3737,13 @@ class MainActivity : AppCompatActivity() {
         CookieManager.getInstance().setAcceptCookie(true)
         edgeZonePx = 28f * resources.displayMetrics.density
         touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+
+        // Pre-decode bg_home once so inflating new Start Page tabs never stalls the UI thread
+        cachedHomeBitmap = try {
+            BitmapFactory.decodeResource(resources, R.drawable.bg_home)
+        } catch (_: Exception) {
+            null
+        }
 
         if (normalTabs.isEmpty()) {
             normalTabs.add(BrowserTab(isDesktopMode = storage.getSettings().desktopModeDefault))
@@ -3904,6 +3987,7 @@ class MainActivity : AppCompatActivity() {
                     val screenW = resources.displayMetrics.widthPixels.toFloat()
                     isEdgeCandidate = (x <= edgeZonePx) || (x >= screenW - edgeZonePx)
                     isEdgeDragging = false
+                    edgePreInsertedSide = 0
                     edgeDownX = x
                     edgeDownY = ev.rawY
                     edgeLastX = x
@@ -3915,6 +3999,18 @@ class MainActivity : AppCompatActivity() {
                         if (abs(dx) > touchSlop && abs(dx) > abs(dy)) {
                             captureCurrentTabThumbnail()
                             hideKeyboardAndClearFocus()
+
+                            val current = binding.tabViewPager.currentItem
+                            // Pre-insert new Start Page tab immediately during ACTION_MOVE so it glides in live at 60fps
+                            if (dx < 0f && current == activeTabs.lastIndex) {
+                                createNewTab(isPrivate = isPrivateMode, switchTo = false, insertAtStart = false)
+                                edgePreInsertedSide = 1
+                            } else if (dx > 0f && current == 0) {
+                                createNewTab(isPrivate = isPrivateMode, switchTo = false, insertAtStart = true)
+                                binding.tabViewPager.setCurrentItem(1, false)
+                                edgePreInsertedSide = -1
+                            }
+
                             isEdgeDragging = binding.tabViewPager.beginFakeDrag()
                             edgeLastX = ev.rawX
                         }
@@ -3933,20 +4029,17 @@ class MainActivity : AppCompatActivity() {
                         isEdgeDragging = false
                         isEdgeCandidate = false
 
-                        val current = binding.tabViewPager.currentItem
                         val threshold = 100f
-                        if (totalDx < -threshold && current == activeTabs.lastIndex) {
-                            createNewTab(isPrivate = isPrivateMode, switchTo = false, insertAtStart = false)
-                            val newIndex = activeTabs.lastIndex
-                            binding.tabViewPager.post { smoothScrollToTab(newIndex) }
-                        } else if (totalDx > threshold && current == 0) {
-                            createNewTab(isPrivate = isPrivateMode, switchTo = false, insertAtStart = true)
-                            binding.tabViewPager.setCurrentItem(1, false)
-                            binding.tabViewPager.post { smoothScrollToTab(0) }
+                        if (edgePreInsertedSide == 1 && totalDx < -threshold) {
+                            smoothScrollToTab(activeTabs.lastIndex)
+                        } else if (edgePreInsertedSide == -1 && totalDx > threshold) {
+                            smoothScrollToTab(0)
                         }
+                        edgePreInsertedSide = 0
                         return true
                     }
                     isEdgeCandidate = false
+                    edgePreInsertedSide = 0
                 }
             }
         }
@@ -4091,15 +4184,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * True 3D perspective card swipe for edge-swipe tab switching:
-     * cameraDistance=20000f, edge-hinged pivotX, rotationY=-position*14f,
-     * scaleY=1f-(0.08f*abs(position)), translationX=-position*(16f*density).
+     * True 3D perspective card swipe with offscreenPageLimit=3 so new Start Page
+     * tabs glide in with zero stutter or UI thread stall.
      */
     private fun setupViewPager() {
         val density = resources.displayMetrics.density
         tabAdapter = TabPagerAdapter()
         binding.tabViewPager.adapter = tabAdapter
-        binding.tabViewPager.offscreenPageLimit = 2
+        binding.tabViewPager.offscreenPageLimit = 3
         binding.tabViewPager.isUserInputEnabled = false
         binding.tabViewPager.setBackgroundColor(storage.getThemeConfig().backgroundColor)
 
@@ -4461,6 +4553,11 @@ class MainActivity : AppCompatActivity() {
             val b = holder.itemBinding
             val theme = storage.getThemeConfig()
             b.prismSearchContainer.applyGlassInterior(Color.argb(150, 18, 20, 28))
+
+            // Reuse pre-decoded cachedHomeBitmap so new Start Page tabs never stall the UI thread
+            cachedHomeBitmap?.let { bmp ->
+                if (!bmp.isRecycled) b.ivHomeBackground.setImageBitmap(bmp)
+            }
 
             if (tab.isStartPage) {
                 b.startPageContainer.visibility = View.VISIBLE
@@ -5159,7 +5256,6 @@ object DialogsAndScreens {
                     thumb.setImageDrawable(null)
                 }
 
-                // Staggered SpringAnimation entrance (0.88f -> 1.0f, alpha 0f -> 1f)
                 holder.itemView.scaleX = 0.88f
                 holder.itemView.scaleY = 0.88f
                 holder.itemView.alpha = 0f
@@ -5178,7 +5274,6 @@ object DialogsAndScreens {
                     }
                 }, (position * 25L).coerceAtMost(200L))
 
-                // Zero-flash coordinate-matched expansion directly over live tabViewPager
                 holder.itemView.setOnClickListener { clickedCard ->
                     if (isExpanding) return@setOnClickListener
                     isExpanding = true
@@ -5280,11 +5375,6 @@ object DialogsAndScreens {
         activity.showTabGridOverlay(b.root)
     }
 
-    /**
-     * Dual History with Bento Frosted Glass cards:
-     * - Site History: Lavender-Blue Frosted Glass (#387C4DFF)
-     * - Watch History: Rose-Pink Frosted Glass (#38FF4081)
-     */
     fun showDualHistoryDialog(activity: MainActivity, startOnVideos: Boolean = false) {
         val theme = activity.storage.getThemeConfig()
         val dialog = Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
@@ -5441,9 +5531,6 @@ object DialogsAndScreens {
         dialog.show()
     }
 
-    /**
-     * Bookmarks with Warm Amber Bento Frosted Glass cards (#38FFAB40).
-     */
     fun showBookmarksDialog(activity: MainActivity) {
         val theme = activity.storage.getThemeConfig()
         val dialog = Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
@@ -5588,37 +5675,4 @@ object DialogsAndScreens {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = 24 }
         })
         topBar.addView(TextView(activity).apply {
-            text = "Clear"; textSize = 13f; setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#EF5350"))
-            setPadding(20, 12, 20, 12)
-            setOnClickListener {
-                activity.storage.clearDownloads()
-                reload()
-                Toast.makeText(activity, "Downloads cleared", Toast.LENGTH_SHORT).show()
-            }
-        })
-
-        root.addView(topBar)
-        root.addView(contentFrame)
-        reload()
-        dialog.setContentView(root)
-        dialog.show()
-    }
-}
-""",
-}
-
-
-def main() -> None:
-    root = Path.cwd()
-    for rel_path, content in FILES.items():
-        target = root / rel_path
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content, encoding="utf-8")
-        print(f"Created: {rel_path}")
-    (root / "app/src/main/res/drawable").mkdir(parents=True, exist_ok=True)
-    print(f"\nDone! Generated {len(FILES)} files.")
-
-
-if __name__ == "__main__":
-    main()
+            text = "Clear
