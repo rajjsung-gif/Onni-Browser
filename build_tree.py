@@ -15,11 +15,12 @@ FILES: dict[str, str] = {
 **Min SDK:** 24 (Android 7.0) | **Target SDK:** 34 (Android 14)
 
 ## Required Binary Assets
-- `app/src/main/res/drawable/ic_onni_logo.png` (App launcher icon & full-width SplashActivity logo)
-- `app/src/main/res/raw/bg_anime_loop.mp4` (Looping muted Start Page background video)
+- `app/src/main/res/drawable/ic_onni_logo.png` (App launcher icon)
+- `app/src/main/res/drawable/bg_splash.png` (Full-screen SplashActivity wallpaper)
+- `app/src/main/res/drawable/bg_home.png` (Start Page background wallpaper)
 
 ## Architecture
-- `SplashActivity`: Pure `#000000` background with full-width 1:1 `ic_onni_logo` zoom-in reveal.
+- `SplashActivity`: Pure `#000000` background with full-screen `bg_splash` zoom-in reveal.
 - `MainActivity`: Zero-peek full-width ViewPager2 (`isUserInputEnabled = false`) driven by `SwipeableBottomBar` fake-drag with smooth 280ms `DecelerateInterpolator` transitions, keyboard auto-popup suppression, full-screen WebView video (`onShowCustomView`), JS `OnniBridge` video watch-history tracking, ad/cookie/popup shield, and smart `onCreateWindow` confirmation prompt.
 - `SwipeableBottomBar`: Custom `LinearLayout` overriding `onInterceptTouchEvent` for smooth horizontal tab swipes while keeping icon taps responsive.
 - `SettingsActivity`: Full-screen dark-glass Settings page.
@@ -135,51 +136,45 @@ dependencies {
 -keepclassmembers class com.onni.browser.** { *; }
 """,
 
-    ".github/workflows/build.yml": """# File: .github/workflows/build.yml
-# Project: Onni Browser (com.onni.browser)
-name: Build Onni Debug APK
+    ".github/workflows/build.yml": """name: Build Onni APK
 
 on:
   push:
-    branches: [ "main", "master" ]
-  pull_request:
-    branches: [ "main", "master" ]
+    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
   build:
-    name: Assemble Debug APK
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - name: Generate Project & Move Media
+        run: |
+          python3 build_tree.py
+          echo "android.useAndroidX=true" >> gradle.properties
+          echo "android.enableJetifier=true" >> gradle.properties
+          mkdir -p app/src/main/res/drawable app/src/main/res/raw
+          [ -f ic_onni_logo.png ] && cp ic_onni_logo.png app/src/main/res/drawable/
+          [ -f bg_splash.png ] && cp bg_splash.png app/src/main/res/drawable/
+          [ -f bg_home.png ] && cp bg_home.png app/src/main/res/drawable/
+      - uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
-          java-version: '17'
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v3
-
-      - name: Ensure gradlew is executable
-        run: chmod +x gradlew
-
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.7'
       - name: Build Debug APK
-        run: ./gradlew assembleDebug --stacktrace
-
-      - name: Upload app-debug.apk artifact
+        run: gradle assembleDebug --stacktrace
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: onni-app-debug
+          name: Onni-Browser-APK
           path: app/build/outputs/apk/debug/app-debug.apk
-          retention-days: 14
 """,
 
     "app/src/main/AndroidManifest.xml": """<?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://android.com">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
@@ -276,7 +271,7 @@ jobs:
 """,
 
     "app/src/main/res/drawable/bg_glass_pill.xml": """<?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+<shape xmlns:android="http://android.com" android:shape="rectangle">
     <solid android:color="@color/onni_glass_pill" />
     <corners android:radius="28dp" />
     <stroke android:width="1dp" android:color="@color/onni_glass_stroke" />
@@ -284,7 +279,7 @@ jobs:
 """,
 
     "app/src/main/res/drawable/bg_glass_bottom_bar.xml": """<?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+<layer-list xmlns:android="http://android.com">
     <item>
         <shape android:shape="rectangle">
             <solid android:color="#88141824" />
@@ -299,7 +294,7 @@ jobs:
 """,
 
     "app/src/main/res/drawable/bg_glass_card_item.xml": """<?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+<shape xmlns:android="http://android.com" android:shape="rectangle">
     <solid android:color="#1E2330" />
     <corners android:radius="14dp" />
     <stroke android:width="1dp" android:color="#1FFFFFFF" />
@@ -307,7 +302,7 @@ jobs:
 """,
 
     "app/src/main/res/drawable/bg_menu_tile.xml": """<?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+<shape xmlns:android="http://android.com" android:shape="rectangle">
     <solid android:color="#1E2330" />
     <corners android:radius="16dp" />
     <stroke android:width="1dp" android:color="#26FFFFFF" />
@@ -315,7 +310,7 @@ jobs:
 """,
 
     "app/src/main/res/drawable/bg_menu_glass_card.xml": """<?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+<shape xmlns:android="http://android.com" android:shape="rectangle">
     <solid android:color="#CC1A1F2C" />
     <corners android:radius="20dp" />
     <stroke android:width="1dp" android:color="#26FFFFFF" />
@@ -323,7 +318,7 @@ jobs:
 """,
 
     "app/src/main/res/drawable/bg_popup_glass_card.xml": """<?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+<shape xmlns:android="http://android.com" android:shape="rectangle">
     <solid android:color="#F2252A38" />
     <corners android:radius="16dp" />
     <stroke android:width="1dp" android:color="#33FFFFFF" />
@@ -331,7 +326,7 @@ jobs:
 """,
 
     "app/src/main/res/drawable/bg_tab_preview_active.xml": """<?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+<shape xmlns:android="http://android.com" android:shape="rectangle">
     <solid android:color="#1A202E" />
     <corners android:radius="16dp" />
     <stroke android:width="2dp" android:color="#4DD0E1" />
@@ -339,7 +334,7 @@ jobs:
 """,
 
     "app/src/main/res/drawable/bg_tab_preview_inactive.xml": """<?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+<shape xmlns:android="http://android.com" android:shape="rectangle">
     <solid android:color="#1A202E" />
     <corners android:radius="16dp" />
     <stroke android:width="1dp" android:color="#26FFFFFF" />
@@ -347,7 +342,7 @@ jobs:
 """,
 
     "app/src/main/res/drawable/bg_tab_preview_gradient.xml": """<?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+<shape xmlns:android="http://android.com" android:shape="rectangle">
     <gradient
         android:angle="135"
         android:startColor="#1E3A46"
@@ -358,14 +353,14 @@ jobs:
 """,
 
     "app/src/main/res/drawable/bg_fab_teal_square.xml": """<?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+<shape xmlns:android="http://android.com" android:shape="rectangle">
     <solid android:color="#4F8A96" />
     <corners android:radius="16dp" />
 </shape>
 """,
 
     "app/src/main/res/drawable/bg_pill_cyan_active.xml": """<?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+<shape xmlns:android="http://android.com" android:shape="rectangle">
     <solid android:color="#334DD0E1" />
     <corners android:radius="20dp" />
     <stroke android:width="1dp" android:color="#664DD0E1" />
@@ -373,14 +368,14 @@ jobs:
 """,
 
     "app/src/main/res/drawable/bg_tab_card_rounded.xml": """<?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+<shape xmlns:android="http://android.com" android:shape="rectangle">
     <solid android:color="#141720" />
     <corners android:radius="20dp" />
 </shape>
 """,
 
     "app/src/main/res/drawable/bg_tab_counter_badge.xml": """<?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+<shape xmlns:android="http://android.com" android:shape="rectangle">
     <solid android:color="@android:color/transparent" />
     <corners android:radius="7dp" />
     <stroke android:width="1.8dp" android:color="#F5F7FA" />
@@ -388,7 +383,7 @@ jobs:
 """,
 
     "app/src/main/res/drawable/bg_tab_active_border.xml": """<?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+<shape xmlns:android="http://android.com" android:shape="rectangle">
     <solid android:color="@color/onni_surface_dark" />
     <corners android:radius="8dp" />
     <stroke android:width="2dp" android:color="@color/onni_accent_cyan" />
@@ -396,7 +391,7 @@ jobs:
 """,
 
     "app/src/main/res/drawable/ic_nav_back.xml": """<?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
+<vector xmlns:android="http://android.com"
     android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
     <path android:fillColor="@android:color/transparent" android:strokeColor="#F5F7FA"
         android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="2"
@@ -405,7 +400,7 @@ jobs:
 """,
 
     "app/src/main/res/drawable/ic_nav_home.xml": """<?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
+<vector xmlns:android="http://android.com"
     android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
     <path android:fillColor="@android:color/transparent" android:strokeColor="#F5F7FA"
         android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="1.9"
@@ -414,7 +409,7 @@ jobs:
 """,
 
     "app/src/main/res/drawable/ic_nav_menu.xml": """<?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
+<vector xmlns:android="http://android.com"
     android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
     <path android:fillColor="@android:color/transparent" android:strokeColor="#F5F7FA"
         android:strokeLineCap="round" android:strokeWidth="2"
@@ -423,7 +418,7 @@ jobs:
 """,
 
     "app/src/main/res/drawable/ic_nav_download.xml": """<?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
+<vector xmlns:android="http://android.com"
     android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
     <path android:fillColor="@android:color/transparent" android:strokeColor="#F5F7FA"
         android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="1.9"
@@ -432,7 +427,7 @@ jobs:
 """,
 
     "app/src/main/res/drawable/ic_menu_trash.xml": """<?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
+<vector xmlns:android="http://android.com"
     android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
     <path android:fillColor="@android:color/transparent" android:strokeColor="#64B5F6"
         android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="1.8"
@@ -441,7 +436,7 @@ jobs:
 """,
 
     "app/src/main/res/drawable/ic_menu_hourglass.xml": """<?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
+<vector xmlns:android="http://android.com"
     android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
     <path android:fillColor="@android:color/transparent" android:strokeColor="#64B5F6"
         android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="1.8"
@@ -450,7 +445,7 @@ jobs:
 """,
 
     "app/src/main/res/drawable/ic_menu_bookmark.xml": """<?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
+<vector xmlns:android="http://android.com"
     android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
     <path android:fillColor="@android:color/transparent" android:strokeColor="#64B5F6"
         android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="1.8"
@@ -459,7 +454,7 @@ jobs:
 """,
 
     "app/src/main/res/drawable/ic_menu_gear.xml": """<?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
+<vector xmlns:android="http://android.com"
     android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
     <path android:fillColor="@android:color/transparent" android:strokeColor="#64B5F6"
         android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="1.8"
@@ -468,7 +463,7 @@ jobs:
 """,
 
     "app/src/main/res/drawable/ic_shield.xml": """<?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
+<vector xmlns:android="http://android.com"
     android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
     <path android:fillColor="@android:color/transparent" android:strokeColor="#4DD0E1"
         android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="1.9"
@@ -477,7 +472,7 @@ jobs:
 """,
 
     "app/src/main/res/drawable/ic_incognito.xml": """<?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
+<vector xmlns:android="http://android.com"
     android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
     <path android:fillColor="@android:color/transparent" android:strokeColor="#F5F7FA"
         android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="1.8"
@@ -486,7 +481,7 @@ jobs:
 """,
 
     "app/src/main/res/drawable/ic_power_exit.xml": """<?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
+<vector xmlns:android="http://android.com"
     android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
     <path android:fillColor="@android:color/transparent" android:strokeColor="#EF5350"
         android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="2"
@@ -495,14 +490,14 @@ jobs:
 """,
 
     "app/src/main/res/drawable/ic_video_play.xml": """<?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
+<vector xmlns:android="http://android.com"
     android:width="22dp" android:height="22dp" android:viewportWidth="24" android:viewportHeight="24">
     <path android:fillColor="#F5F7FA" android:pathData="M8,5 L19,12 L8,19 Z" />
 </vector>
 """,
 
     "app/src/main/res/drawable/ic_empty_history_clock.xml": """<?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
+<vector xmlns:android="http://android.com"
     android:width="92dp" android:height="92dp" android:viewportWidth="96" android:viewportHeight="96">
     <path android:fillColor="@android:color/transparent" android:strokeColor="#7E57C2"
         android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="4.5"
@@ -514,7 +509,7 @@ jobs:
 """,
 
     "app/src/main/res/drawable/ic_popup_checkbox.xml": """<?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
+<vector xmlns:android="http://android.com"
     android:width="20dp" android:height="20dp" android:viewportWidth="24" android:viewportHeight="24">
     <path android:fillColor="@android:color/transparent" android:strokeColor="#F5F7FA"
         android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="1.9"
@@ -523,7 +518,7 @@ jobs:
 """,
 
     "app/src/main/res/drawable/ic_popup_list.xml": """<?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
+<vector xmlns:android="http://android.com"
     android:width="20dp" android:height="20dp" android:viewportWidth="24" android:viewportHeight="24">
     <path android:fillColor="@android:color/transparent" android:strokeColor="#F5F7FA"
         android:strokeLineCap="round" android:strokeWidth="2"
@@ -532,7 +527,7 @@ jobs:
 """,
 
     "app/src/main/res/drawable/ic_popup_close_all.xml": """<?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
+<vector xmlns:android="http://android.com"
     android:width="20dp" android:height="20dp" android:viewportWidth="24" android:viewportHeight="24">
     <path android:fillColor="@android:color/transparent" android:strokeColor="#EF5350"
         android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="2"
@@ -541,24 +536,23 @@ jobs:
 """,
 
     "app/src/main/res/layout/activity_splash.xml": """<?xml version="1.0" encoding="utf-8"?>
-<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://android.com"
+    xmlns:app="http://android.com"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#000000">
 
     <ImageView
         android:id="@+id/ivSplashLogo"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="0dp"
         android:alpha="0"
-        android:contentDescription="Onni Logo"
+        android:contentDescription="Onni Splash"
         android:scaleType="centerCrop"
-        android:scaleX="0.88"
-        android:scaleY="0.88"
-        android:src="@drawable/ic_onni_logo"
+        android:scaleX="0.92"
+        android:scaleY="0.92"
+        android:src="@drawable/bg_splash"
         app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintDimensionRatio="1:1"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
@@ -566,7 +560,7 @@ jobs:
 """,
 
     "app/src/main/res/layout/item_browser_tab.xml": """<?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://android.com"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/bg_tab_card_rounded"
@@ -580,11 +574,13 @@ jobs:
         android:layout_width="match_parent"
         android:layout_height="match_parent">
 
-        <VideoView
-            android:id="@+id/bgVideoView"
+        <ImageView
+            android:id="@+id/ivHomeBackground"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:layout_gravity="center" />
+            android:contentDescription="Home Wallpaper"
+            android:scaleType="centerCrop"
+            android:src="@drawable/bg_home" />
 
         <View
             android:id="@+id/startScrim"
@@ -644,10 +640,9 @@ jobs:
     </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 </FrameLayout>
 """,
-
-    "app/src/main/res/layout/activity_main.xml": """<?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
+      "app/src/main/res/layout/activity_main.xml": """<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://android.com"
+    xmlns:app="http://android.com"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#141720">
@@ -826,8 +821,8 @@ jobs:
 """,
 
     "app/src/main/res/layout/dialog_glass_menu.xml": """<?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
+<LinearLayout xmlns:android="http://android.com"
+    xmlns:app="http://android.com"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
@@ -992,8 +987,8 @@ jobs:
 """,
 
     "app/src/main/res/layout/dialog_tab_grid.xml": """<?xml version="1.0" encoding="utf-8"?>
-<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://android.com"
+    xmlns:app="http://android.com"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#141720">
@@ -1112,7 +1107,7 @@ jobs:
 """,
 
     "app/src/main/res/layout/activity_settings.xml": """<?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://android.com"
     android:id="@+id/settingsRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -1190,14 +1185,6 @@ jobs:
                         android:text="Theme" android:textColor="#F5F7FA" android:textSize="15sp" />
                     <TextView android:id="@+id/tvThemeModeValue" android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:text="Dark Glass" android:textColor="#4DD0E1" android:textSize="14sp" />
-                </LinearLayout>
-                <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#26FFFFFF" />
-                <LinearLayout android:layout_width="match_parent" android:layout_height="54dp"
-                    android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="16dp">
-                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-                        android:text="Animated Wallpaper" android:textColor="#F5F7FA" android:textSize="15sp" />
-                    <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchLiveWallpaper"
-                        android:layout_width="wrap_content" android:layout_height="wrap_content" android:checked="true" />
                 </LinearLayout>
             </LinearLayout>
 
@@ -1610,8 +1597,7 @@ class SwipeableBottomBar @JvmOverloads constructor(
     }
 }
 """,
-
-    "app/src/main/java/com/onni/browser/SettingsActivity.kt": """/**
+     "app/src/main/java/com/onni/browser/SettingsActivity.kt": """/**
  * File: app/src/main/java/com/onni/browser/SettingsActivity.kt
  * Project: Onni Browser (com.onni.browser)
  */
@@ -1783,8 +1769,8 @@ class MainActivity : AppCompatActivity() {
 
     private val adDomains = setOf(
         "doubleclick.net", "googlesyndication.com", "googleadservices.com",
-        "adservice.google.com", "ads.youtube.com", "adnxs.com", "taboola.com",
-        "outbrain.com", "popads.net", "propellerads.com", "pagead2.googlesyndication.com"
+        "google.com", "youtube.com", "adnxs.com", "taboola.com",
+        "outbrain.com", "popads.net", "propellerads.com", "googlesyndication.com"
     )
 
     inner class OnniJsBridge(private val tab: BrowserTab) {
@@ -2054,7 +2040,7 @@ class MainActivity : AppCompatActivity() {
     fun resolveUrl(input: String): String = when {
         input.startsWith("http://") || input.startsWith("https://") -> input
         input.contains(".") && !input.contains(" ") -> "https://$input"
-        else -> "https://www.google.com/search?q=${URLEncoder.encode(input, "UTF-8")}"
+        else -> "https://google.com{URLEncoder.encode(input, "UTF-8")}"
     }
 
     fun loadUrlInCurrentTab(url: String) {
@@ -2225,7 +2211,7 @@ class MainActivity : AppCompatActivity() {
         val lower = url.lowercase()
         return lower.contains("/watch") || lower.contains(".mp4") || lower.contains(".m3u8") ||
             lower.contains("embed") || lower.contains("video") || lower.contains("youtu.be/") ||
-            lower.contains("vimeo.com/")
+            lower.contains("vimeo.com")
     }
 
     private fun injectVideoObserver(webView: WebView?) {
@@ -2269,13 +2255,7 @@ class MainActivity : AppCompatActivity() {
             if (tab.isStartPage) {
                 b.startPageContainer.visibility = View.VISIBLE
                 b.swipeRefreshLayout.visibility = View.GONE
-                val videoUri = Uri.parse("android.resource://$packageName/${R.raw.bg_anime_loop}")
-                b.bgVideoView.setVideoURI(videoUri)
-                b.bgVideoView.setOnPreparedListener { mp ->
-                    mp.isLooping = true
-                    mp.setVolume(0f, 0f)
-                    b.bgVideoView.start()
-                }
+                b.ivHomeBackground.setImageResource(R.drawable.bg_home)
                 b.etStartSearch.setText("")
                 b.etStartSearch.clearFocus()
                 b.etStartSearch.setOnEditorActionListener { v, actionId, _ ->
@@ -2292,7 +2272,6 @@ class MainActivity : AppCompatActivity() {
                 }
             } else {
                 b.startPageContainer.visibility = View.GONE
-                b.bgVideoView.stopPlayback()
                 b.swipeRefreshLayout.visibility = View.VISIBLE
                 b.swipeRefreshLayout.setColorSchemeColors(ContextCompat.getColor(this@MainActivity, R.color.onni_accent_cyan))
                 b.swipeRefreshLayout.setProgressBackgroundColorSchemeColor(ContextCompat.getColor(this@MainActivity, R.color.onni_surface_elevated))
@@ -2440,7 +2419,6 @@ class MainActivity : AppCompatActivity() {
     }
 }
 ''',
-
     "app/src/main/java/com/onni/browser/DialogsAndScreens.kt": """/**
  * File: app/src/main/java/com/onni/browser/DialogsAndScreens.kt
  * Project: Onni Browser (com.onni.browser)
@@ -2703,7 +2681,7 @@ object DialogsAndScreens {
             "Share image" to { activity.shareText(targetUrl) },
             "Search image" to {
                 activity.createNewTab(
-                    "https://lens.google.com/uploadbyurl?url=${java.net.URLEncoder.encode(targetUrl, "UTF-8")}",
+                    "https://google.com{java.net.URLEncoder.encode(targetUrl, "UTF-8")}",
                     isPrivate = false,
                     switchTo = true
                 )
@@ -2764,7 +2742,7 @@ object DialogsAndScreens {
         sheet.setContentView(b.root)
         sheet.show()
     }
-
+      
     fun showTabGridDialog(activity: MainActivity) {
         val dialog = Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         val b = DialogTabGridBinding.inflate(LayoutInflater.from(activity))
