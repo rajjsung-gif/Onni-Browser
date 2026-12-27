@@ -4,11 +4,10 @@ File: build_tree.py
 Project: Onni Browser (com.onni.browser)
 Purpose: 100% self-contained generator creating a complete, zero-error Android
          Kotlin project (minSdk 24, targetSdk 34, Gradle Kotlin DSL, ViewBinding)
-         with strict wrap_content ConstraintLayout-backed frosted glass Menu &
-         Long-Press sheets (zero empty bottom space), iOS 26.2 RC button-to-card
-         SpringAnimation morph, PixelCopy WebView tab thumbnails, Liquid Lens
-         bottom capsule (1.30x / 0.90x optical contrast + #4DD0E1 hover tint),
-         Floating Top Omnibar, Chrome 131 Mobile UA, and 360° Prism Search Glow.
+         with Velocity-Stretch Liquid Glass Bottom Lens, custom LiquidGlowSwitch,
+         Safari-style 3D Hero Tab Grid expansion, Stage Manager 3D Depth Parallax
+         edge-swipe, strict wrap_content Glass Menu & Long-Press sheets, PixelCopy
+         WebView thumbnails, Floating Top Omnibar, and 360° Prism Search Glow.
 """
 
 from pathlib import Path
@@ -25,13 +24,11 @@ FILES: dict[str, str] = {
 - `app/src/main/res/drawable/bg_home.png` (Full-screen Start Page background image)
 
 ## Architecture
-- `GlassBlurHelper`: Live screen capture (`mainRoot` downscaled 1/8th + 2-pass StackBlur radius 32) for exact screen-aligned frosted glass overlays, wallpaper blur cache, and `buildGlassPressDrawable()`.
-- `FrostedGlassView`: 3-mode Liquid Glass view (`CAPSULE`, `OMNIBAR`, `SHEET`).
-- `PrismGlowSearchContainer`: 82% subtle dark glass rim + concentrated 18% traveling white-gold/cyan/blue/pink prism arc rotating 360°.
-- `SwipeableBottomBar`: Floating capsule with `SpringAnimation` water-drop lens (`dampingRatio=0.72`, `stiffness=400`), `1.30x` hovered / `0.90x` non-hovered optical lens contrast, `#4DD0E1` cyan hover tint, `CLOCK_TICK` haptics, and swipe-up Menu reveal.
-- `MainActivity`: Floating frosted glass top omnibar, scroll-aware auto-hide, Chrome 131 Mobile UA, `PixelCopy` WebView thumbnail capture for API 26+, edge-swipe (`28dp` zone) tab switching, full-screen video, JS `OnniBridge`, and in-window `glassOverlayContainer` with iOS 26.2 RC button-to-card spring morph (`scaleX` 0.18->1.0, `scaleY` 0.12->1.0, `alpha` 0->1).
-- `SettingsActivity`: Dark blurred `bg_home` backdrop with frosted glass cards and icons.
-- `DialogsAndScreens`: Shield screen, strict `wrap_content` 310dp Glass Menu, 2-column Tab Switcher with real `PixelCopy` thumbnails, 2-page Dual History, Bookmarks, Downloads, and strict `wrap_content` 300dp Long-Press sheet with compact `42dp` rows.
+- `LiquidGlowSwitch`: Custom dark-frosted pill toggle (`54dp x 30dp`) with sliding rounded-square frosted glass thumb (`24dp x 24dp`, `8dp` radius) driven by `SpringAnimation` and directional `SweepGradient` + `BlurMaskFilter` edge glow (cyan/white ON, amber/silver OFF).
+- `SwipeableBottomBar`: Floating capsule with velocity-stretching `56dp x 44dp` frosted glass Liquid Lens (`SpringAnimation`, `scaleX` jelly stretch up to `1.20f`, `1.28x` icon zoom with `#4DD0E1` cyan tint, `600ms` delayed fade on release).
+- `MainActivity`: Stage Manager 3D depth parallax `PageTransformer` (`cameraDistance=12000f`, `rotationY=-position*7f`, scale `1f->0.88f`, alpha `1f->0.65f`, `CLOCK_TICK` haptic), floating top omnibar, Chrome 131 Mobile UA, `PixelCopy` WebView thumbnails, and in-window `glassOverlayContainer`.
+- `DialogsAndScreens`: Safari-style 3D Hero expansion tab grid with `25ms` staggered spring entrance, Shield screen with `LiquidGlowSwitch`, compact `wrap_content` Glass Menu, Dual History, Bookmarks, Downloads, and `wrap_content` Long-Press sheet.
+- `SettingsActivity`: Dark blurred `bg_home` backdrop with frosted glass cards and `LiquidGlowSwitch`.
 """,
 
     "settings.gradle.kts": """/**
@@ -92,7 +89,7 @@ android {
         minSdk = 24
         targetSdk = 34
         versionCode = 1
-        versionName = "1.6.0"
+        versionName = "1.7.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -1111,7 +1108,7 @@ jobs:
             <LinearLayout
                 android:id="@+id/rowDesktopSite"
                 android:layout_width="match_parent"
-                android:layout_height="44dp"
+                android:layout_height="46dp"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center_vertical"
@@ -1122,10 +1119,10 @@ jobs:
                 <TextView android:layout_width="0dp" android:layout_height="wrap_content"
                     android:layout_marginStart="12dp" android:layout_weight="1"
                     android:text="Desktop site" android:textColor="#FFFFFF" android:textSize="14sp" />
-                <com.google.android.material.materialswitch.MaterialSwitch
+                <com.onni.browser.LiquidGlowSwitch
                     android:id="@+id/switchDesktopSite"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" />
+                    android:layout_width="54dp"
+                    android:layout_height="30dp" />
             </LinearLayout>
 
             <View android:layout_width="match_parent" android:layout_height="1dp"
@@ -1363,8 +1360,10 @@ jobs:
                         <TextView android:layout_width="0dp" android:layout_height="wrap_content"
                             android:layout_marginStart="12dp" android:layout_weight="1"
                             android:text="Desktop Mode" android:textColor="#F5F7FA" android:textSize="15sp" />
-                        <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switchDesktopDefault"
-                            android:layout_width="wrap_content" android:layout_height="wrap_content" />
+                        <com.onni.browser.LiquidGlowSwitch
+                            android:id="@+id/switchDesktopDefault"
+                            android:layout_width="54dp"
+                            android:layout_height="30dp" />
                     </LinearLayout>
                 </LinearLayout>
 
@@ -1784,12 +1783,195 @@ class BrowserStorage(context: Context) {
 }
 """,
 
+    "app/src/main/java/com/onni/browser/LiquidGlowSwitch.kt": """/**
+ * File: app/src/main/java/com/onni/browser/LiquidGlowSwitch.kt
+ * Project: Onni Browser (com.onni.browser)
+ * Purpose: Custom dark-frosted rounded pill toggle (54dp x 30dp, 15dp radius)
+ *          with a sliding rounded-square frosted glass thumb (24dp x 24dp, 8dp radius)
+ *          driven by SpringAnimation (dampingRatio=0.68, stiffness=380) and intense
+ *          directional SweepGradient + BlurMaskFilter edge glow (cyan/white ON,
+ *          warm amber/silver OFF).
+ */
+package com.onni.browser
+
+import android.content.Context
+import android.graphics.BlurMaskFilter
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.SweepGradient
+import android.util.AttributeSet
+import android.view.HapticFeedbackConstants
+import android.view.View
+import androidx.dynamicanimation.animation.FloatPropertyCompat
+import androidx.dynamicanimation.animation.SpringAnimation
+import androidx.dynamicanimation.animation.SpringForce
+
+class LiquidGlowSwitch @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0
+) : View(context, attrs, defStyleAttr) {
+
+    private val density = resources.displayMetrics.density
+    private val defaultW = (54f * density).toInt()
+    private val defaultH = (30f * density).toInt()
+
+    private var _isChecked = false
+    var isChecked: Boolean
+        get() = _isChecked
+        set(value) {
+            if (_isChecked != value) {
+                _isChecked = value
+                springProgress.animateToFinalPosition(if (_isChecked) 1f else 0f)
+                invalidate()
+            }
+        }
+
+    fun setCheckedImmediate(value: Boolean) {
+        _isChecked = value
+        progress = if (value) 1f else 0f
+        springProgress.cancel()
+        invalidate()
+    }
+
+    private var onCheckedChangeListener: ((LiquidGlowSwitch, Boolean) -> Unit)? = null
+
+    fun setOnCheckedChangeListener(listener: (LiquidGlowSwitch, Boolean) -> Unit) {
+        onCheckedChangeListener = listener
+    }
+
+    private var progress = 0f
+
+    private val progressProp = object : FloatPropertyCompat<LiquidGlowSwitch>("progress") {
+        override fun getValue(v: LiquidGlowSwitch): Float = v.progress
+        override fun setValue(v: LiquidGlowSwitch, value: Float) {
+            v.progress = value.coerceIn(0f, 1f)
+            v.invalidate()
+        }
+    }
+
+    private val springProgress = SpringAnimation(this, progressProp).apply {
+        spring = SpringForce().apply {
+            dampingRatio = 0.68f
+            stiffness = 380f
+        }
+    }
+
+    private val trackRect = RectF()
+    private val thumbRect = RectF()
+    private val shaderMatrix = Matrix()
+
+    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#B312151E")
+    }
+    private val trackRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.1f * density
+        color = Color.parseColor("#4DFFFFFF")
+    }
+    private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#CC222836")
+    }
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 3.2f * density
+        maskFilter = BlurMaskFilter(4.5f * density, BlurMaskFilter.Blur.NORMAL)
+    }
+    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.5f * density
+    }
+
+    private val onColors = intArrayOf(
+        Color.TRANSPARENT,
+        Color.parseColor("#FF4DD0E1"),
+        Color.parseColor("#FFFFFFFF"),
+        Color.parseColor("#FF4DD0E1"),
+        Color.TRANSPARENT
+    )
+    private val onPositions = floatArrayOf(0f, 0.25f, 0.50f, 0.75f, 1f)
+
+    private val offColors = intArrayOf(
+        Color.TRANSPARENT,
+        Color.parseColor("#80FFAB40"),
+        Color.parseColor("#66FFFFFF"),
+        Color.parseColor("#80FFAB40"),
+        Color.TRANSPARENT
+    )
+    private val offPositions = floatArrayOf(0f, 0.25f, 0.50f, 0.75f, 1f)
+
+    init {
+        isClickable = true
+        isFocusable = true
+        setLayerType(LAYER_TYPE_SOFTWARE, null)
+        setOnClickListener {
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            isChecked = !isChecked
+            onCheckedChangeListener?.invoke(this, isChecked)
+        }
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = resolveSize(defaultW, widthMeasureSpec)
+        val h = resolveSize(defaultH, heightMeasureSpec)
+        setMeasuredDimension(w, h)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+
+        // Pill track (54dp x 30dp, 15dp radius)
+        val trackPad = 1.5f * density
+        trackRect.set(trackPad, trackPad, w - trackPad, h - trackPad)
+        val trackR = trackRect.height() / 2f
+        canvas.drawRoundRect(trackRect, trackR, trackR, trackPaint)
+        canvas.drawRoundRect(trackRect, trackR, trackR, trackRimPaint)
+
+        // Sliding rounded-square frosted glass thumb (24dp x 24dp, 8dp radius)
+        val thumbSize = (h - 6f * density).coerceAtLeast(16f * density)
+        val minLeft = 3f * density
+        val maxLeft = w - thumbSize - 3f * density
+        val thumbLeft = minLeft + (maxLeft - minLeft) * progress
+        val thumbTop = (h - thumbSize) / 2f
+        thumbRect.set(thumbLeft, thumbTop, thumbLeft + thumbSize, thumbTop + thumbSize)
+        val thumbR = 8f * density
+
+        val cx = thumbRect.centerX()
+        val cy = thumbRect.centerY()
+        val colors = if (_isChecked || progress > 0.5f) onColors else offColors
+        val positions = if (_isChecked || progress > 0.5f) onPositions else offPositions
+        val sweep = SweepGradient(cx, cy, colors, positions)
+        // Rotate directional glow toward the leading edge
+        shaderMatrix.setRotate(if (_isChecked || progress > 0.5f) -90f else 90f, cx, cy)
+        sweep.setLocalMatrix(shaderMatrix)
+
+        glowPaint.shader = sweep
+        rimPaint.shader = sweep
+
+        thumbPaint.color = if (progress > 0.5f) {
+            Color.parseColor("#E62A3648")
+        } else {
+            Color.parseColor("#CC1E222D")
+        }
+
+        // Outer directional glow -> frosted thumb fill -> crisp glowing rim
+        canvas.drawRoundRect(thumbRect, thumbR, thumbR, glowPaint)
+        canvas.drawRoundRect(thumbRect, thumbR, thumbR, thumbPaint)
+        canvas.drawRoundRect(thumbRect, thumbR, thumbR, rimPaint)
+    }
+}
+""",
+
     "app/src/main/java/com/onni/browser/GlassBlurHelper.kt": """/**
  * File: app/src/main/java/com/onni/browser/GlassBlurHelper.kt
  * Project: Onni Browser (com.onni.browser)
- * Purpose: Live screen capture (view downscaled 1/8th + 2-pass StackBlur radius 32)
- *          for exact screen-aligned frosted glass overlays, wallpaper blur cache,
- *          and frosted glass press-state highlights.
  */
 package com.onni.browser
 
@@ -1999,11 +2181,6 @@ object GlassBlurHelper {
     "app/src/main/java/com/onni/browser/FrostedGlassView.kt": """/**
  * File: app/src/main/java/com/onni/browser/FrostedGlassView.kt
  * Project: Onni Browser (com.onni.browser)
- * Purpose: Neutral Liquid Glass surface supporting three clean modes:
- *          1. Floating Bottom Capsule (#381A1D26 + bright white bevels)
- *          2. Floating Top Omnibar (#8C161922 + 1.4dp top-to-bottom specular bevel)
- *          3. Milky Frosted Sheet (#661E222D + #28FFFFFF frost sheen + 1.5dp rim
- *             #CCFFFFFF -> #26FFFFFF + soft outer white-cyan BlurMaskFilter halo)
  */
 package com.onni.browser
 
@@ -2205,8 +2382,6 @@ class FrostedGlassView @JvmOverloads constructor(
     "app/src/main/java/com/onni/browser/PrismGlowSearchContainer.kt": """/**
  * File: app/src/main/java/com/onni/browser/PrismGlowSearchContainer.kt
  * Project: Onni Browser (com.onni.browser)
- * Purpose: 360° rotating concentrated chromatic prism glow search pill
- *          (82% subtle dark glass rim + 18% traveling white-gold/cyan/blue/pink flare).
  */
 package com.onni.browser
 
@@ -2391,18 +2566,21 @@ class SplashActivity : AppCompatActivity() {
     "app/src/main/java/com/onni/browser/SwipeableBottomBar.kt": """/**
  * File: app/src/main/java/com/onni/browser/SwipeableBottomBar.kt
  * Project: Onni Browser (com.onni.browser)
- * Purpose: Clear beveled floating capsule bar with SpringAnimation frosted convex
- *          water-drop lens (dampingRatio=0.72, stiffness=400), 1.30x hovered /
- *          0.90x non-hovered optical lens contrast, #4DD0E1 cyan hover tint,
- *          CLOCK_TICK haptics, and swipe-up Menu reveal.
+ * Purpose: Floating capsule bar with velocity-stretching Liquid Glass pill
+ *          (56dp x 44dp, 22dp radius, #3DFFFFFF fill, #CCFFFFFF->#1AFFFFFF bevel),
+ *          SpringAnimation jelly stretch up to 1.20x, 1.28x hovered / 0.90x
+ *          non-hovered optical contrast, #4DD0E1 cyan tint, CLOCK_TICK haptics,
+ *          and 600ms delayed fade after touch release.
  */
 package com.onni.browser
 
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Shader
 import android.util.AttributeSet
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -2429,30 +2607,29 @@ class SwipeableBottomBar @JvmOverloads constructor(
 
     private var downX = 0f
     private var downY = 0f
+    private var lastX = 0f
+    private var lastTimeMs = 0L
     private var activeIndex = -1
     private var lensCenterX = 0f
     private var lensAlpha = 0f
+    private var lensScaleX = 1f
     private var menuSwipeTriggered = false
 
     private val lensRect = RectF()
-    private val lensFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = Color.parseColor("#4DFFFFFF")
-    }
+    private val lensFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val lensInnerGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val lensRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.2f * density
-        color = Color.parseColor("#80FFFFFF")
-    }
-    private val lensTopRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 2.0f * density
-        strokeCap = Paint.Cap.ROUND
-        color = Color.parseColor("#E6FFFFFF")
+        strokeWidth = 1.3f * density
     }
 
     private val hoverCyan = Color.parseColor("#4DD0E1")
     private val normalWhite = Color.parseColor("#F5F7FA")
+
+    private val fadeOutRunnable = Runnable {
+        springAlpha.animateToFinalPosition(0f)
+        updateMagnification(-1)
+    }
 
     private val lensXProp = object : FloatPropertyCompat<SwipeableBottomBar>("lensX") {
         override fun getValue(bar: SwipeableBottomBar): Float = bar.lensCenterX
@@ -2470,16 +2647,31 @@ class SwipeableBottomBar @JvmOverloads constructor(
         }
     }
 
+    private val lensScaleXProp = object : FloatPropertyCompat<SwipeableBottomBar>("lensScaleX") {
+        override fun getValue(bar: SwipeableBottomBar): Float = bar.lensScaleX
+        override fun setValue(bar: SwipeableBottomBar, value: Float) {
+            bar.lensScaleX = value
+            bar.invalidate()
+        }
+    }
+
     private val springX = SpringAnimation(this, lensXProp).apply {
         spring = SpringForce().apply {
             dampingRatio = 0.72f
-            stiffness = 400f
+            stiffness = 360f
         }
     }
 
     private val springAlpha = SpringAnimation(this, lensAlphaProp).apply {
         spring = SpringForce().apply {
-            dampingRatio = 0.80f
+            dampingRatio = 0.85f
+            stiffness = 380f
+        }
+    }
+
+    private val springScaleX = SpringAnimation(this, lensScaleXProp).apply {
+        spring = SpringForce().apply {
+            dampingRatio = 0.65f
             stiffness = 420f
         }
     }
@@ -2527,18 +2719,18 @@ class SwipeableBottomBar @JvmOverloads constructor(
                 val isHovered = (i == activeIndex)
                 val targetScale = when {
                     activeIndex < 0 -> 1.0f
-                    isHovered -> 1.30f
+                    isHovered -> 1.28f
                     else -> 0.90f
                 }
                 tintChild(i, isHovered)
                 SpringAnimation(child, SpringAnimation.SCALE_X, targetScale).apply {
                     spring.dampingRatio = 0.72f
-                    spring.stiffness = 400f
+                    spring.stiffness = 380f
                     start()
                 }
                 SpringAnimation(child, SpringAnimation.SCALE_Y, targetScale).apply {
                     spring.dampingRatio = 0.72f
-                    spring.stiffness = 400f
+                    spring.stiffness = 380f
                     start()
                 }
             }
@@ -2548,8 +2740,11 @@ class SwipeableBottomBar @JvmOverloads constructor(
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                removeCallbacks(fadeOutRunnable)
                 downX = ev.x
                 downY = ev.y
+                lastX = ev.x
+                lastTimeMs = ev.eventTime
                 menuSwipeTriggered = false
                 val idx = indexForX(ev.x)
                 if (lensAlpha < 0.05f) {
@@ -2557,6 +2752,7 @@ class SwipeableBottomBar @JvmOverloads constructor(
                 }
                 springX.animateToFinalPosition(centerXForIndex(idx))
                 springAlpha.animateToFinalPosition(1f)
+                springScaleX.animateToFinalPosition(1f)
                 updateMagnification(idx)
             }
             MotionEvent.ACTION_MOVE -> {
@@ -2569,7 +2765,7 @@ class SwipeableBottomBar @JvmOverloads constructor(
                         performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         onMenuSwipeUp?.invoke()
                     }
-                    resetLens()
+                    scheduleDelayedFade()
                     return true
                 }
                 if (abs(dx) > touchSlop) {
@@ -2577,7 +2773,7 @@ class SwipeableBottomBar @JvmOverloads constructor(
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                resetLens()
+                scheduleDelayedFade()
             }
         }
         return super.onInterceptTouchEvent(ev)
@@ -2592,61 +2788,78 @@ class SwipeableBottomBar @JvmOverloads constructor(
                     menuSwipeTriggered = true
                     performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     onMenuSwipeUp?.invoke()
-                    resetLens()
+                    scheduleDelayedFade()
                     return true
                 }
+                val dt = (event.eventTime - lastTimeMs).coerceAtLeast(1L)
+                val velocity = abs(event.x - lastX) / dt
+                lastX = event.x
+                lastTimeMs = event.eventTime
+
+                val stretch = (1.0f + (velocity * 0.14f)).coerceIn(1.0f, 1.20f)
+                springScaleX.animateToFinalPosition(stretch)
+
                 val clampedX = event.x.coerceIn(28f * density, width - 28f * density)
                 springX.animateToFinalPosition(clampedX)
                 updateMagnification(idx)
                 return true
             }
             MotionEvent.ACTION_UP -> {
-                if (!menuSwipeTriggered) {
-                    val idx = indexForX(event.x)
-                    if (idx in 0 until childCount) {
-                        getChildAt(idx).performClick()
-                    }
+                springScaleX.animateToFinalPosition(1.0f)
+                val idx = indexForX(event.x)
+                if (!menuSwipeTriggered && idx in 0 until childCount) {
+                    springX.animateToFinalPosition(centerXForIndex(idx))
+                    getChildAt(idx).performClick()
                 }
-                resetLens()
+                scheduleDelayedFade()
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
-                resetLens()
+                springScaleX.animateToFinalPosition(1.0f)
+                scheduleDelayedFade()
                 return true
             }
         }
         return true
     }
 
-    private fun resetLens() {
-        updateMagnification(-1)
-        springAlpha.animateToFinalPosition(0f)
+    private fun scheduleDelayedFade() {
+        removeCallbacks(fadeOutRunnable)
+        postDelayed(fadeOutRunnable, 600L)
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(fadeOutRunnable)
+        super.onDetachedFromWindow()
     }
 
     override fun onDraw(canvas: Canvas) {
         if (lensAlpha > 0.01f && childCount > 0 && height > 0) {
-            val pillW = (width.toFloat() / childCount) * 0.90f
-            val pillH = height - 10f * density
+            val baseW = 56f * density
+            val pillW = baseW * lensScaleX
+            val pillH = 44f * density
             val top = (height - pillH) / 2f
-            val left = (lensCenterX - pillW / 2f).coerceIn(5f * density, width - pillW - 5f * density)
+            val left = (lensCenterX - pillW / 2f).coerceIn(4f * density, width - pillW - 4f * density)
             lensRect.set(left, top, left + pillW, top + pillH)
-            val r = pillH / 2f
+            val r = 22f * density
 
-            lensFillPaint.alpha = (77 * lensAlpha).toInt()
-            lensRimPaint.alpha = (128 * lensAlpha).toInt()
-            lensTopRimPaint.alpha = (230 * lensAlpha).toInt()
+            lensFillPaint.color = Color.argb((61 * lensAlpha).toInt(), 255, 255, 255) // #3DFFFFFF
+            lensInnerGlowPaint.shader = LinearGradient(
+                left, top, left, top + pillH,
+                Color.argb((52 * lensAlpha).toInt(), 77, 208, 225),
+                Color.TRANSPARENT,
+                Shader.TileMode.CLAMP
+            )
+            lensRimPaint.shader = LinearGradient(
+                left, top, left, top + pillH,
+                Color.argb((204 * lensAlpha).toInt(), 255, 255, 255), // #CCFFFFFF
+                Color.argb((26 * lensAlpha).toInt(), 255, 255, 255),  // #1AFFFFFF
+                Shader.TileMode.CLAMP
+            )
 
             canvas.drawRoundRect(lensRect, r, r, lensFillPaint)
+            canvas.drawRoundRect(lensRect, r, r, lensInnerGlowPaint)
             canvas.drawRoundRect(lensRect, r, r, lensRimPaint)
-
-            val arcMargin = 14f * density
-            canvas.drawLine(
-                lensRect.left + arcMargin,
-                lensRect.top + 2.5f * density,
-                lensRect.right - arcMargin,
-                lensRect.top + 2.5f * density,
-                lensTopRimPaint
-            )
         }
         super.onDraw(canvas)
     }
@@ -2690,7 +2903,7 @@ class SettingsActivity : AppCompatActivity() {
             binding.ivSettingsBg.setImageBitmap(bmp)
         } ?: binding.ivSettingsBg.setImageResource(R.drawable.bg_home)
 
-        binding.switchDesktopDefault.isChecked = storage.getSettings().desktopModeDefault
+        binding.switchDesktopDefault.setCheckedImmediate(storage.getSettings().desktopModeDefault)
         applyCurrentTheme()
         applyPressHighlights()
 
@@ -2701,6 +2914,9 @@ class SettingsActivity : AppCompatActivity() {
         }
         binding.switchDesktopDefault.setOnCheckedChangeListener { _, checked ->
             storage.saveSettings(storage.getSettings().copy(desktopModeDefault = checked))
+        }
+        binding.rowDesktopMode.setOnClickListener {
+            binding.switchDesktopDefault.performClick()
         }
         binding.rowSearchEngine.setOnClickListener {
             val engines = arrayOf("Google", "DuckDuckGo", "Bing")
@@ -2930,6 +3146,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.PixelCopy
@@ -3078,11 +3295,6 @@ class MainActivity : AppCompatActivity() {
     fun getMainRootView(): View = binding.mainRoot
     fun isGlassOverlayOpen(): Boolean = binding.glassOverlayContainer.visibility == View.VISIBLE
 
-    /**
-     * iOS 26.2 RC button-to-card morph animation:
-     * scaleX 0.18f -> 1.0f, scaleY 0.12f -> 1.0f, alpha 0f -> 1.0f
-     * dampingRatio = 0.80f, stiffness = 380f
-     */
     fun showGlassOverlay(cardView: View, fromBottomCapsule: Boolean) {
         isOverlayDismissing = false
         activeOverlayCard = cardView
@@ -3308,10 +3520,6 @@ class MainActivity : AppCompatActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
-    /**
-     * Captures the active tab (including hardware-accelerated WebView) using
-     * PixelCopy on API 26+ so thumbnails never appear blank in the tabs grid.
-     */
     fun captureCurrentTabThumbnail(onComplete: (() -> Unit)? = null) {
         val tab = currentTab() ?: run {
             onComplete?.invoke()
@@ -3459,7 +3667,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Stage Manager 3D depth parallax for edge-swipe tab switching:
+     * cameraDistance=12000f, rotationY=-position*7f, scale 1f->0.88f,
+     * alpha 1f->0.65f, elevation=12dp on incoming card.
+     */
     private fun setupViewPager() {
+        val elevPx = 12f * resources.displayMetrics.density
         tabAdapter = TabPagerAdapter()
         binding.tabViewPager.adapter = tabAdapter
         binding.tabViewPager.offscreenPageLimit = 2
@@ -3467,24 +3681,36 @@ class MainActivity : AppCompatActivity() {
         binding.tabViewPager.setBackgroundColor(storage.getThemeConfig().backgroundColor)
 
         binding.tabViewPager.setPageTransformer { page, position ->
-            if (position == 0f || abs(position) >= 1f) {
+            page.cameraDistance = 12000f
+            val absPos = abs(position).coerceAtMost(1f)
+            if (position == 0f) {
                 page.scaleX = 1f
                 page.scaleY = 1f
+                page.rotationY = 0f
+                page.alpha = 1f
+                page.elevation = 0f
                 page.translationX = 0f
-                page.alpha = if (position == 0f) 1f else 0f
+            } else if (absPos >= 1f) {
+                page.scaleX = 0.88f
+                page.scaleY = 0.88f
+                page.rotationY = -position.coerceIn(-1f, 1f) * 7f
+                page.alpha = 0f
+                page.elevation = 0f
+                page.translationX = 0f
             } else {
-                val absPos = abs(position).coerceAtMost(1f)
-                val eased = DecelerateInterpolator().getInterpolation(absPos)
-                val scale = 1f - (0.06f * eased)
+                val scale = 1f - (0.12f * absPos)
                 page.scaleX = scale
                 page.scaleY = scale
+                page.rotationY = -position * 7f
+                page.alpha = 1f - (0.35f * absPos)
+                page.elevation = if (position > 0f) elevPx else 0f
                 page.translationX = 0f
-                page.alpha = 1f - (0.14f * eased)
             }
         }
 
         binding.tabViewPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
+                binding.tabViewPager.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 hideKeyboardAndClearFocus()
                 animateBarsVisibility(false)
                 updateChromeUI()
@@ -4033,6 +4259,7 @@ import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageButton
@@ -4042,12 +4269,13 @@ import android.widget.PopupWindow
 import android.widget.TextView
 import android.widget.Toast
 import androidx.constraintlayout.widget.ConstraintLayout
+import androidx.dynamicanimation.animation.SpringAnimation
+import androidx.dynamicanimation.animation.SpringForce
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.materialswitch.MaterialSwitch
 import com.onni.browser.databinding.DialogGlassMenuBinding
 import com.onni.browser.databinding.DialogTabGridBinding
 
@@ -4099,6 +4327,7 @@ object DialogsAndScreens {
             setPadding(32, 24, 32, 24)
         }
 
+        val density = activity.resources.displayMetrics.density
         fun addShieldCard(title: String, subtitle: String, checked: Boolean, onToggle: (Boolean) -> Unit) {
             val card = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -4127,8 +4356,9 @@ object DialogsAndScreens {
                 setTextColor(theme.accentGlowColor)
                 setPadding(0, 6, 0, 0)
             })
-            val sw = MaterialSwitch(activity).apply {
-                isChecked = checked
+            val sw = LiquidGlowSwitch(activity).apply {
+                layoutParams = LinearLayout.LayoutParams((54 * density).toInt(), (30 * density).toInt())
+                setCheckedImmediate(checked)
                 setOnCheckedChangeListener { _, isChecked -> onToggle(isChecked) }
             }
             card.addView(texts)
@@ -4242,11 +4472,6 @@ object DialogsAndScreens {
         }
     }
 
-    /**
-     * Strict wrap_content Long-Press Context Menu (300dp wide) using a vertical
-     * LinearLayout with compact 42dp-tall rows inside a ConstraintLayout so the
-     * frosted background matches content height exactly (zero empty bottom space).
-     */
     fun showLongPressContextSheet(activity: MainActivity, targetUrl: String) {
         val density = activity.resources.displayMetrics.density
         val liveBlur = GlassBlurHelper.captureViewBlur(activity.getMainRootView())
@@ -4365,10 +4590,6 @@ object DialogsAndScreens {
         activity.showGlassOverlay(card, fromBottomCapsule = false)
     }
 
-    /**
-     * In-window compact 310dp wrap_content Frosted Glass Menu centered directly
-     * above bottomNavBar (marginBottom=86dp) with zero empty bottom space.
-     */
     fun showGlassMenuSheet(activity: MainActivity) {
         val density = activity.resources.displayMetrics.density
         val liveBlur = GlassBlurHelper.captureViewBlur(activity.getMainRootView())
@@ -4382,7 +4603,7 @@ object DialogsAndScreens {
             bottomMargin = (86 * density).toInt()
         }
 
-        b.switchDesktopSite.isChecked = activity.currentTab()?.isDesktopMode == true
+        b.switchDesktopSite.setCheckedImmediate(activity.currentTab()?.isDesktopMode == true)
 
         b.menuFrostedBg.glassMode = FrostedGlassView.GlassMode.SHEET
         b.menuFrostedBg.cornerRadiusPx = 28f * density
@@ -4420,6 +4641,9 @@ object DialogsAndScreens {
         b.switchDesktopSite.setOnCheckedChangeListener { _, _ ->
             activity.dismissGlassOverlay { activity.toggleDesktopModeCurrentTab() }
         }
+        b.rowDesktopSite.setOnClickListener {
+            b.switchDesktopSite.performClick()
+        }
         b.rowExit.setOnClickListener {
             activity.dismissGlassOverlay { activity.finishAffinity() }
         }
@@ -4427,6 +4651,10 @@ object DialogsAndScreens {
         activity.showGlassOverlay(b.root, fromBottomCapsule = true)
     }
 
+    /**
+     * Safari-style 3D Hero Expansion tab grid with 25ms staggered SpringAnimation
+     * entrance (scale 0.90f->1.0f, alpha 0f->1f) and coordinate-matched zoom expansion.
+     */
     fun showTabGridDialog(activity: MainActivity) {
         val theme = activity.storage.getThemeConfig()
         val dialog = Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
@@ -4436,6 +4664,7 @@ object DialogsAndScreens {
 
         var showingPrivate = activity.isPrivateMode
         var isGrid = true
+        var isExpanding = false
         fun list() = if (showingPrivate) activity.privateTabs else activity.normalTabs
 
         lateinit var adapter: RecyclerView.Adapter<*>
@@ -4518,9 +4747,66 @@ object DialogsAndScreens {
                 } else {
                     thumb.setImageDrawable(null)
                 }
-                holder.itemView.setOnClickListener {
+
+                // Staggered SpringAnimation entrance (25ms stagger per item)
+                holder.itemView.scaleX = 0.90f
+                holder.itemView.scaleY = 0.90f
+                holder.itemView.alpha = 0f
+                holder.itemView.postDelayed({
+                    SpringAnimation(holder.itemView, SpringAnimation.SCALE_X, 1.0f).apply {
+                        spring = SpringForce(1.0f).apply { dampingRatio = 0.78f; stiffness = 360f }
+                        start()
+                    }
+                    SpringAnimation(holder.itemView, SpringAnimation.SCALE_Y, 1.0f).apply {
+                        spring = SpringForce(1.0f).apply { dampingRatio = 0.78f; stiffness = 360f }
+                        start()
+                    }
+                    SpringAnimation(holder.itemView, SpringAnimation.ALPHA, 1.0f).apply {
+                        spring = SpringForce(1.0f).apply { dampingRatio = 0.90f; stiffness = 420f }
+                        start()
+                    }
+                }, (position * 25L).coerceAtMost(200L))
+
+                // Safari-style 3D Hero expansion zoom on tap
+                holder.itemView.setOnClickListener { clickedCard ->
+                    if (isExpanding) return@setOnClickListener
+                    isExpanding = true
                     activity.switchToTab(position, showingPrivate)
-                    dialog.dismiss()
+
+                    val loc = IntArray(2)
+                    clickedCard.getLocationOnScreen(loc)
+                    val screenW = activity.resources.displayMetrics.widthPixels.toFloat()
+                    val screenH = activity.resources.displayMetrics.heightPixels.toFloat()
+                    val cardW = clickedCard.width.toFloat().coerceAtLeast(1f)
+                    val cardH = clickedCard.height.toFloat().coerceAtLeast(1f)
+
+                    val targetScaleX = screenW / cardW
+                    val targetScaleY = screenH / cardH
+                    val targetTx = (screenW / 2f) - (loc[0] + cardW / 2f)
+                    val targetTy = (screenH / 2f) - (loc[1] + cardH / 2f)
+
+                    clickedCard.bringToFront()
+                    clickedCard.elevation = 24f * activity.resources.displayMetrics.density
+                    b.tabsHeader.animate().alpha(0f).setDuration(180L).start()
+                    b.tabsBottomBar.animate().alpha(0f).setDuration(180L).start()
+                    b.fabNewTab.animate().alpha(0f).setDuration(180L).start()
+
+                    clickedCard.animate()
+                        .scaleX(targetScaleX)
+                        .scaleY(targetScaleY)
+                        .translationX(targetTx)
+                        .translationY(targetTy)
+                        .setDuration(260L)
+                        .setInterpolator(DecelerateInterpolator(1.8f))
+                        .withEndAction {
+                            dialog.dismiss()
+                        }
+                        .start()
+                    b.tabGridRoot.animate()
+                        .alpha(0f)
+                        .setStartDelay(120L)
+                        .setDuration(140L)
+                        .start()
                 }
                 holder.itemView.findViewById<ImageButton>(android.R.id.button1).setOnClickListener {
                     activity.closeTab(position, showingPrivate)
