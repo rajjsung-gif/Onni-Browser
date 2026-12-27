@@ -1,11 +1,4 @@
-Here is the updated, complete `build_tree.py` file with all requested changes applied:
 
-- **Launcher Icon**: Kept `@drawable/ic_onni_logo` for `android:icon` and `android:roundIcon` in `AndroidManifest.xml`.
-- **Splash Screen (`activity_splash.xml`)**: Updated `ivSplashLogo` to a full-screen (`match_parent` × `match_parent`) `centerCrop` `ImageView` using `@drawable/bg_splash`.
-- **Home Start Page (`item_browser_tab.xml` & `MainActivity.kt`)**: Removed `VideoView` (`R.raw.bg_anime_loop`) and replaced it with a full-screen `centerCrop` `ImageView` (`@id/ivHomeBackground`) using `@drawable/bg_home`. Removed all `bgVideoView` playback references in `MainActivity.kt`.
-- **GitHub Actions Workflow (`.github/workflows/build.yml`)**: Added a step to copy `ic_onni_logo.png`, `bg_splash.png`, and `bg_home.png` from the repository root into `app/src/main/res/drawable/` before building the debug APK.
-
-```python
 #!/usr/bin/env python3
 """
 File: build_tree.py
@@ -3268,4 +3261,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-```
+
