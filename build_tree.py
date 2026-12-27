@@ -4,12 +4,11 @@ File: build_tree.py
 Project: Onni Browser (com.onni.browser)
 Purpose: 100% self-contained generator creating a complete, zero-error Android
          Kotlin project (minSdk 24, targetSdk 34, Gradle Kotlin DSL, ViewBinding)
-         with in-window Frosted Glass Overlay (exact screen-cropped 2-pass StackBlur
-         radius 32 on 1/8th scale bitmap), strict wrap_content compact Glass Menu
-         & Long-Press Sheet (zero empty bottom space), SpringAnimation morph/reverse,
-         Floating Top Omnibar, Scroll-Aware Auto-Hide, Chrome 131 Mobile UA,
-         Blurred-Wallpaper Settings, Liquid Lens Bottom Capsule, 360° Prism Glow,
-         and Live WebView Thumbnails.
+         with strict wrap_content ConstraintLayout-backed frosted glass Menu &
+         Long-Press sheets (zero empty bottom space), iOS 26.2 RC button-to-card
+         SpringAnimation morph, PixelCopy WebView tab thumbnails, Liquid Lens
+         bottom capsule (1.30x / 0.90x optical contrast + #4DD0E1 hover tint),
+         Floating Top Omnibar, Chrome 131 Mobile UA, and 360° Prism Search Glow.
 """
 
 from pathlib import Path
@@ -27,12 +26,12 @@ FILES: dict[str, str] = {
 
 ## Architecture
 - `GlassBlurHelper`: Live screen capture (`mainRoot` downscaled 1/8th + 2-pass StackBlur radius 32) for exact screen-aligned frosted glass overlays, wallpaper blur cache, and `buildGlassPressDrawable()`.
-- `FrostedGlassView`: 3-mode Liquid Glass view (`CAPSULE`, `OMNIBAR`, `SHEET`). `SHEET` draws a soft outer white-cyan `BlurMaskFilter` halo, exact screen-cropped blurred backdrop, milky frosted glass (`#661E222D` + `#28FFFFFF`), and crisp 1.5dp specular bevel rim (`#CCFFFFFF -> #26FFFFFF`).
+- `FrostedGlassView`: 3-mode Liquid Glass view (`CAPSULE`, `OMNIBAR`, `SHEET`).
 - `PrismGlowSearchContainer`: 82% subtle dark glass rim + concentrated 18% traveling white-gold/cyan/blue/pink prism arc rotating 360°.
-- `SwipeableBottomBar`: Floating capsule (`marginHorizontal="20dp"`, `marginBottom="14dp"`, `height="62dp"`, `31dp` radius) with `SpringAnimation` water-drop lens, `1.32x` icon magnification, cyan-white hover tint, `CLOCK_TICK` haptics, and swipe-up Menu reveal.
-- `MainActivity`: Floating frosted glass top omnibar layered over `tabViewPager`, clean domain display + expandable URL EditText + Bookmark Star + rotating Reload, scroll-aware auto-hide, Chrome 131 Mobile UA, `CookieManager.setAcceptCookie(true)`, edge-swipe (`28dp` zone) tab switching, live WebView thumbnails, full-screen video, JS `OnniBridge`, and in-window `glassOverlayContainer` for compact Menu & Long-Press sheets with Back/outside-tap reverse spring dismiss.
+- `SwipeableBottomBar`: Floating capsule with `SpringAnimation` water-drop lens (`dampingRatio=0.72`, `stiffness=400`), `1.30x` hovered / `0.90x` non-hovered optical lens contrast, `#4DD0E1` cyan hover tint, `CLOCK_TICK` haptics, and swipe-up Menu reveal.
+- `MainActivity`: Floating frosted glass top omnibar, scroll-aware auto-hide, Chrome 131 Mobile UA, `PixelCopy` WebView thumbnail capture for API 26+, edge-swipe (`28dp` zone) tab switching, full-screen video, JS `OnniBridge`, and in-window `glassOverlayContainer` with iOS 26.2 RC button-to-card spring morph (`scaleX` 0.18->1.0, `scaleY` 0.12->1.0, `alpha` 0->1).
 - `SettingsActivity`: Dark blurred `bg_home` backdrop with frosted glass cards and icons.
-- `DialogsAndScreens`: Shield screen, compact 310dp wrap_content Glass Menu morphing from bottom capsule, 2-column Tab Switcher with live thumbnails, 2-page Dual History, Bookmarks, Downloads, and wrap_content 11-option Long-Press sheet inside a `ScrollView` capped at 360dp.
+- `DialogsAndScreens`: Shield screen, strict `wrap_content` 310dp Glass Menu, 2-column Tab Switcher with real `PixelCopy` thumbnails, 2-page Dual History, Bookmarks, Downloads, and strict `wrap_content` 300dp Long-Press sheet with compact `42dp` rows.
 """,
 
     "settings.gradle.kts": """/**
@@ -93,7 +92,7 @@ android {
         minSdk = 24
         targetSdk = 34
         versionCode = 1
-        versionName = "1.5.0"
+        versionName = "1.6.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -962,7 +961,7 @@ jobs:
 """,
 
     "app/src/main/res/layout/dialog_glass_menu.xml": """<?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/glassMenuRoot"
     android:layout_width="310dp"
@@ -975,17 +974,26 @@ jobs:
 
     <com.onni.browser.FrostedGlassView
         android:id="@+id/menuFrostedBg"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent" />
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        app:layout_constraintBottom_toBottomOf="@id/menuContentLinear"
+        app:layout_constraintEnd_toEndOf="@id/menuContentLinear"
+        app:layout_constraintStart_toStartOf="@id/menuContentLinear"
+        app:layout_constraintTop_toTopOf="@id/menuContentLinear" />
 
     <LinearLayout
+        android:id="@+id/menuContentLinear"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:paddingStart="12dp"
         android:paddingTop="12dp"
         android:paddingEnd="12dp"
-        android:paddingBottom="16dp">
+        android:paddingBottom="14dp"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -1073,7 +1081,7 @@ jobs:
             <LinearLayout
                 android:id="@+id/rowNewPrivateTab"
                 android:layout_width="match_parent"
-                android:layout_height="46dp"
+                android:layout_height="44dp"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center_vertical"
@@ -1088,7 +1096,7 @@ jobs:
             <LinearLayout
                 android:id="@+id/rowShieldAdBlock"
                 android:layout_width="match_parent"
-                android:layout_height="46dp"
+                android:layout_height="44dp"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center_vertical"
@@ -1103,7 +1111,7 @@ jobs:
             <LinearLayout
                 android:id="@+id/rowDesktopSite"
                 android:layout_width="match_parent"
-                android:layout_height="46dp"
+                android:layout_height="44dp"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center_vertical"
@@ -1126,7 +1134,7 @@ jobs:
             <LinearLayout
                 android:id="@+id/rowExit"
                 android:layout_width="match_parent"
-                android:layout_height="46dp"
+                android:layout_height="44dp"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center_vertical"
@@ -1139,7 +1147,7 @@ jobs:
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>
-</FrameLayout>
+</androidx.constraintlayout.widget.ConstraintLayout>
 """,
 
     "app/src/main/res/layout/dialog_tab_grid.xml": """<?xml version="1.0" encoding="utf-8"?>
@@ -2151,7 +2159,6 @@ class FrostedGlassView @JvmOverloads constructor(
 
         val r = cornerRadiusPx.coerceAtMost(h / 2f)
 
-        // Soft outer white-cyan ambient glow on floating frosted sheets
         if (glassMode == GlassMode.SHEET) {
             canvas.drawRoundRect(boundsRect, r, r, outerGlowPaint)
         }
@@ -2385,8 +2392,9 @@ class SplashActivity : AppCompatActivity() {
  * File: app/src/main/java/com/onni/browser/SwipeableBottomBar.kt
  * Project: Onni Browser (com.onni.browser)
  * Purpose: Clear beveled floating capsule bar with SpringAnimation frosted convex
- *          water-drop lens (#4DFFFFFF fill + #E6FFFFFF top rim), 1.32x icon magnification,
- *          bright cyan-white hover tint, CLOCK_TICK haptics, and swipe-up Menu reveal.
+ *          water-drop lens (dampingRatio=0.72, stiffness=400), 1.30x hovered /
+ *          0.90x non-hovered optical lens contrast, #4DD0E1 cyan hover tint,
+ *          CLOCK_TICK haptics, and swipe-up Menu reveal.
  */
 package com.onni.browser
 
@@ -2443,7 +2451,7 @@ class SwipeableBottomBar @JvmOverloads constructor(
         color = Color.parseColor("#E6FFFFFF")
     }
 
-    private val hoverCyanWhite = Color.parseColor("#B8F2FF")
+    private val hoverCyan = Color.parseColor("#4DD0E1")
     private val normalWhite = Color.parseColor("#F5F7FA")
 
     private val lensXProp = object : FloatPropertyCompat<SwipeableBottomBar>("lensX") {
@@ -2465,7 +2473,7 @@ class SwipeableBottomBar @JvmOverloads constructor(
     private val springX = SpringAnimation(this, lensXProp).apply {
         spring = SpringForce().apply {
             dampingRatio = 0.72f
-            stiffness = 380f
+            stiffness = 400f
         }
     }
 
@@ -2494,7 +2502,7 @@ class SwipeableBottomBar @JvmOverloads constructor(
 
     private fun tintChild(index: Int, hovered: Boolean) {
         val child = getChildAt(index) ?: return
-        val tint = if (hovered) hoverCyanWhite else normalWhite
+        val tint = if (hovered) hoverCyan else normalWhite
         when (child) {
             is ImageButton -> child.setColorFilter(tint)
             is android.view.ViewGroup -> {
@@ -2517,16 +2525,20 @@ class SwipeableBottomBar @JvmOverloads constructor(
             for (i in 0 until childCount) {
                 val child = getChildAt(i)
                 val isHovered = (i == activeIndex)
-                val targetScale = if (isHovered) 1.32f else 1.0f
+                val targetScale = when {
+                    activeIndex < 0 -> 1.0f
+                    isHovered -> 1.30f
+                    else -> 0.90f
+                }
                 tintChild(i, isHovered)
                 SpringAnimation(child, SpringAnimation.SCALE_X, targetScale).apply {
                     spring.dampingRatio = 0.72f
-                    spring.stiffness = 380f
+                    spring.stiffness = 400f
                     start()
                 }
                 SpringAnimation(child, SpringAnimation.SCALE_Y, targetScale).apply {
                     spring.dampingRatio = 0.72f
-                    spring.stiffness = 380f
+                    spring.stiffness = 400f
                     start()
                 }
             }
@@ -2908,15 +2920,19 @@ import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.os.Message
 import android.view.LayoutInflater
 import android.view.MotionEvent
+import android.view.PixelCopy
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
@@ -2933,7 +2949,6 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -3063,6 +3078,11 @@ class MainActivity : AppCompatActivity() {
     fun getMainRootView(): View = binding.mainRoot
     fun isGlassOverlayOpen(): Boolean = binding.glassOverlayContainer.visibility == View.VISIBLE
 
+    /**
+     * iOS 26.2 RC button-to-card morph animation:
+     * scaleX 0.18f -> 1.0f, scaleY 0.12f -> 1.0f, alpha 0f -> 1.0f
+     * dampingRatio = 0.80f, stiffness = 380f
+     */
     fun showGlassOverlay(cardView: View, fromBottomCapsule: Boolean) {
         isOverlayDismissing = false
         activeOverlayCard = cardView
@@ -3073,27 +3093,21 @@ class MainActivity : AppCompatActivity() {
         container.visibility = View.VISIBLE
         container.animate().alpha(1f).setDuration(180L).start()
 
-        val density = resources.displayMetrics.density
         if (fromBottomCapsule) {
-            cardView.scaleX = 0.50f
-            cardView.scaleY = 0.25f
-            cardView.translationY = 70f * density
+            cardView.scaleX = 0.18f
+            cardView.scaleY = 0.12f
             cardView.alpha = 0f
             cardView.post {
                 cardView.pivotX = cardView.width / 2f
                 cardView.pivotY = cardView.height.toFloat()
-                val damping = 0.78f
-                val stiffness = 340f
+                val damping = 0.80f
+                val stiffness = 380f
                 SpringAnimation(cardView, SpringAnimation.SCALE_X, 1.0f).apply {
                     spring = SpringForce(1.0f).apply { dampingRatio = damping; this.stiffness = stiffness }
                     start()
                 }
                 SpringAnimation(cardView, SpringAnimation.SCALE_Y, 1.0f).apply {
                     spring = SpringForce(1.0f).apply { dampingRatio = damping; this.stiffness = stiffness }
-                    start()
-                }
-                SpringAnimation(cardView, SpringAnimation.TRANSLATION_Y, 0f).apply {
-                    spring = SpringForce(0f).apply { dampingRatio = damping; this.stiffness = stiffness }
                     start()
                 }
                 SpringAnimation(cardView, SpringAnimation.ALPHA, 1.0f).apply {
@@ -3109,11 +3123,11 @@ class MainActivity : AppCompatActivity() {
                 cardView.pivotX = cardView.width / 2f
                 cardView.pivotY = cardView.height / 2f
                 SpringAnimation(cardView, SpringAnimation.SCALE_X, 1.0f).apply {
-                    spring = SpringForce(1.0f).apply { dampingRatio = 0.78f; stiffness = 380f }
+                    spring = SpringForce(1.0f).apply { dampingRatio = 0.80f; stiffness = 380f }
                     start()
                 }
                 SpringAnimation(cardView, SpringAnimation.SCALE_Y, 1.0f).apply {
-                    spring = SpringForce(1.0f).apply { dampingRatio = 0.78f; stiffness = 380f }
+                    spring = SpringForce(1.0f).apply { dampingRatio = 0.80f; stiffness = 380f }
                     start()
                 }
                 SpringAnimation(cardView, SpringAnimation.ALPHA, 1.0f).apply {
@@ -3131,8 +3145,7 @@ class MainActivity : AppCompatActivity() {
         }
         isOverlayDismissing = true
         val card = activeOverlayCard
-        val density = resources.displayMetrics.density
-        binding.glassOverlayContainer.animate().alpha(0f).setDuration(160L).withEndAction {
+        binding.glassOverlayContainer.animate().alpha(0f).setDuration(170L).withEndAction {
             binding.glassOverlayContainer.visibility = View.GONE
             binding.glassOverlayContainer.removeAllViews()
             binding.glassOverlayContainer.alpha = 1f
@@ -3142,11 +3155,10 @@ class MainActivity : AppCompatActivity() {
         }.start()
 
         card?.animate()
-            ?.scaleX(0.55f)
-            ?.scaleY(0.30f)
-            ?.translationY(50f * density)
+            ?.scaleX(0.18f)
+            ?.scaleY(0.12f)
             ?.alpha(0f)
-            ?.setDuration(150L)
+            ?.setDuration(160L)
             ?.setInterpolator(DecelerateInterpolator())
             ?.start()
     }
@@ -3296,25 +3308,69 @@ class MainActivity : AppCompatActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
-    fun captureCurrentTabThumbnail() {
-        val tab = currentTab() ?: return
+    /**
+     * Captures the active tab (including hardware-accelerated WebView) using
+     * PixelCopy on API 26+ so thumbnails never appear blank in the tabs grid.
+     */
+    fun captureCurrentTabThumbnail(onComplete: (() -> Unit)? = null) {
+        val tab = currentTab() ?: run {
+            onComplete?.invoke()
+            return
+        }
         val targetView: View = if (tab.isStartPage) {
             binding.tabViewPager
         } else {
             webViewCache[tab.id] ?: binding.tabViewPager
         }
-        if (targetView.width <= 0 || targetView.height <= 0) return
-        try {
-            val scale = 0.25f
-            val bmpW = (targetView.width * scale).toInt().coerceAtLeast(1)
-            val bmpH = (targetView.height * scale).toInt().coerceAtLeast(1)
-            val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.RGB_565)
-            val canvas = Canvas(bmp)
-            canvas.scale(scale, scale)
-            targetView.draw(canvas)
-            tabThumbnails[tab.id] = bmp
-        } catch (_: Exception) {
-            // Safely ignore if canvas cannot be captured
+        if (targetView.width <= 0 || targetView.height <= 0) {
+            onComplete?.invoke()
+            return
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                val loc = IntArray(2)
+                targetView.getLocationInWindow(loc)
+                val rect = Rect(loc[0], loc[1], loc[0] + targetView.width, loc[1] + targetView.height)
+                val bmp = Bitmap.createBitmap(targetView.width, targetView.height, Bitmap.Config.ARGB_8888)
+                PixelCopy.request(
+                    window,
+                    rect,
+                    bmp,
+                    { copyResult ->
+                        if (copyResult == PixelCopy.SUCCESS) {
+                            val scaled = Bitmap.createScaledBitmap(
+                                bmp,
+                                (targetView.width * 0.35f).toInt().coerceAtLeast(1),
+                                (targetView.height * 0.35f).toInt().coerceAtLeast(1),
+                                true
+                            )
+                            if (scaled != bmp) bmp.recycle()
+                            tabThumbnails[tab.id] = scaled
+                        }
+                        onComplete?.invoke()
+                    },
+                    Handler(Looper.getMainLooper())
+                )
+            } catch (_: Exception) {
+                onComplete?.invoke()
+            }
+        } else {
+            try {
+                val scale = 0.25f
+                val bmp = Bitmap.createBitmap(
+                    (targetView.width * scale).toInt().coerceAtLeast(1),
+                    (targetView.height * scale).toInt().coerceAtLeast(1),
+                    Bitmap.Config.RGB_565
+                )
+                val canvas = Canvas(bmp)
+                canvas.scale(scale, scale)
+                targetView.draw(canvas)
+                tabThumbnails[tab.id] = bmp
+            } catch (_: Exception) {
+                // ignore
+            }
+            onComplete?.invoke()
         }
     }
 
@@ -3510,9 +3566,10 @@ class MainActivity : AppCompatActivity() {
             DialogsAndScreens.showDownloadsDialog(this)
         }
         binding.btnTabs.setOnClickListener {
-            captureCurrentTabThumbnail()
             hideKeyboardAndClearFocus()
-            DialogsAndScreens.showTabGridDialog(this)
+            captureCurrentTabThumbnail {
+                DialogsAndScreens.showTabGridDialog(this)
+            }
         }
     }
 
@@ -3982,9 +4039,9 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupWindow
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -4186,14 +4243,16 @@ object DialogsAndScreens {
     }
 
     /**
-     * In-window frosted glass Long-Press Context Menu with strict wrap_content
-     * and ScrollView capped at 360dp so there is ZERO empty bottom space.
+     * Strict wrap_content Long-Press Context Menu (300dp wide) using a vertical
+     * LinearLayout with compact 42dp-tall rows inside a ConstraintLayout so the
+     * frosted background matches content height exactly (zero empty bottom space).
      */
     fun showLongPressContextSheet(activity: MainActivity, targetUrl: String) {
         val density = activity.resources.displayMetrics.density
         val liveBlur = GlassBlurHelper.captureViewBlur(activity.getMainRootView())
 
-        val card = FrameLayout(activity).apply {
+        val card = ConstraintLayout(activity).apply {
+            id = View.generateViewId()
             layoutParams = FrameLayout.LayoutParams(
                 (300 * density).toInt(),
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -4204,24 +4263,34 @@ object DialogsAndScreens {
             elevation = 18f * density
         }
 
+        val contentId = View.generateViewId()
         val frostedBg = FrostedGlassView(activity).apply {
+            id = View.generateViewId()
             glassMode = FrostedGlassView.GlassMode.SHEET
             cornerRadiusPx = 26f * density
             setLiveBackdrop(liveBlur)
             refreshTheme()
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
+            layoutParams = ConstraintLayout.LayoutParams(0, 0).apply {
+                topToTop = contentId
+                bottomToBottom = contentId
+                startToStart = contentId
+                endToEnd = contentId
+            }
         }
 
         val content = LinearLayout(activity).apply {
+            id = contentId
             orientation = LinearLayout.VERTICAL
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-            setPadding((14 * density).toInt(), (14 * density).toInt(), (14 * density).toInt(), (16 * density).toInt())
+            layoutParams = ConstraintLayout.LayoutParams(
+                ConstraintLayout.LayoutParams.MATCH_CONSTRAINT,
+                ConstraintLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topToTop = ConstraintLayout.LayoutParams.PARENT_ID
+                bottomToBottom = ConstraintLayout.LayoutParams.PARENT_ID
+                startToStart = ConstraintLayout.LayoutParams.PARENT_ID
+                endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
+            }
+            setPadding((12 * density).toInt(), (12 * density).toInt(), (12 * density).toInt(), (14 * density).toInt())
         }
 
         val headerText = if (targetUrl.trim().startsWith("data:image/")) "Image Options" else targetUrl
@@ -4229,14 +4298,16 @@ object DialogsAndScreens {
             text = headerText
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
-            textSize = if (headerText == "Image Options") 16f else 13f
+            textSize = if (headerText == "Image Options") 15f else 12f
             setTypeface(null, if (headerText == "Image Options") Typeface.BOLD else Typeface.NORMAL)
             setTextColor(if (headerText == "Image Options") Color.WHITE else Color.parseColor("#4DD0E1"))
-            setPadding((12 * density).toInt(), (4 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
+            setPadding((12 * density).toInt(), (2 * density).toInt(), (12 * density).toInt(), (8 * density).toInt())
         })
 
         content.addView(View(activity).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (1 * density).toInt().coerceAtLeast(1))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (1 * density).toInt().coerceAtLeast(1)).apply {
+                bottomMargin = (4 * density).toInt()
+            }
             setBackgroundColor(Color.parseColor("#26FFFFFF"))
         })
 
@@ -4266,16 +4337,8 @@ object DialogsAndScreens {
             }
         )
 
-        val listLinear = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-            setPadding(0, (4 * density).toInt(), 0, 0)
-        }
-
-        val pressRadius = 14f * density
+        val pressRadius = 12f * density
+        val rowHeightPx = (42 * density).toInt()
         options.forEach { (label, action) ->
             val row = TextView(activity).apply {
                 text = label
@@ -4285,34 +4348,18 @@ object DialogsAndScreens {
                 background = GlassBlurHelper.buildGlassPressDrawable(pressRadius)
                 isClickable = true
                 isFocusable = true
-                setPadding((14 * density).toInt(), (11 * density).toInt(), (14 * density).toInt(), (11 * density).toInt())
+                setPadding((14 * density).toInt(), 0, (14 * density).toInt(), 0)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
+                    rowHeightPx
                 )
                 setOnClickListener {
                     activity.dismissGlassOverlay { action.invoke() }
                 }
             }
-            listLinear.addView(row)
+            content.addView(row)
         }
 
-        val maxScrollPx = (360 * density).toInt()
-        val scroll = object : ScrollView(activity) {
-            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-                val maxSpec = View.MeasureSpec.makeMeasureSpec(maxScrollPx, View.MeasureSpec.AT_MOST)
-                super.onMeasure(widthMeasureSpec, maxSpec)
-            }
-        }.apply {
-            isVerticalScrollBarEnabled = false
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-            addView(listLinear)
-        }
-
-        content.addView(scroll)
         card.addView(frostedBg)
         card.addView(content)
         activity.showGlassOverlay(card, fromBottomCapsule = false)
