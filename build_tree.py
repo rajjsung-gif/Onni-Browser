@@ -5693,7 +5693,7 @@ object DialogsAndScreens {
 fun showDownloadsDialog(
     activity: AppCompatActivity,
     storage: BrowserStorage,
-    onOpenUrl: (String) -> Unit
+    onOpenUrl: (String) -> Unit = {}
 ) {
     val dialog = Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
     val (outerRoot, contentRoot) = buildBlurredBackdropRoot(activity)
