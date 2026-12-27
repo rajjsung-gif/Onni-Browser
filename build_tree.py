@@ -3264,12 +3264,35 @@ def fix_xml_namespaces(text: str) -> str:
     return re.sub(rf'(?<![:\w])({attrs})="', r'android:\1="', text)
 
 
+def fix_xml_namespaces(text: str) -> str:
+    import re
+    attrs = (
+        "name|exported|noHistory|theme|configChanges|windowSoftInputMode|"
+        "scheme|allowBackup|icon|roundIcon|label|supportsRtl|usesCleartextTraffic|"
+        "hardwareAccelerated|maxSdkVersion|id|layout_width|layout_height|orientation|"
+        "background|gravity|padding|paddingHorizontal|paddingVertical|paddingTop|"
+        "paddingBottom|paddingStart|paddingEnd|margin|layout_margin|layout_marginTop|"
+        "layout_marginBottom|layout_marginStart|layout_marginEnd|layout_marginHorizontal|"
+        "layout_weight|layout_gravity|visibility|hint|imeOptions|inputType|maxLines|"
+        "singleLine|textColor|textColorHint|textSize|textStyle|text|src|contentDescription|"
+        "scaleType|scaleX|scaleY|alpha|clickable|focusable|focusableInTouchMode|"
+        "descendantFocusability|clipToOutline|clipChildren|clipToPadding|letterSpacing|"
+        "shadowColor|shadowDx|shadowDy|shadowRadius|drawableStart|drawablePadding|"
+        "drawableTint|backgroundTint|foreground|elevation|checked|max|progressTint|"
+        "shape|color|radius|width|height|angle|startColor|centerColor|endColor|"
+        "bottomLeftRadius|bottomRightRadius|viewportWidth|viewportHeight|fillColor|"
+        "strokeColor|strokeLineCap|strokeLineJoin|strokeWidth|pathData"
+    )
+    return re.sub(rf'(?<![:\w])({attrs})="', r'android:\1="', text)
+
+
 def main() -> None:
     root = Path.cwd()
     for rel_path, content in FILES.items():
         target = root / rel_path
         target.parent.mkdir(parents=True, exist_ok=True)
-        final_text = fix_xml_namespaces(content) if rel_path.endswith(".xml") else content
+        needs_ns = rel_path.endswith(".xml") and "/values/" not in rel_path
+        final_text = fix_xml_namespaces(content) if needs_ns else content
         target.write_text(final_text, encoding="utf-8")
         print(f"Created: {rel_path}")
     (root / "app/src/main/res/raw").mkdir(parents=True, exist_ok=True)
@@ -3279,4 +3302,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-
