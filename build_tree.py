@@ -1,13 +1,16 @@
+
 #!/usr/bin/env python3
 """
 File: build_tree.py
 Project: Onni Browser (com.onni.browser)
 Purpose: 100% self-contained generator creating a complete, zero-error Android
          Kotlin project (minSdk 24, targetSdk 34, Gradle Kotlin DSL, ViewBinding)
-         with Velocity-Stretch Liquid Glass Bottom Lens, custom LiquidGlowSwitch,
-         Safari-style 3D Hero Tab Grid expansion, Stage Manager 3D Depth Parallax
-         edge-swipe, strict wrap_content Glass Menu & Long-Press sheets, PixelCopy
-         WebView thumbnails, Floating Top Omnibar, and 360° Prism Search Glow.
+         with Velocity-Stretch Liquid Glass Bottom Lens, custom LiquidGlowSwitch
+         (60dp x 34dp with 28dp rounded-square frosted thumb & directional bloom),
+         zero-flash in-window Tab Grid Overlay with 3D Hero expansion,
+         true 3D perspective card edge-swipe, strict wrap_content Glass Menu &
+         Long-Press sheets, PixelCopy WebView thumbnails, Floating Top Omnibar,
+         and 360° Prism Search Glow.
 """
 
 from pathlib import Path
@@ -24,10 +27,10 @@ FILES: dict[str, str] = {
 - `app/src/main/res/drawable/bg_home.png` (Full-screen Start Page background image)
 
 ## Architecture
-- `LiquidGlowSwitch`: Custom dark-frosted pill toggle (`54dp x 30dp`) with sliding rounded-square frosted glass thumb (`24dp x 24dp`, `8dp` radius) driven by `SpringAnimation` and directional `SweepGradient` + `BlurMaskFilter` edge glow (cyan/white ON, amber/silver OFF).
+- `LiquidGlowSwitch`: Custom dark-frosted pill toggle (`60dp x 34dp`, `17dp` radius) with sliding rounded-square frosted glass thumb (`28dp x 28dp`, `9dp` radius) driven by `SpringAnimation` (`dampingRatio=0.65f`, `stiffness=360f`), directional `SweepGradient` + `BlurMaskFilter` edge glow (white-cyan ON, warm amber-gold OFF), and glowing center indicator.
 - `SwipeableBottomBar`: Floating capsule with velocity-stretching `56dp x 44dp` frosted glass Liquid Lens (`SpringAnimation`, `scaleX` jelly stretch up to `1.20f`, `1.28x` icon zoom with `#4DD0E1` cyan tint, `600ms` delayed fade on release).
-- `MainActivity`: Stage Manager 3D depth parallax `PageTransformer` (`cameraDistance=12000f`, `rotationY=-position*7f`, scale `1f->0.88f`, alpha `1f->0.65f`, `CLOCK_TICK` haptic), floating top omnibar, Chrome 131 Mobile UA, `PixelCopy` WebView thumbnails, and in-window `glassOverlayContainer`.
-- `DialogsAndScreens`: Safari-style 3D Hero expansion tab grid with `25ms` staggered spring entrance, Shield screen with `LiquidGlowSwitch`, compact `wrap_content` Glass Menu, Dual History, Bookmarks, Downloads, and `wrap_content` Long-Press sheet.
+- `MainActivity`: True 3D perspective card `PageTransformer` (`cameraDistance=20000f`, edge-hinged `pivotX`, `rotationY=-position*14f`, `scaleY=1f-0.08f*abs(position)`, `translationX=-position*16dp`, `CLOCK_TICK` haptic), embedded `tabGridOverlay` (zero black flash), floating top omnibar, Chrome 131 Mobile UA, `PixelCopy` WebView thumbnails, and in-window `glassOverlayContainer`.
+- `DialogsAndScreens`: In-window Tab Grid Overlay (`#E60D0F14` backdrop) with `25ms` staggered `SpringAnimation` (`0.88f -> 1.0f`) and `240ms` Hero zoom expansion, Shield screen with `LiquidGlowSwitch`, compact `wrap_content` Glass Menu, Dual History, Bookmarks, Downloads, and `wrap_content` Long-Press sheet.
 - `SettingsActivity`: Dark blurred `bg_home` backdrop with frosted glass cards and `LiquidGlowSwitch`.
 """,
 
@@ -936,6 +939,17 @@ jobs:
         </FrameLayout>
     </androidx.constraintlayout.widget.ConstraintLayout>
 
+    <!-- Embedded Multi-Tab Switcher Overlay (zero black flash, zero Dialog window lag) -->
+    <FrameLayout
+        android:id="@+id/tabGridOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#E60D0F14"
+        android:clickable="true"
+        android:elevation="20dp"
+        android:focusable="true"
+        android:visibility="gone" />
+
     <!-- In-window dismissible dim overlay for exact screen-aligned frosted glass Menu & Long-Press sheets -->
     <FrameLayout
         android:id="@+id/glassOverlayContainer"
@@ -1108,7 +1122,7 @@ jobs:
             <LinearLayout
                 android:id="@+id/rowDesktopSite"
                 android:layout_width="match_parent"
-                android:layout_height="46dp"
+                android:layout_height="48dp"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center_vertical"
@@ -1121,8 +1135,8 @@ jobs:
                     android:text="Desktop site" android:textColor="#FFFFFF" android:textSize="14sp" />
                 <com.onni.browser.LiquidGlowSwitch
                     android:id="@+id/switchDesktopSite"
-                    android:layout_width="54dp"
-                    android:layout_height="30dp" />
+                    android:layout_width="60dp"
+                    android:layout_height="34dp" />
             </LinearLayout>
 
             <View android:layout_width="match_parent" android:layout_height="1dp"
@@ -1153,7 +1167,7 @@ jobs:
     android:id="@+id/tabGridRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#101218">
+    android:background="@android:color/transparent">
 
     <LinearLayout
         android:id="@+id/tabsHeader"
@@ -1190,8 +1204,8 @@ jobs:
         android:id="@+id/rvTabGrid"
         android:layout_width="0dp"
         android:layout_height="0dp"
-        android:clipChildren="true"
-        android:clipToPadding="true"
+        android:clipChildren="false"
+        android:clipToPadding="false"
         android:padding="10dp"
         app:layout_constraintBottom_toTopOf="@id/tabsBottomBar"
         app:layout_constraintEnd_toEndOf="parent"
@@ -1352,7 +1366,7 @@ jobs:
                             android:text="Shield / Ad-Block &amp; Pop-ups" android:textColor="#4DD0E1" android:textSize="15sp" />
                     </LinearLayout>
                     <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#26FFFFFF" />
-                    <LinearLayout android:id="@+id/rowDesktopMode" android:layout_width="match_parent" android:layout_height="54dp"
+                    <LinearLayout android:id="@+id/rowDesktopMode" android:layout_width="match_parent" android:layout_height="56dp"
                         android:clickable="true" android:focusable="true"
                         android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="14dp">
                         <ImageView android:layout_width="20dp" android:layout_height="20dp"
@@ -1362,8 +1376,8 @@ jobs:
                             android:text="Desktop Mode" android:textColor="#F5F7FA" android:textSize="15sp" />
                         <com.onni.browser.LiquidGlowSwitch
                             android:id="@+id/switchDesktopDefault"
-                            android:layout_width="54dp"
-                            android:layout_height="30dp" />
+                            android:layout_width="60dp"
+                            android:layout_height="34dp" />
                     </LinearLayout>
                 </LinearLayout>
 
@@ -1786,11 +1800,11 @@ class BrowserStorage(context: Context) {
     "app/src/main/java/com/onni/browser/LiquidGlowSwitch.kt": """/**
  * File: app/src/main/java/com/onni/browser/LiquidGlowSwitch.kt
  * Project: Onni Browser (com.onni.browser)
- * Purpose: Custom dark-frosted rounded pill toggle (54dp x 30dp, 15dp radius)
- *          with a sliding rounded-square frosted glass thumb (24dp x 24dp, 8dp radius)
- *          driven by SpringAnimation (dampingRatio=0.68, stiffness=380) and intense
- *          directional SweepGradient + BlurMaskFilter edge glow (cyan/white ON,
- *          warm amber/silver OFF).
+ * Purpose: Custom dark-frosted pill toggle (60dp x 34dp, 17dp radius)
+ *          with a prominent rounded-square frosted glass thumb (28dp x 28dp, 9dp radius)
+ *          driven by SpringAnimation (dampingRatio=0.65, stiffness=360), vivid directional
+ *          SweepGradient + BlurMaskFilter edge light bloom (bright white-cyan ON,
+ *          warm amber-gold OFF), and a crisp glowing center indicator inside the thumb.
  */
 package com.onni.browser
 
@@ -1816,8 +1830,8 @@ class LiquidGlowSwitch @JvmOverloads constructor(
 ) : View(context, attrs, defStyleAttr) {
 
     private val density = resources.displayMetrics.density
-    private val defaultW = (54f * density).toInt()
-    private val defaultH = (30f * density).toInt()
+    private val defaultW = (60f * density).toInt()
+    private val defaultH = (34f * density).toInt()
 
     private var _isChecked = false
     var isChecked: Boolean
@@ -1855,8 +1869,8 @@ class LiquidGlowSwitch @JvmOverloads constructor(
 
     private val springProgress = SpringAnimation(this, progressProp).apply {
         spring = SpringForce().apply {
-            dampingRatio = 0.68f
-            stiffness = 380f
+            dampingRatio = 0.65f
+            stiffness = 360f
         }
     }
 
@@ -1866,7 +1880,7 @@ class LiquidGlowSwitch @JvmOverloads constructor(
 
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.parseColor("#B312151E")
+        color = Color.parseColor("#CC10131C")
     }
     private val trackRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -1875,18 +1889,26 @@ class LiquidGlowSwitch @JvmOverloads constructor(
     }
     private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.parseColor("#CC222836")
+        color = Color.parseColor("#D9242A38")
     }
-    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val bloomPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 3.2f * density
-        maskFilter = BlurMaskFilter(4.5f * density, BlurMaskFilter.Blur.NORMAL)
+        strokeWidth = 4.6f * density
+        maskFilter = BlurMaskFilter(6.5f * density, BlurMaskFilter.Blur.NORMAL)
     }
     private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.5f * density
+        strokeWidth = 1.7f * density
+    }
+    private val centerGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        maskFilter = BlurMaskFilter(3.5f * density, BlurMaskFilter.Blur.NORMAL)
+    }
+    private val centerCorePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
     }
 
+    // Bright white-cyan when ON
     private val onColors = intArrayOf(
         Color.TRANSPARENT,
         Color.parseColor("#FF4DD0E1"),
@@ -1894,16 +1916,17 @@ class LiquidGlowSwitch @JvmOverloads constructor(
         Color.parseColor("#FF4DD0E1"),
         Color.TRANSPARENT
     )
-    private val onPositions = floatArrayOf(0f, 0.25f, 0.50f, 0.75f, 1f)
+    private val onPositions = floatArrayOf(0f, 0.22f, 0.50f, 0.78f, 1f)
 
+    // Warm amber-gold when OFF
     private val offColors = intArrayOf(
         Color.TRANSPARENT,
-        Color.parseColor("#80FFAB40"),
-        Color.parseColor("#66FFFFFF"),
-        Color.parseColor("#80FFAB40"),
+        Color.parseColor("#FFFFAB40"),
+        Color.parseColor("#FFFFFFFF"),
+        Color.parseColor("#FFFFAB40"),
         Color.TRANSPARENT
     )
-    private val offPositions = floatArrayOf(0f, 0.25f, 0.50f, 0.75f, 1f)
+    private val offPositions = floatArrayOf(0f, 0.22f, 0.50f, 0.78f, 1f)
 
     init {
         isClickable = true
@@ -1927,44 +1950,53 @@ class LiquidGlowSwitch @JvmOverloads constructor(
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
-        // Pill track (54dp x 30dp, 15dp radius)
+        // Pill track (60dp x 34dp, 17dp radius)
         val trackPad = 1.5f * density
         trackRect.set(trackPad, trackPad, w - trackPad, h - trackPad)
         val trackR = trackRect.height() / 2f
         canvas.drawRoundRect(trackRect, trackR, trackR, trackPaint)
         canvas.drawRoundRect(trackRect, trackR, trackR, trackRimPaint)
 
-        // Sliding rounded-square frosted glass thumb (24dp x 24dp, 8dp radius)
-        val thumbSize = (h - 6f * density).coerceAtLeast(16f * density)
+        // Prominent rounded-square frosted glass thumb (28dp x 28dp, 9dp radius)
+        val thumbSize = (h - 6f * density).coerceAtLeast(20f * density)
         val minLeft = 3f * density
         val maxLeft = w - thumbSize - 3f * density
         val thumbLeft = minLeft + (maxLeft - minLeft) * progress
         val thumbTop = (h - thumbSize) / 2f
         thumbRect.set(thumbLeft, thumbTop, thumbLeft + thumbSize, thumbTop + thumbSize)
-        val thumbR = 8f * density
+        val thumbR = 9f * density
 
         val cx = thumbRect.centerX()
         val cy = thumbRect.centerY()
-        val colors = if (_isChecked || progress > 0.5f) onColors else offColors
-        val positions = if (_isChecked || progress > 0.5f) onPositions else offPositions
+        val isOn = _isChecked || progress > 0.5f
+        val colors = if (isOn) onColors else offColors
+        val positions = if (isOn) onPositions else offPositions
         val sweep = SweepGradient(cx, cy, colors, positions)
-        // Rotate directional glow toward the leading edge
-        shaderMatrix.setRotate(if (_isChecked || progress > 0.5f) -90f else 90f, cx, cy)
+        // Directional edge light bloom oriented toward leading edge
+        shaderMatrix.setRotate(if (isOn) -90f else 90f, cx, cy)
         sweep.setLocalMatrix(shaderMatrix)
 
-        glowPaint.shader = sweep
+        bloomPaint.shader = sweep
         rimPaint.shader = sweep
 
-        thumbPaint.color = if (progress > 0.5f) {
+        thumbPaint.color = if (isOn) {
             Color.parseColor("#E62A3648")
         } else {
-            Color.parseColor("#CC1E222D")
+            Color.parseColor("#D920232E")
         }
 
-        // Outer directional glow -> frosted thumb fill -> crisp glowing rim
-        canvas.drawRoundRect(thumbRect, thumbR, thumbR, glowPaint)
+        // Outer vivid directional bloom -> frosted glass thumb -> crisp glowing rim
+        canvas.drawRoundRect(thumbRect, thumbR, thumbR, bloomPaint)
         canvas.drawRoundRect(thumbRect, thumbR, thumbR, thumbPaint)
         canvas.drawRoundRect(thumbRect, thumbR, thumbR, rimPaint)
+
+        // Crisp glowing center indicator inside the frosted square thumb
+        val glowColor = if (isOn) Color.parseColor("#CC4DD0E1") else Color.parseColor("#CCFFAB40")
+        centerGlowPaint.color = glowColor
+        centerCorePaint.color = Color.WHITE
+        val dotR = 2.6f * density
+        canvas.drawCircle(cx, cy, dotR * 1.9f, centerGlowPaint)
+        canvas.drawCircle(cx, cy, dotR, centerCorePaint)
     }
 }
 """,
@@ -3294,6 +3326,41 @@ class MainActivity : AppCompatActivity() {
 
     fun getMainRootView(): View = binding.mainRoot
     fun isGlassOverlayOpen(): Boolean = binding.glassOverlayContainer.visibility == View.VISIBLE
+    fun isTabGridOpen(): Boolean = binding.tabGridOverlay.visibility == View.VISIBLE
+
+    fun showTabGridOverlay(gridView: View) {
+        val overlay = binding.tabGridOverlay
+        overlay.removeAllViews()
+        overlay.addView(gridView)
+        overlay.alpha = 0f
+        overlay.visibility = View.VISIBLE
+        overlay.animate()
+            .alpha(1f)
+            .setDuration(190L)
+            .setInterpolator(DecelerateInterpolator(2f))
+            .start()
+    }
+
+    fun dismissTabGridOverlay(immediate: Boolean = false) {
+        val overlay = binding.tabGridOverlay
+        if (overlay.visibility != View.VISIBLE) return
+        if (immediate) {
+            overlay.visibility = View.GONE
+            overlay.removeAllViews()
+            overlay.alpha = 1f
+        } else {
+            overlay.animate()
+                .alpha(0f)
+                .setDuration(180L)
+                .setInterpolator(DecelerateInterpolator(2f))
+                .withEndAction {
+                    overlay.visibility = View.GONE
+                    overlay.removeAllViews()
+                    overlay.alpha = 1f
+                }
+                .start()
+        }
+    }
 
     fun showGlassOverlay(cardView: View, fromBottomCapsule: Boolean) {
         isOverlayDismissing = false
@@ -3462,7 +3529,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (customVideoView == null && !isEdgeAnimating && !isGlassOverlayOpen()) {
+        if (customVideoView == null && !isEdgeAnimating && !isGlassOverlayOpen() && !isTabGridOpen()) {
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     val x = ev.rawX
@@ -3668,12 +3735,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Stage Manager 3D depth parallax for edge-swipe tab switching:
-     * cameraDistance=12000f, rotationY=-position*7f, scale 1f->0.88f,
-     * alpha 1f->0.65f, elevation=12dp on incoming card.
+     * True 3D perspective card swipe for edge-swipe tab switching:
+     * cameraDistance=20000f, edge-hinged pivotX, rotationY=-position*14f,
+     * scaleY=1f-(0.08f*abs(position)), translationX=-position*(16f*density).
      */
     private fun setupViewPager() {
-        val elevPx = 12f * resources.displayMetrics.density
+        val density = resources.displayMetrics.density
         tabAdapter = TabPagerAdapter()
         binding.tabViewPager.adapter = tabAdapter
         binding.tabViewPager.offscreenPageLimit = 2
@@ -3681,31 +3748,15 @@ class MainActivity : AppCompatActivity() {
         binding.tabViewPager.setBackgroundColor(storage.getThemeConfig().backgroundColor)
 
         binding.tabViewPager.setPageTransformer { page, position ->
-            page.cameraDistance = 12000f
-            val absPos = abs(position).coerceAtMost(1f)
-            if (position == 0f) {
-                page.scaleX = 1f
-                page.scaleY = 1f
-                page.rotationY = 0f
-                page.alpha = 1f
-                page.elevation = 0f
-                page.translationX = 0f
-            } else if (absPos >= 1f) {
-                page.scaleX = 0.88f
-                page.scaleY = 0.88f
-                page.rotationY = -position.coerceIn(-1f, 1f) * 7f
-                page.alpha = 0f
-                page.elevation = 0f
-                page.translationX = 0f
-            } else {
-                val scale = 1f - (0.12f * absPos)
-                page.scaleX = scale
-                page.scaleY = scale
-                page.rotationY = -position * 7f
-                page.alpha = 1f - (0.35f * absPos)
-                page.elevation = if (position > 0f) elevPx else 0f
-                page.translationX = 0f
-            }
+            val clamped = position.coerceIn(-1f, 1f)
+            val absPos = abs(clamped)
+            page.cameraDistance = 20000f
+            page.pivotX = if (position < 0f) page.width.toFloat() else 0f
+            page.pivotY = page.height * 0.5f
+            page.rotationY = -clamped * 14f
+            page.scaleY = 1f - (0.08f * absPos)
+            page.translationX = -clamped * (16f * density)
+            page.alpha = if (abs(position) >= 1f) 0f else 1f
         }
 
         binding.tabViewPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
@@ -3804,6 +3855,8 @@ class MainActivity : AppCompatActivity() {
             override fun handleOnBackPressed() {
                 if (isGlassOverlayOpen()) {
                     dismissGlassOverlay()
+                } else if (isTabGridOpen()) {
+                    dismissTabGridOverlay()
                 } else if (isOmnibarEditing) {
                     setOmnibarEditing(false)
                 } else if (customVideoView != null) {
@@ -4357,7 +4410,7 @@ object DialogsAndScreens {
                 setPadding(0, 6, 0, 0)
             })
             val sw = LiquidGlowSwitch(activity).apply {
-                layoutParams = LinearLayout.LayoutParams((54 * density).toInt(), (30 * density).toInt())
+                layoutParams = LinearLayout.LayoutParams((60 * density).toInt(), (34 * density).toInt())
                 setCheckedImmediate(checked)
                 setOnCheckedChangeListener { _, isChecked -> onToggle(isChecked) }
             }
@@ -4652,15 +4705,15 @@ object DialogsAndScreens {
     }
 
     /**
-     * Safari-style 3D Hero Expansion tab grid with 25ms staggered SpringAnimation
-     * entrance (scale 0.90f->1.0f, alpha 0f->1f) and coordinate-matched zoom expansion.
+     * In-window Multi-Tab Switcher overlay (zero black flash, zero Dialog window lag).
+     * Cards enter with staggered SpringAnimation (0.88f -> 1.0f, alpha 0f -> 1f).
+     * On tap: immediately switches tabViewPager underneath and expands the tapped
+     * card from its exact bounds to full-screen (240ms, DecelerateInterpolator(2f))
+     * while fading out tabGridOverlay.
      */
     fun showTabGridDialog(activity: MainActivity) {
         val theme = activity.storage.getThemeConfig()
-        val dialog = Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         val b = DialogTabGridBinding.inflate(LayoutInflater.from(activity))
-        b.tabGridRoot.setBackgroundColor(theme.backgroundColor)
-        dialog.setContentView(b.root)
 
         var showingPrivate = activity.isPrivateMode
         var isGrid = true
@@ -4748,9 +4801,9 @@ object DialogsAndScreens {
                     thumb.setImageDrawable(null)
                 }
 
-                // Staggered SpringAnimation entrance (25ms stagger per item)
-                holder.itemView.scaleX = 0.90f
-                holder.itemView.scaleY = 0.90f
+                // Staggered SpringAnimation entrance (0.88f -> 1.0f, alpha 0f -> 1f)
+                holder.itemView.scaleX = 0.88f
+                holder.itemView.scaleY = 0.88f
                 holder.itemView.alpha = 0f
                 holder.itemView.postDelayed({
                     SpringAnimation(holder.itemView, SpringAnimation.SCALE_X, 1.0f).apply {
@@ -4767,10 +4820,12 @@ object DialogsAndScreens {
                     }
                 }, (position * 25L).coerceAtMost(200L))
 
-                // Safari-style 3D Hero expansion zoom on tap
+                // Zero-flash coordinate-matched expansion directly over live tabViewPager
                 holder.itemView.setOnClickListener { clickedCard ->
                     if (isExpanding) return@setOnClickListener
                     isExpanding = true
+
+                    // Immediately switch tabViewPager underneath
                     activity.switchToTab(position, showingPrivate)
 
                     val loc = IntArray(2)
@@ -4787,26 +4842,28 @@ object DialogsAndScreens {
 
                     clickedCard.bringToFront()
                     clickedCard.elevation = 24f * activity.resources.displayMetrics.density
-                    b.tabsHeader.animate().alpha(0f).setDuration(180L).start()
-                    b.tabsBottomBar.animate().alpha(0f).setDuration(180L).start()
-                    b.fabNewTab.animate().alpha(0f).setDuration(180L).start()
+                    b.tabsHeader.animate().alpha(0f).setDuration(150L).start()
+                    b.tabsBottomBar.animate().alpha(0f).setDuration(150L).start()
+                    b.fabNewTab.animate().alpha(0f).setDuration(150L).start()
 
                     clickedCard.animate()
                         .scaleX(targetScaleX)
                         .scaleY(targetScaleY)
                         .translationX(targetTx)
                         .translationY(targetTy)
-                        .setDuration(260L)
-                        .setInterpolator(DecelerateInterpolator(1.8f))
-                        .withEndAction {
-                            dialog.dismiss()
+                        .setDuration(240L)
+                        .setInterpolator(DecelerateInterpolator(2f))
+                        .start()
+
+                    activity.findViewById<View>(R.id.tabGridOverlay)
+                        ?.animate()
+                        ?.alpha(0f)
+                        ?.setDuration(240L)
+                        ?.setInterpolator(DecelerateInterpolator(2f))
+                        ?.withEndAction {
+                            activity.dismissTabGridOverlay(immediate = true)
                         }
-                        .start()
-                    b.tabGridRoot.animate()
-                        .alpha(0f)
-                        .setStartDelay(120L)
-                        .setDuration(140L)
-                        .start()
+                        ?.start()
                 }
                 holder.itemView.findViewById<ImageButton>(android.R.id.button1).setOnClickListener {
                     activity.closeTab(position, showingPrivate)
@@ -4821,7 +4878,7 @@ object DialogsAndScreens {
         b.btnModePrivate.setOnClickListener { showingPrivate = true; refreshModeUI() }
         b.fabNewTab.setOnClickListener {
             activity.createNewTab(isPrivate = showingPrivate, switchTo = true)
-            dialog.dismiss()
+            activity.dismissTabGridOverlay()
         }
         b.btnTabMoreMenu.setOnClickListener { anchor ->
             val popupView = LinearLayout(activity).apply {
@@ -4858,12 +4915,12 @@ object DialogsAndScreens {
             }
             addRow(R.drawable.ic_popup_close_all, "Close all tabs", Color.parseColor("#EF5350")) {
                 activity.closeAllTabs(showingPrivate)
-                dialog.dismiss()
+                activity.dismissTabGridOverlay()
             }
             popup.showAsDropDown(anchor, -380, 10)
         }
         refreshModeUI()
-        dialog.show()
+        activity.showTabGridOverlay(b.root)
     }
 
     fun showDualHistoryDialog(activity: MainActivity, startOnVideos: Boolean = false) {
