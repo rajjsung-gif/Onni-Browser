@@ -4746,7 +4746,7 @@ class MainActivity : AppCompatActivity() {
 }
 ''',
 
-    "app/src/main/java/com/onni/browser/DialogsAndScreens.kt": """/**
+    "app/src/main/java/com/onni/browser/DialogsAndScreens.kt": r'''/**
  * File: app/src/main/java/com/onni/browser/DialogsAndScreens.kt
  * Project: Onni Browser (com.onni.browser)
  */
@@ -5675,4 +5675,37 @@ object DialogsAndScreens {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = 24 }
         })
         topBar.addView(TextView(activity).apply {
-            text = "Clear
+            text = "Clear"; textSize = 13f; setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#EF5350"))
+            setPadding(20, 12, 20, 12)
+            setOnClickListener {
+                activity.storage.clearDownloads()
+                reload()
+                Toast.makeText(activity, "Downloads cleared", Toast.LENGTH_SHORT).show()
+            }
+        })
+
+        root.addView(topBar)
+        root.addView(contentFrame)
+        reload()
+        dialog.setContentView(root)
+        dialog.show()
+    }
+}
+''',
+}
+
+
+def main() -> None:
+    root = Path.cwd()
+    for rel_path, content in FILES.items():
+        target = root / rel_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+        print(f"Created: {rel_path}")
+    (root / "app/src/main/res/drawable").mkdir(parents=True, exist_ok=True)
+    print(f"\nDone! Generated {len(FILES)} files.")
+
+
+if __name__ == "__main__":
+    main()
