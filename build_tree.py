@@ -5,20 +5,14 @@ Project: Onni Browser (com.onni.browser)
 Purpose: 100% self-contained generator creating a complete, zero-error Android
          Kotlin project (minSdk 24, targetSdk 34, Gradle Kotlin DSL, ViewBinding)
          with Velocity-Stretch Liquid Glass Bottom Lens, unified single-thumb
-         LiquidGlowSwitch (58dp x 32dp, 28dp frosted square thumb, directional
-         bloom & dot-matrix icon), zero-flash in-window Tab Grid Overlay with
-         3D Hero expansion, zero-lag 60fps pre-inserted edge-swipe new-tab
-         creation with cachedHomeBitmap, milky translucent 2-column Bento
-         Frosted Glass UI for Settings, History, Bookmarks & Downloads, strict
-         wrap_content Glass Menu & Long-Press sheets, PixelCopy WebView
-         thumbnails, Floating Top Omnibar, 360° Prism Search Glow, and
-         All-In-One Aloha Pro Video Player (OnniVideoPlayerOverlay) with
-         crash-proof zoomContainer, 350ms iframe black-screen fallback,
-         transparent WebView-underlay rendering, comprehensive ad/popup/VAST
-         blocker, 200ms #onni-aloha-shield control hider, translucent frosted
-         glass HUD, centered 290dp frosted 3-dots menu with Aspect Ratio,
-         Background Play & Lock Screen, MX-Player 40%-500% zoom, 50dp x 176dp
-         vertical pink-fill sliders, and top-edge 2.0x ▸▸ speed pill up to 10.0x.
+         LiquidGlowSwitch, zero-flash in-window Tab Grid Overlay with 3D Hero
+         expansion, zero-lag 60fps edge-swipe new-tab creation, milky translucent
+         2-column Bento Frosted Glass UI for Settings (with Subtitle Style
+         Customizer), History, Bookmarks & Downloads, and All-In-One Aloha Pro
+         Video Player (OnniVideoPlayerOverlay) with crisp vector HUD, Theatre 3D
+         Surround Sound, Auto English Subtitles (subtitlecat), largest-visible
+         iframe expansion, MX-Player 40%-500% zoom, 50dp x 176dp vertical
+         pink-fill sliders, and top-edge 2.0x ▸▸ speed pill up to 10.0x.
 """
 
 from pathlib import Path
@@ -35,12 +29,12 @@ FILES: dict[str, str] = {
 - `app/src/main/res/drawable/bg_home.png` (Full-screen Start Page background image)
 
 ## Architecture
-- `LiquidGlowSwitch`: Unified single-thumb dark-frosted pill toggle (`58dp x 32dp`, `16dp` radius) with a single rounded-square frosted glass thumb (`28dp x 28dp`, `9dp` radius) driven by one `SpringAnimation` (`dampingRatio=0.72f`, `stiffness=380f`), directional `SweepGradient` + `BlurMaskFilter` edge glow (cyan/white ON, amber/white OFF), and a centered dot-matrix glow icon.
-- `SwipeableBottomBar`: Floating capsule with velocity-stretching `56dp x 44dp` frosted glass Liquid Lens (`SpringAnimation`, `scaleX` jelly stretch up to `1.20f`, `1.28x` icon zoom with `#4DD0E1` cyan tint, `600ms` delayed fade on release).
-- `OnniVideoPlayerOverlay`: All-in-one Aloha Pro Video Player supporting direct `<video>` fullscreen wrapped in a dedicated `zoomContainer` AND 350ms-fallback cross-origin `<iframe>` viewport-expand mode (zero black screen, CSS transform zoom/pan/mirror). Features `gestureLayer` placed behind all HUD controls for instant touch response, 200ms `#onni-aloha-shield` hiding of native/custom site controls & ad overlays, MX-Player `40%`-`500%` strict 2-finger pinch-to-zoom & pan, thick `50dp x 176dp` vertical `#FF6B9E` pink-fill Brightness/Volume pills (`0%` empty state + muted icon), horizontal swipe seek, top-edge `2.0x ▸▸` speed pill (`10.0x` calibrated), YouTube-style `±10s` double-tap ripple, translucent frosted glass top bar (`✕`, title, Share, PiP), 4-icon bottom capsule (`Download`, `Rotate`, `Mirror/Flip`, `⋮`), and centered `290dp` frosted glass 3-dots menu (`Mirror/Flip`, `Aspect Ratio`, `Reset Zoom`, `Playback speed`, `Background Play`, `Lock screen`).
-- `MainActivity`: True 3D perspective card `PageTransformer`, hardware layer caching, pre-decoded `cachedHomeBitmap`, `offscreenPageLimit=3`, live pre-inserted edge-swipe new-tab creation, embedded `tabGridOverlay`, floating top omnibar, `44dp` `#EB12141A` `"Video is playing"` bar with `[⤢]` expand, comprehensive ad/VAST/popup blocker, Chrome 131 Mobile UA, `PixelCopy` WebView thumbnails, and in-window `glassOverlayContainer`. Keeps `mainRoot` visible during fullscreen video to prevent WebView surface detachment crashes.
-- `DialogsAndScreens`: In-window Tab Grid Overlay with `25ms` staggered `SpringAnimation` and `240ms` Hero zoom expansion, milky Bento Frosted Glass cards over vibrant blurred `bg_home` backdrop for Dual History, Bookmarks, and Downloads, Shield screen with `LiquidGlowSwitch`, compact `wrap_content` Glass Menu, and `wrap_content` Long-Press sheet.
-- `SettingsActivity`: True milky translucent 2-column Bento Frosted Glass Card layout over a vibrant blurred `bg_home` backdrop.
+- `LiquidGlowSwitch`: Unified single-thumb dark-frosted pill toggle (`58dp x 32dp`, `16dp` radius) with a single rounded-square frosted glass thumb (`28dp x 28dp`, `9dp` radius) driven by `SpringAnimation`.
+- `SwipeableBottomBar`: Floating capsule with velocity-stretching `56dp x 44dp` frosted glass Liquid Lens.
+- `OnniVideoPlayerOverlay`: All-in-one Aloha Pro Video Player with crisp vector icons, largest-visible `<video>`/`<iframe>` expansion, 200ms `#onni-aloha-shield`, Theatre 3D Surround Sound (`Virtualizer` + `PresetReverb` + `BassBoost`), Auto English Subtitles via Google + `subtitlecat.com` (strictly English-only), subtitle delay stepper (`-0.5s` / `Reset` / `+0.5s`), user-customized subtitle styling (size, weight, White/Yellow/Cyan/Multicolor gradient), centered `295dp` `ConstraintLayout` frosted 3-dots menu (zero empty bottom box), MX-Player `40%`-`500%` zoom, `50dp x 176dp` vertical `#FF6B9E` sliders, and top-edge `2.0x ▸▸` speed pill (`10.0x`).
+- `SettingsActivity`: Milky translucent 2-column Bento Frosted Glass UI including **`Subtitle Style`** customizer with live preview.
+- `MainActivity`: True 3D perspective card `PageTransformer`, `cachedHomeBitmap`, `PixelCopy` thumbnails, ad/VAST/popup blocker, Chrome 131 Mobile UA, and crash-proof fullscreen video host.
+- `DialogsAndScreens`: In-window Tab Grid Overlay, milky Bento Frosted Glass History/Bookmarks/Downloads, Shield screen, Glass Menu, and Long-Press sheet.
 """,
 
     "settings.gradle.kts": """/**
@@ -101,7 +95,7 @@ android {
         minSdk = 24
         targetSdk = 34
         versionCode = 1
-        versionName = "1.7.0"
+        versionName = "1.8.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -209,6 +203,7 @@ jobs:
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
@@ -409,6 +404,138 @@ jobs:
     <corners android:radius="8dp" />
     <stroke android:width="2dp" android:color="@color/onni_accent_cyan" />
 </shape>
+""",
+
+    # --- Crisp Aloha Player Vector Drawables & Pink SeekBar ---
+    "app/src/main/res/drawable/ic_player_close.xml": """<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="22dp" android:height="22dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="@android:color/transparent" android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" android:strokeWidth="2.2"
+        android:pathData="M6,6 L18,18 M18,6 L6,18" />
+</vector>
+""",
+
+    "app/src/main/res/drawable/ic_player_share.xml": """<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="22dp" android:height="22dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="@android:color/transparent" android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="2"
+        android:pathData="M14,5 H19 V10 M19,5 L10,14 M18,14 V19 H5 V6 H10" />
+</vector>
+""",
+
+    "app/src/main/res/drawable/ic_player_pip.xml": """<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="22dp" android:height="22dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="@android:color/transparent" android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="1.9"
+        android:pathData="M3,5 H21 V19 H3 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M11,11 H19 V17 H11 Z" />
+</vector>
+""",
+
+    "app/src/main/res/drawable/ic_player_play.xml": """<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="28dp" android:height="28dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFF" android:pathData="M8,5.5 L19,12 L8,18.5 Z" />
+</vector>
+""",
+
+    "app/src/main/res/drawable/ic_player_pause.xml": """<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="28dp" android:height="28dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFF" android:pathData="M7,5 H10.5 V19 H7 Z M13.5,5 H17 V19 H13.5 Z" />
+</vector>
+""",
+
+    "app/src/main/res/drawable/ic_player_rotate.xml": """<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="22dp" android:height="22dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="@android:color/transparent" android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="1.9"
+        android:pathData="M4,12 A8,8 0 1 1 6.3,17.6 M4,7 V12 H9" />
+</vector>
+""",
+
+    "app/src/main/res/drawable/ic_player_mirror.xml": """<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="22dp" android:height="22dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="@android:color/transparent" android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="1.9"
+        android:pathData="M12,4 V20 M8,8 L3,12 L8,16 Z M16,8 L21,12 L16,16 Z" />
+</vector>
+""",
+
+    "app/src/main/res/drawable/ic_player_more.xml": """<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="22dp" android:height="22dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFF" android:pathData="M12,6 A1.8,1.8 0 1 0 12,2.4 A1.8,1.8 0 1 0 12,6 Z M12,13.8 A1.8,1.8 0 1 0 12,10.2 A1.8,1.8 0 1 0 12,13.8 Z M12,21.6 A1.8,1.8 0 1 0 12,18 A1.8,1.8 0 1 0 12,21.6 Z" />
+</vector>
+""",
+
+    "app/src/main/res/drawable/ic_player_audio3d.xml": """<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="22dp" android:height="22dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="@android:color/transparent" android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="1.8"
+        android:pathData="M4,10 H8 L13,6 V18 L8,14 H4 Z M16,8.5 C17.5,10 17.5,14 16,15.5 M18.5,6 C21,8.8 21,15.2 18.5,18" />
+</vector>
+""",
+
+    "app/src/main/res/drawable/ic_player_subtitle.xml": """<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="22dp" android:height="22dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="@android:color/transparent" android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="1.8"
+        android:pathData="M3,6 H21 V18 H3 Z M6.5,11 H11.5 M13.5,11 H17.5 M6.5,14.5 H9.5 M11.5,14.5 H17.5" />
+</vector>
+""",
+
+    "app/src/main/res/drawable/ic_player_delay.xml": """<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="22dp" android:height="22dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="@android:color/transparent" android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeWidth="1.8"
+        android:pathData="M12,21 A9,9 0 1 0 12,3 A9,9 0 1 0 12,21 Z M12,7 V12 L15.5,14" />
+</vector>
+""",
+
+    "app/src/main/res/drawable/bg_seekbar_thumb_pink.xml": """<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="oval">
+            <size android:width="18dp" android:height="18dp" />
+            <solid android:color="#4DFF6B9E" />
+        </shape>
+    </item>
+    <item android:left="2dp" android:top="2dp" android:right="2dp" android:bottom="2dp">
+        <shape android:shape="oval">
+            <size android:width="14dp" android:height="14dp" />
+            <solid android:color="#FF6B9E" />
+            <stroke android:width="1.2dp" android:color="#CCFFFFFF" />
+        </shape>
+    </item>
+</layer-list>
+""",
+
+    "app/src/main/res/drawable/bg_seekbar_track_pink.xml": """<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@android:id/background" android:gravity="center_vertical" android:height="3dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="2dp" />
+            <solid android:color="#4DFFFFFF" />
+        </shape>
+    </item>
+    <item android:id="@android:id/progress" android:gravity="center_vertical" android:height="3dp">
+        <clip>
+            <shape android:shape="rectangle">
+                <corners android:radius="2dp" />
+                <solid android:color="#FF6B9E" />
+            </shape>
+        </clip>
+    </item>
+</layer-list>
 """,
 
     "app/src/main/res/drawable/ic_nav_back.xml": """<?xml version="1.0" encoding="utf-8"?>
@@ -845,7 +972,7 @@ jobs:
                 android:visibility="gone" />
         </FrameLayout>
 
-        <!-- Aloha-style sleek dark "Video is playing" trigger bar (44dp, #EB12141A, NO record dot) -->
+        <!-- Aloha-style sleek dark "Video is playing" trigger bar (44dp, #EB12141A) -->
         <LinearLayout
             android:id="@+id/videoPlayingPill"
             android:layout_width="0dp"
@@ -1614,6 +1741,51 @@ jobs:
                     </LinearLayout>
                 </LinearLayout>
 
+                <!-- Subtitle Style Customizer Tile -->
+                <LinearLayout
+                    android:id="@+id/rowSubtitleStyle"
+                    android:layout_width="match_parent"
+                    android:layout_height="68dp"
+                    android:layout_marginTop="8dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="16dp">
+                    <ImageView
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:src="@drawable/ic_player_subtitle"
+                        app:tint="#FFFFFF" />
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Subtitle Style"
+                            android:textColor="#FFFFFF"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+                        <TextView
+                            android:id="@+id/tvSubtitleStyleValue"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Size, Weight &amp; Color"
+                            android:textColor="#CCFFFFFF"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="›"
+                        android:textColor="#CCFFFFFF"
+                        android:textSize="22sp" />
+                </LinearLayout>
+
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -1916,7 +2088,10 @@ data class BrowserSettings(
     val darkThemeEnabled: Boolean = true,
     val adsBlockedCount: Int = 0,
     val cookiesBlockedCount: Int = 0,
-    val popupsBlockedCount: Int = 0
+    val popupsBlockedCount: Int = 0,
+    val subtitleSizeSp: Int = 16,
+    val subtitleBold: Boolean = true,
+    val subtitleColorMode: String = "WHITE"
 )
 """,
 
@@ -1963,7 +2138,10 @@ class BrowserStorage(context: Context) {
         darkThemeEnabled = prefs.getBoolean(KEY_DARK_THEME, true),
         adsBlockedCount = prefs.getInt(KEY_ADS_COUNT, 0),
         cookiesBlockedCount = prefs.getInt(KEY_COOKIES_COUNT, 0),
-        popupsBlockedCount = prefs.getInt(KEY_POPUPS_COUNT, 0)
+        popupsBlockedCount = prefs.getInt(KEY_POPUPS_COUNT, 0),
+        subtitleSizeSp = prefs.getInt(KEY_SUBTITLE_SIZE_SP, 16).coerceIn(12, 28),
+        subtitleBold = prefs.getBoolean(KEY_SUBTITLE_BOLD, true),
+        subtitleColorMode = prefs.getString(KEY_SUBTITLE_COLOR_MODE, "WHITE") ?: "WHITE"
     )
 
     fun saveSettings(s: BrowserSettings) {
@@ -1977,6 +2155,9 @@ class BrowserStorage(context: Context) {
             .putInt(KEY_ADS_COUNT, s.adsBlockedCount)
             .putInt(KEY_COOKIES_COUNT, s.cookiesBlockedCount)
             .putInt(KEY_POPUPS_COUNT, s.popupsBlockedCount)
+            .putInt(KEY_SUBTITLE_SIZE_SP, s.subtitleSizeSp.coerceIn(12, 28))
+            .putBoolean(KEY_SUBTITLE_BOLD, s.subtitleBold)
+            .putString(KEY_SUBTITLE_COLOR_MODE, s.subtitleColorMode)
             .apply()
     }
 
@@ -2123,6 +2304,9 @@ class BrowserStorage(context: Context) {
         private const val KEY_ADS_COUNT = "ads_blocked_count"
         private const val KEY_COOKIES_COUNT = "cookies_blocked_count"
         private const val KEY_POPUPS_COUNT = "popups_blocked_count"
+        private const val KEY_SUBTITLE_SIZE_SP = "subtitle_size_sp"
+        private const val KEY_SUBTITLE_BOLD = "subtitle_bold"
+        private const val KEY_SUBTITLE_COLOR_MODE = "subtitle_color_mode"
         private const val KEY_SITE_HISTORY = "site_history_json"
         private const val KEY_VIDEO_HISTORY = "video_history_json"
         private const val KEY_BOOKMARKS = "bookmarks_json"
@@ -3365,23 +3549,21 @@ class SwipeableBottomBar @JvmOverloads constructor(
  * File: app/src/main/java/com/onni/browser/OnniVideoPlayerOverlay.kt
  * Project: Onni Browser (com.onni.browser)
  * Purpose: All-in-one Aloha Pro Video Player overlay:
- *          1. Crash-proof & zero black screen: wraps direct <video> customView
- *             in a dedicated zoomContainer at index 0, OR uses transparent
- *             WebView-underlay mode for cross-origin <iframe>s (CSS transform
- *             zoom/pan/mirror, never mutates WebView directly).
- *          2. Fixed touch routing: gestureLayer sits at index 1 (below all HUD
- *             buttons, topPill, btnCenterPlayPause, bottomHudContainer,
- *             menuBackdrop, and btnUnlockPill) so every control responds on tap.
- *          3. 200ms #onni-aloha-shield JS/CSS blocker hiding native controls,
- *             custom seekbars, and floating ad overlays during play & pause.
- *          4. Translucent frosted glass Aloha HUD: floating top pill (✕, title,
- *             Share, PiP), dead-center 68dp Play/Pause, #FF6B9E pink seekbar,
- *             4-icon bottom capsule (Download, Rotate, Mirror/Flip, ⋮), and
- *             centered 290dp frosted glass 3-dots menu (Mirror/Flip, Aspect
- *             Ratio, Reset Zoom, Playback speed, Background Play, Lock screen).
- *          5. Thick 50dp x 176dp vertical #FF6B9E pink-fill Brightness/Volume
- *             pills (0% empty state + muted icon) & top-edge 2.0x ▸▸ pill.
- *          6. MX-Player 40%-500% strict 2-finger zoom/pan & YouTube ±10s skip.
+ *          1. Crisp 22dp white vector icons across top bar, center Play/Pause,
+ *             4-icon bottom capsule, and 3-dots menu.
+ *          2. Largest-visible <video>/<iframe> expansion (ignores 0x0 dummy tags)
+ *             with zero black screen & crash-proof zoomContainer.
+ *          3. Theatre-grade 3D Surround Sound (Virtualizer + PresetReverb +
+ *             BassBoost + Web Audio fallback).
+ *          4. Auto English Subtitles via Google + subtitlecat.com (strictly
+ *             English-only filter), live delay stepper (-0.5s / Reset / +0.5s),
+ *             and user-customized size, weight & color (White/Yellow/Cyan/
+ *             Multicolor LinearGradient shader).
+ *          5. Centered 295dp ConstraintLayout frosted 3-dots menu with zero
+ *             empty bottom box.
+ *          6. 50dp x 176dp vertical #FF6B9E Brightness/Volume sliders (0% empty
+ *             state + muted icon), top-edge 2.0x ▸▸ up to 10.0x, MX-Player
+ *             40%-500% strict 2-finger zoom/pan & YouTube ±10s double-tap.
  */
 package com.onni.browser
 
@@ -3390,11 +3572,15 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
-import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
+import android.media.audiofx.BassBoost
+import android.media.audiofx.PresetReverb
+import android.media.audiofx.Virtualizer
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
@@ -3408,11 +3594,20 @@ import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.webkit.WebView
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.constraintlayout.widget.ConstraintLayout
+import androidx.core.content.ContextCompat
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
 import java.util.Locale
+import java.util.regex.Pattern
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -3426,8 +3621,11 @@ class OnniVideoPlayerOverlay(
     private val onExitFullscreen: () -> Unit
 ) : FrameLayout(activity) {
 
+    private data class SubtitleCue(val startSec: Double, val endSec: Double, val text: String)
+
     private val density = resources.displayMetrics.density
     private val touchSlop = ViewConfiguration.get(activity).scaledTouchSlop
+    private val storage = BrowserStorage(activity)
     private val audioManager = try {
         activity.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     } catch (_: Exception) {
@@ -3459,6 +3657,19 @@ class OnniVideoPlayerOverlay(
     private var isMirrored = false
     private var isBackgroundPlay = false
     private var isScreenLocked = false
+
+    // Theatre 3D Surround Sound state
+    private var is3dSurroundOn = false
+    private var virtualizer: Virtualizer? = null
+    private var presetReverb: PresetReverb? = null
+    private var bassBoost: BassBoost? = null
+
+    // Auto English Subtitles state
+    private var subtitlesEnabled = false
+    private var isFetchingSubtitles = false
+    private var subtitleDelaySec = 0.0
+    private var subtitleCues: List<SubtitleCue> = emptyList()
+    private var lastShownSubtitleText = ""
 
     // MX-Player pinch zoom (40%..500%) & strict 2-finger pan
     private var zoomScale = 1.0f
@@ -3500,7 +3711,8 @@ class OnniVideoPlayerOverlay(
 
     // HUD views
     private val topPill: LinearLayout
-    private val btnCenterPlayPause: TextView
+    private val btnCenterPlayPause: FrameLayout
+    private val ivCenterPlayPause: ImageView
     private val bottomHudContainer: LinearLayout
     private val tvCurrentTime: TextView
     private val tvDuration: TextView
@@ -3509,9 +3721,15 @@ class OnniVideoPlayerOverlay(
     private val tvZoomReadout: TextView
     private val seekPreviewPill: TextView
     private val btnUnlockPill: TextView
+    private val tvSubtitleCaption: TextView
+    private val delayStepperPill: LinearLayout
+    private val tvDelayStepperValue: TextView
 
-    // Centered frosted glass 3-dots menu card (290dp wide, 24dp radius)
+    // Centered frosted glass 3-dots menu card (ConstraintLayout, zero empty bottom box)
     private val menuBackdrop: FrameLayout
+    private val tvSubtitleValue: TextView
+    private val tvDelayValue: TextView
+    private val tvAudio3dValue: TextView
     private val tvMirrorValue: TextView
     private val tvAspectValue: TextView
     private val tvResetZoomValue: TextView
@@ -3538,7 +3756,7 @@ class OnniVideoPlayerOverlay(
     private val syncRunnable = object : Runnable {
         override fun run() {
             pollVideoState()
-            handler.postDelayed(this, 350L)
+            handler.postDelayed(this, 300L)
         }
     }
 
@@ -3563,6 +3781,15 @@ class OnniVideoPlayerOverlay(
         }
     }
 
+    private fun vectorIcon(drawableRes: Int, sizeDp: Int = 22): ImageView {
+        val px = (sizeDp * density).toInt()
+        return ImageView(activity).apply {
+            setImageResource(drawableRes)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = LinearLayout.LayoutParams(px, px)
+        }
+    }
+
     init {
         if (videoContainerView != null) {
             setBackgroundColor(Color.BLACK)
@@ -3582,7 +3809,7 @@ class OnniVideoPlayerOverlay(
         } else {
             // Transparent WebView-underlay mode for cross-origin iframes (zero black screen)
             setBackgroundColor(Color.TRANSPARENT)
-            expandIframeVideoInWebView()
+            expandLargestVideoOrIframeInWebView()
         }
 
         // Touch gesture layer placed RIGHT ABOVE zoomContainer (and BELOW all HUD buttons!)
@@ -3592,6 +3819,25 @@ class OnniVideoPlayerOverlay(
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
         }
         addView(gestureLayer)
+
+        // Live Subtitle Caption TextView (bottom-center above seekbar)
+        tvSubtitleCaption = TextView(activity).apply {
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            setShadowLayer(8f, 0f, 2f, Color.BLACK)
+            setPadding((14 * density).toInt(), (5 * density).toInt(), (14 * density).toInt(), (5 * density).toInt())
+            background = GradientDrawable().apply {
+                cornerRadius = 8f * density
+                setColor(Color.parseColor("#80000000"))
+            }
+            layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+                bottomMargin = (108 * density).toInt()
+                marginStart = (24 * density).toInt()
+                marginEnd = (24 * density).toInt()
+            }
+        }
+        addView(tvSubtitleCaption)
+        applySubtitleStyleFromSettings()
 
         // Left & Right YouTube-style double-tap skip ripples
         tvLeftSkip = TextView(activity).apply {
@@ -3652,24 +3898,20 @@ class OnniVideoPlayerOverlay(
         }
         addView(rightRipple)
 
-        // Top Bar: Floating frosted glass pill (48dp) with ✕, title, Share (↗), PiP (⧉)
+        // Top Bar: Floating frosted glass pill (48dp) with crisp vector icons (Close, Title, Share, PiP)
         topPill = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = frostedGlassBg("#99161922", 24f, "#4DFFFFFF")
             elevation = 6f * density
-            setPadding((14 * density).toInt(), (6 * density).toInt(), (10 * density).toInt(), (6 * density).toInt())
+            setPadding((10 * density).toInt(), (6 * density).toInt(), (10 * density).toInt(), (6 * density).toInt())
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, (48 * density).toInt(), Gravity.TOP).apply {
                 setMargins((16 * density).toInt(), (12 * density).toInt(), (16 * density).toInt(), 0)
             }
         }
-        val btnClose = TextView(activity).apply {
-            text = "✕"
-            textSize = 18f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            setPadding((8 * density).toInt(), (4 * density).toInt(), (12 * density).toInt(), (4 * density).toInt())
+        val btnClose = FrameLayout(activity).apply {
+            setPadding((8 * density).toInt(), (8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt())
+            addView(vectorIcon(R.drawable.ic_player_close, 22))
             setOnClickListener {
                 performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 onExitFullscreen()
@@ -3686,27 +3928,9 @@ class OnniVideoPlayerOverlay(
                 marginEnd = (8 * density).toInt()
             }
         }
-        val btnPip = TextView(activity).apply {
-            text = "⧉"
-            textSize = 17f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
-            setOnClickListener {
-                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                if (activity is MainActivity) {
-                    activity.enterPiPModeIfSupported()
-                }
-            }
-        }
-        val btnShare = TextView(activity).apply {
-            text = "↗"
-            textSize = 18f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            setPadding((10 * density).toInt(), (4 * density).toInt(), (8 * density).toInt(), (4 * density).toInt())
+        val btnShare = FrameLayout(activity).apply {
+            setPadding((9 * density).toInt(), (8 * density).toInt(), (9 * density).toInt(), (8 * density).toInt())
+            addView(vectorIcon(R.drawable.ic_player_share, 20))
             setOnClickListener {
                 performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 val url = webView?.url ?: ""
@@ -3721,6 +3945,16 @@ class OnniVideoPlayerOverlay(
                 }
             }
         }
+        val btnPip = FrameLayout(activity).apply {
+            setPadding((9 * density).toInt(), (8 * density).toInt(), (9 * density).toInt(), (8 * density).toInt())
+            addView(vectorIcon(R.drawable.ic_player_pip, 21))
+            setOnClickListener {
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                if (activity is MainActivity) {
+                    activity.enterPiPModeIfSupported()
+                }
+            }
+        }
         topPill.addView(btnClose)
         topPill.addView(tvTitle)
         topPill.addView(btnShare)
@@ -3728,14 +3962,15 @@ class OnniVideoPlayerOverlay(
         addView(topPill)
 
         // Dead-center circular translucent frosted Play/Pause button (68dp)
-        btnCenterPlayPause = TextView(activity).apply {
-            text = "❚❚"
-            textSize = 24f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
+        ivCenterPlayPause = ImageView(activity).apply {
+            setImageResource(R.drawable.ic_player_pause)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = LayoutParams((30 * density).toInt(), (30 * density).toInt(), Gravity.CENTER)
+        }
+        btnCenterPlayPause = FrameLayout(activity).apply {
             background = frostedGlassBg("#99161922", 34f, "#59FFFFFF")
             elevation = 6f * density
+            addView(ivCenterPlayPause)
             layoutParams = LayoutParams((68 * density).toInt(), (68 * density).toInt(), Gravity.CENTER)
             setOnClickListener { v ->
                 performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -3764,15 +3999,70 @@ class OnniVideoPlayerOverlay(
         }
         addView(tvSpeedPill)
 
+        // Compact floating Subtitle Delay Stepper (-0.5s / Reset / +0.5s)
+        tvDelayStepperValue = TextView(activity).apply {
+            text = "0.0s"
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
+        }
+        delayStepperPill = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = frostedGlassBg("#D914161D", 20f, "#4DFFFFFF")
+            elevation = 14f * density
+            visibility = View.GONE
+            setPadding((10 * density).toInt(), (6 * density).toInt(), (10 * density).toInt(), (6 * density).toInt())
+            layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+                topMargin = (68 * density).toInt()
+            }
+            addView(TextView(activity).apply {
+                text = "−0.5s"
+                textSize = 13f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(pinkAccent)
+                setPadding((10 * density).toInt(), (6 * density).toInt(), (10 * density).toInt(), (6 * density).toInt())
+                setOnClickListener { adjustSubtitleDelay(-0.5) }
+            })
+            addView(tvDelayStepperValue)
+            addView(TextView(activity).apply {
+                text = "Reset"
+                textSize = 12f
+                setTextColor(Color.parseColor("#CCFFFFFF"))
+                setPadding((8 * density).toInt(), (6 * density).toInt(), (8 * density).toInt(), (6 * density).toInt())
+                setOnClickListener {
+                    subtitleDelaySec = 0.0
+                    updateDelayLabels()
+                }
+            })
+            addView(TextView(activity).apply {
+                text = "+0.5s"
+                textSize = 13f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(pinkAccent)
+                setPadding((10 * density).toInt(), (6 * density).toInt(), (10 * density).toInt(), (6 * density).toInt())
+                setOnClickListener { adjustSubtitleDelay(0.5) }
+            })
+            addView(TextView(activity).apply {
+                text = "✕"
+                textSize = 13f
+                setTextColor(Color.WHITE)
+                setPadding((10 * density).toInt(), (6 * density).toInt(), (8 * density).toInt(), (6 * density).toInt())
+                setOnClickListener { visibility = View.GONE }
+            })
+        }
+        addView(delayStepperPill)
+
         // Small unlock pill when Lock Screen is active
         btnUnlockPill = TextView(activity).apply {
-            text = "🔓  Unlock"
+            text = "Unlock"
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
             background = frostedGlassBg("#D914161D", 20f, "#4DFFFFFF")
             elevation = 10f * density
-            setPadding((18 * density).toInt(), (9 * density).toInt(), (18 * density).toInt(), (9 * density).toInt())
+            setPadding((22 * density).toInt(), (10 * density).toInt(), (22 * density).toInt(), (10 * density).toInt())
             visibility = View.GONE
             layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
                 bottomMargin = (24 * density).toInt()
@@ -3891,7 +4181,7 @@ class OnniVideoPlayerOverlay(
         }
         addView(volumePill)
 
-        // Bottom HUD: Timeline row + #FF6B9E pink seekbar + 4-icon frosted capsule
+        // Bottom HUD: Timeline row + sleek 3dp #FF6B9E pink seekbar + 4-icon vector capsule
         bottomHudContainer = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -3925,9 +4215,9 @@ class OnniVideoPlayerOverlay(
 
         seekBar = SeekBar(activity).apply {
             max = 1000
-            progressTintList = ColorStateList.valueOf(pinkAccent)
-            thumbTintList = ColorStateList.valueOf(pinkAccent)
-            progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor("#4DFFFFFF"))
+            progressDrawable = ContextCompat.getDrawable(activity, R.drawable.bg_seekbar_track_pink)
+            thumb = ContextCompat.getDrawable(activity, R.drawable.bg_seekbar_thumb_pink)
+            splitTrack = false
             layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                 topMargin = (2 * density).toInt()
                 bottomMargin = (8 * density).toInt()
@@ -3952,34 +4242,30 @@ class OnniVideoPlayerOverlay(
             })
         }
 
-        // Bottom Compact 4-Icon Frosted Capsule (46dp height, 23dp radius)
+        // Bottom Compact 4-Icon Frosted Capsule (46dp height, 23dp radius, crisp 22dp vector icons)
         val actionCapsule = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = frostedGlassBg("#99161922", 23f, "#4DFFFFFF")
-            setPadding((14 * density).toInt(), (4 * density).toInt(), (14 * density).toInt(), (4 * density).toInt())
+            setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
             layoutParams = LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, (46 * density).toInt())
         }
-        fun iconBtn(symbol: String, onClick: () -> Unit) = TextView(activity).apply {
-            text = symbol
-            textSize = 18f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            setPadding((18 * density).toInt(), (4 * density).toInt(), (18 * density).toInt(), (4 * density).toInt())
+        fun iconAction(drawableRes: Int, onClick: () -> Unit) = FrameLayout(activity).apply {
+            setPadding((18 * density).toInt(), (8 * density).toInt(), (18 * density).toInt(), (8 * density).toInt())
+            addView(vectorIcon(drawableRes, 22))
             setOnClickListener {
                 performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 onClick()
                 scheduleHideControls()
             }
         }
-        actionCapsule.addView(iconBtn("⬇") {
+        actionCapsule.addView(iconAction(R.drawable.ic_nav_download) {
             val url = webView?.url ?: ""
             if (url.isNotBlank() && activity is MainActivity) {
                 activity.downloadUrl(url)
             }
         })
-        actionCapsule.addView(iconBtn("⟳") {
+        actionCapsule.addView(iconAction(R.drawable.ic_player_rotate) {
             isLandscape = !isLandscape
             activity.requestedOrientation = if (isLandscape) {
                 ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -3987,8 +4273,8 @@ class OnniVideoPlayerOverlay(
                 ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             }
         })
-        actionCapsule.addView(iconBtn("⇆") { toggleMirrorVideo() })
-        actionCapsule.addView(iconBtn("⋮") {
+        actionCapsule.addView(iconAction(R.drawable.ic_player_mirror) { toggleMirrorVideo() })
+        actionCapsule.addView(iconAction(R.drawable.ic_player_more) {
             tvResetZoomValue.text = "${(zoomScale * 100f).roundToInt()}%"
             menuBackdrop.visibility = View.VISIBLE
             handler.removeCallbacks(hideControlsRunnable)
@@ -3999,7 +4285,7 @@ class OnniVideoPlayerOverlay(
         bottomHudContainer.addView(actionCapsule)
         addView(bottomHudContainer)
 
-        // Centered Frosted Glass 3-Dots Menu Card (290dp wide, 24dp radius)
+        // Centered Frosted Glass 3-Dots Menu Card (ConstraintLayout, 295dp wide, zero empty bottom box!)
         menuBackdrop = FrameLayout(activity).apply {
             setBackgroundColor(Color.parseColor("#55000000"))
             visibility = View.GONE
@@ -4012,8 +4298,9 @@ class OnniVideoPlayerOverlay(
                 scheduleHideControls()
             }
         }
-        val menuFrame = FrameLayout(activity).apply {
-            layoutParams = LayoutParams((290 * density).toInt(), LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+        val contentId = View.generateViewId()
+        val menuConstraint = ConstraintLayout(activity).apply {
+            layoutParams = LayoutParams((295 * density).toInt(), LayoutParams.WRAP_CONTENT, Gravity.CENTER)
             isClickable = true
             isFocusable = true
         }
@@ -4021,13 +4308,27 @@ class OnniVideoPlayerOverlay(
             glassMode = FrostedGlassView.GlassMode.SHEET
             cornerRadiusPx = 24f * density
             refreshTheme()
-            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+            layoutParams = ConstraintLayout.LayoutParams(0, 0).apply {
+                topToTop = contentId
+                bottomToBottom = contentId
+                startToStart = contentId
+                endToEnd = contentId
+            }
         }
         val glassMenuCard = LinearLayout(activity).apply {
+            id = contentId
             orientation = LinearLayout.VERTICAL
             background = frostedGlassBg("#B3181B24", 24f, "#4DFFFFFF")
-            setPadding((18 * density).toInt(), (12 * density).toInt(), (18 * density).toInt(), (14 * density).toInt())
-            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+            setPadding((16 * density).toInt(), (10 * density).toInt(), (16 * density).toInt(), (12 * density).toInt())
+            layoutParams = ConstraintLayout.LayoutParams(
+                ConstraintLayout.LayoutParams.MATCH_CONSTRAINT,
+                ConstraintLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topToTop = ConstraintLayout.LayoutParams.PARENT_ID
+                bottomToBottom = ConstraintLayout.LayoutParams.PARENT_ID
+                startToStart = ConstraintLayout.LayoutParams.PARENT_ID
+                endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
+            }
         }
         glassMenuCard.addView(View(activity).apply {
             background = GradientDrawable().apply {
@@ -4036,11 +4337,11 @@ class OnniVideoPlayerOverlay(
             }
             layoutParams = LinearLayout.LayoutParams((36 * density).toInt(), (4 * density).toInt()).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
-                bottomMargin = (10 * density).toInt()
+                bottomMargin = (8 * density).toInt()
             }
         })
 
-        fun addMenuRow(icon: String, label: String, initialValue: String, onClick: () -> Unit): TextView {
+        fun addMenuRow(iconRes: Int, label: String, initialValue: String, onClick: () -> Unit): TextView {
             val valView = TextView(activity).apply {
                 text = initialValue
                 textSize = 13f
@@ -4050,24 +4351,19 @@ class OnniVideoPlayerOverlay(
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 background = GlassBlurHelper.buildGlassPressDrawable(14f * density)
-                setPadding((8 * density).toInt(), (11 * density).toInt(), (8 * density).toInt(), (11 * density).toInt())
+                setPadding((8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt())
                 setOnClickListener {
                     performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     onClick()
                 }
-                addView(TextView(activity).apply {
-                    text = icon
-                    textSize = 16f
-                    setTextColor(Color.WHITE)
-                    layoutParams = LinearLayout.LayoutParams((28 * density).toInt(), LayoutParams.WRAP_CONTENT)
-                })
+                addView(vectorIcon(iconRes, 20))
                 addView(TextView(activity).apply {
                     text = label
                     textSize = 14f
                     setTypeface(null, Typeface.BOLD)
                     setTextColor(Color.WHITE)
                     layoutParams = LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
-                        marginStart = (10 * density).toInt()
+                        marginStart = (12 * density).toInt()
                     }
                 })
                 addView(valView)
@@ -4076,14 +4372,20 @@ class OnniVideoPlayerOverlay(
             return valView
         }
 
-        tvMirrorValue = addMenuRow("⇆", "Mirror / Flip Video", "OFF") { toggleMirrorVideo() }
-        tvAspectValue = addMenuRow("▭", "Aspect Ratio / Fit", "Fit") { cycleAspectRatio() }
-        tvResetZoomValue = addMenuRow("⤢", "Reset Zoom", "100%") {
+        tvSubtitleValue = addMenuRow(R.drawable.ic_player_subtitle, "Subtitles", "OFF") { toggleSubtitles() }
+        tvDelayValue = addMenuRow(R.drawable.ic_player_delay, "Subtitle Delay", "0.0s") {
+            menuBackdrop.visibility = View.GONE
+            delayStepperPill.visibility = View.VISIBLE
+        }
+        tvAudio3dValue = addMenuRow(R.drawable.ic_player_audio3d, "3D Surround Sound", "OFF") { toggle3dSurroundSound() }
+        tvMirrorValue = addMenuRow(R.drawable.ic_player_mirror, "Mirror / Flip Video", "OFF") { toggleMirrorVideo() }
+        tvAspectValue = addMenuRow(R.drawable.ic_player_pip, "Aspect Ratio / Fit", "Fit") { cycleAspectRatio() }
+        tvResetZoomValue = addMenuRow(R.drawable.ic_player_rotate, "Reset Zoom", "100%") {
             resetZoomAnimated()
             menuBackdrop.visibility = View.GONE
             scheduleHideControls()
         }
-        tvSpeedValue = addMenuRow("⏱", "Playback speed", "1.0x ›") {
+        tvSpeedValue = addMenuRow(R.drawable.ic_player_delay, "Playback speed", "1.0x ›") {
             val idx = speedPresets.indexOfFirst { abs(it - baseSpeed) < 0.05f }
             val next = speedPresets[(idx + 1) % speedPresets.size]
             baseSpeed = next
@@ -4091,7 +4393,7 @@ class OnniVideoPlayerOverlay(
             setPlaybackRate(next)
             tvSpeedValue.text = String.format(Locale.US, "%sx ›", if (next % 1f == 0f) next.toInt().toString() else next.toString())
         }
-        tvBgPlayValue = addMenuRow("♪", "Background Play", "OFF") {
+        tvBgPlayValue = addMenuRow(R.drawable.ic_player_play, "Background Play", "OFF") {
             isBackgroundPlay = !isBackgroundPlay
             tvBgPlayValue.text = if (isBackgroundPlay) "ON" else "OFF"
             Toast.makeText(
@@ -4100,15 +4402,15 @@ class OnniVideoPlayerOverlay(
                 Toast.LENGTH_SHORT
             ).show()
         }
-        addMenuRow("🔒", "Lock screen", "") {
+        addMenuRow(R.drawable.ic_lock_small, "Lock screen", "") {
             isScreenLocked = true
             menuBackdrop.visibility = View.GONE
             setControlsVisible(false)
             btnUnlockPill.visibility = View.VISIBLE
         }
-        menuFrame.addView(glassMenuFrosted)
-        menuFrame.addView(glassMenuCard)
-        menuBackdrop.addView(menuFrame)
+        menuConstraint.addView(glassMenuFrosted)
+        menuConstraint.addView(glassMenuCard)
+        menuBackdrop.addView(menuConstraint)
         addView(menuBackdrop)
 
         val scaleDetector = ScaleGestureDetector(activity, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
@@ -4290,17 +4592,27 @@ class OnniVideoPlayerOverlay(
         // Install 200ms #onni-aloha-shield blocker
         installAlohaShield()
         pollVideoState()
-        handler.postDelayed(syncRunnable, 350L)
+        handler.postDelayed(syncRunnable, 300L)
         scheduleHideControls()
     }
 
-    private fun expandIframeVideoInWebView() {
+    // --- Largest-Visible Video / Iframe Expansion (ignores 0x0 dummy tags) ---
+    private fun expandLargestVideoOrIframeInWebView() {
         val js = "(function(){" +
-            "var target=window.__onniActiveVideo||document.querySelector('video')||document.querySelector('iframe');" +
-            "if(target){" +
-            "target.setAttribute('data-onni-expanded','1');" +
-            "target.setAttribute('data-onni-prev-style',target.getAttribute('style')||'');" +
-            "target.style.cssText='position:fixed!important;top:0!important;left:0!important;width:100vw!important;height:100vh!important;z-index:2147483647!important;background:#000!important;object-fit:contain!important;transform-origin:center center!important;';" +
+            "var best=null,bestArea=0;" +
+            "var candidates=document.querySelectorAll('video,iframe');" +
+            "for(var i=0;i<candidates.length;i++){" +
+            "var el=candidates[i];" +
+            "var r=el.getBoundingClientRect();" +
+            "var area=Math.max(0,r.width)*Math.max(0,r.height);" +
+            "if(el.tagName==='VIDEO'&&area>0){area*=1.15;}" +
+            "if(area>bestArea){bestArea=area;best=el;}" +
+            "}" +
+            "if(!best){best=window.__onniActiveVideo||document.querySelector('iframe')||document.querySelector('video');}" +
+            "if(best){" +
+            "best.setAttribute('data-onni-expanded','1');" +
+            "best.setAttribute('data-onni-prev-style',best.getAttribute('style')||'');" +
+            "best.style.cssText='position:fixed!important;top:0!important;left:0!important;width:100vw!important;height:100vh!important;z-index:2147483647!important;background:#000!important;object-fit:contain!important;transform-origin:center center!important;border:0!important;';" +
             "}" +
             "})();"
         safeEvalJs(js)
@@ -4315,6 +4627,289 @@ class OnniVideoPlayerOverlay(
             "});" +
             "})();"
         safeEvalJs(js)
+    }
+
+    // --- Theatre-Grade 3D Surround Sound ---
+    private fun toggle3dSurroundSound() {
+        is3dSurroundOn = !is3dSurroundOn
+        if (is3dSurroundOn) {
+            try {
+                virtualizer = Virtualizer(0, 0).apply {
+                    setStrength(1000.toShort())
+                    enabled = true
+                }
+            } catch (_: Exception) {
+            }
+            try {
+                presetReverb = PresetReverb(0, 0).apply {
+                    preset = PresetReverb.PRESET_LARGEHALL
+                    enabled = true
+                }
+            } catch (_: Exception) {
+            }
+            try {
+                bassBoost = BassBoost(0, 0).apply {
+                    setStrength(450.toShort())
+                    enabled = true
+                }
+            } catch (_: Exception) {
+            }
+            safeEvalJs("(function(){try{var v=document.querySelector('video');if(v&&!v.__onniAudioCtx){var ctx=new(window.AudioContext||window.webkitAudioContext)();var src=ctx.createMediaElementSource(v);var panner=ctx.createStereoPanner?ctx.createStereoPanner():null;if(panner){panner.pan.value=0;src.connect(panner);panner.connect(ctx.destination);}else{src.connect(ctx.destination);}v.__onniAudioCtx=ctx;}}catch(e){}})();")
+            Toast.makeText(activity, "3D Surround Sound ON", Toast.LENGTH_SHORT).show()
+        } else {
+            releaseAudioEffects()
+            Toast.makeText(activity, "3D Surround Sound OFF", Toast.LENGTH_SHORT).show()
+        }
+        tvAudio3dValue.text = if (is3dSurroundOn) "ON" else "OFF"
+    }
+
+    private fun releaseAudioEffects() {
+        try { virtualizer?.enabled = false; virtualizer?.release() } catch (_: Exception) {}
+        try { presetReverb?.enabled = false; presetReverb?.release() } catch (_: Exception) {}
+        try { bassBoost?.enabled = false; bassBoost?.release() } catch (_: Exception) {}
+        virtualizer = null
+        presetReverb = null
+        bassBoost = null
+    }
+
+    // --- Subtitle Style & Delay ---
+    private fun applySubtitleStyleFromSettings() {
+        val s = storage.getSettings()
+        tvSubtitleCaption.textSize = s.subtitleSizeSp.toFloat()
+        tvSubtitleCaption.typeface = if (s.subtitleBold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        when (s.subtitleColorMode) {
+            "YELLOW" -> {
+                tvSubtitleCaption.paint.shader = null
+                tvSubtitleCaption.setTextColor(Color.parseColor("#FFE066"))
+            }
+            "CYAN" -> {
+                tvSubtitleCaption.paint.shader = null
+                tvSubtitleCaption.setTextColor(Color.parseColor("#4DD0E1"))
+            }
+            "MULTICOLOR" -> {
+                tvSubtitleCaption.post {
+                    val w = tvSubtitleCaption.width.toFloat().coerceAtLeast(180f)
+                    tvSubtitleCaption.paint.shader = LinearGradient(
+                        0f, 0f, w, 0f,
+                        intArrayOf(
+                            Color.parseColor("#FF6B9E"),
+                            Color.parseColor("#FFE082"),
+                            Color.parseColor("#4DD0E1"),
+                            Color.parseColor("#B388FF")
+                        ),
+                        null,
+                        Shader.TileMode.CLAMP
+                    )
+                    tvSubtitleCaption.invalidate()
+                }
+            }
+            else -> {
+                tvSubtitleCaption.paint.shader = null
+                tvSubtitleCaption.setTextColor(Color.WHITE)
+            }
+        }
+    }
+
+    private fun adjustSubtitleDelay(delta: Double) {
+        subtitleDelaySec = ((subtitleDelaySec + delta) * 2.0).roundToInt() / 2.0
+        updateDelayLabels()
+    }
+
+    private fun updateDelayLabels() {
+        val text = String.format(Locale.US, "%+.1fs", subtitleDelaySec).replace("+-", "-").replace("+0.0s", "0.0s")
+        tvDelayValue.text = text
+        tvDelayStepperValue.text = text
+    }
+
+    private fun toggleSubtitles() {
+        if (isFetchingSubtitles) return
+        if (subtitlesEnabled) {
+            subtitlesEnabled = false
+            tvSubtitleValue.text = "OFF"
+            tvSubtitleCaption.visibility = View.GONE
+            return
+        }
+        if (subtitleCues.isNotEmpty()) {
+            subtitlesEnabled = true
+            tvSubtitleValue.text = "ON"
+            applySubtitleStyleFromSettings()
+            return
+        }
+        fetchEnglishSubtitlesFromSubtitleCat()
+    }
+
+    private fun extractCleanMovieQuery(rawTitle: String): String {
+        var cleaned = rawTitle
+            .replace(Regex("\\[.*?\\]|\\(.*?\\)"), " ")
+            .replace(Regex("(?i)\\b(watch|online|free|full\\s*movie|hdplay4u|netflix|1080p|720p|480p|4k|hd|sub|eng|english|stream|streaming|onni)\\b"), " ")
+            .replace(Regex("[^A-Za-z0-9\\s-]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        // If there is a movie code like HERO-678 or ABC-123, prefer it
+        val codeMatcher = Pattern.compile("\\b([A-Za-z]{2,6}-\\d{2,5})\\b").matcher(rawTitle)
+        if (codeMatcher.find()) {
+            return codeMatcher.group(1) ?: cleaned
+        }
+        return cleaned.ifBlank { rawTitle.trim() }
+    }
+
+    private fun httpGetText(urlStr: String): String {
+        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 9000
+            readTimeout = 9000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36")
+        }
+        return try {
+            val sb = StringBuilder()
+            BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { br ->
+                var line = br.readLine()
+                while (line != null) {
+                    sb.append(line).append('\n')
+                    line = br.readLine()
+                }
+            }
+            sb.toString()
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private val rejectedLangRegex = Regex("(?i)(arabic|\\bar\\b|chinese|\\bzh\\b|\\bchs\\b|\\bcht\\b|japanese|\\bja\\b|\\bjp\\b|korean|\\bko\\b|\\bkr\\b|spanish|\\bes\\b|french|\\bfr\\b|german|\\bde\\b|russian|\\bru\\b|hindi|\\bhi\\b|indonesian|\\bid\\b|vietnamese|\\bvi\\b|thai|\\bth\\b|portuguese|\\bpt\\b|turkish|\\btr\\b|italian|\\bit\\b)")
+
+    private fun fetchEnglishSubtitlesFromSubtitleCat() {
+        isFetchingSubtitles = true
+        tvSubtitleValue.text = "Searching..."
+        val cleanQuery = extractCleanMovieQuery(videoTitle)
+        Thread {
+            try {
+                val searchUrl = "https://google.com" + URLEncoder.encode("$cleanQuery subtitlecat", "UTF-8")
+                val searchHtml = httpGetText(searchUrl)
+                val catMatcher = Pattern.compile("https?://(?:www\\.)?subtitlecat\\.com/subs/[^\"'&\\s<>]+").matcher(searchHtml)
+                var subPageUrl: String? = null
+                if (catMatcher.find()) {
+                    subPageUrl = catMatcher.group(0)
+                }
+                if (subPageUrl.isNullOrBlank()) {
+                    handler.post {
+                        isFetchingSubtitles = false
+                        tvSubtitleValue.text = "OFF"
+                        Toast.makeText(activity, "No English subtitle found for \"$cleanQuery\"", Toast.LENGTH_SHORT).show()
+                    }
+                    return@Thread
+                }
+
+                val subPageHtml = httpGetText(subPageUrl)
+                val linkMatcher = Pattern.compile("href=[\"']([^\"']*(?:-en\\.srt|-en\\.vtt|english[^\"']*\\.(?:srt|vtt)))[\"']", Pattern.CASE_INSENSITIVE).matcher(subPageHtml)
+                var engFileUrl: String? = null
+                while (linkMatcher.find()) {
+                    val candidate = linkMatcher.group(1) ?: continue
+                    if (rejectedLangRegex.containsMatchIn(candidate)) continue
+                    engFileUrl = if (candidate.startsWith("http")) candidate else "https://www.subtitlecat.com/${candidate.trimStart('/')}"
+                    break
+                }
+
+                if (engFileUrl.isNullOrBlank()) {
+                    handler.post {
+                        isFetchingSubtitles = false
+                        tvSubtitleValue.text = "OFF"
+                        Toast.makeText(activity, "No English .srt/.vtt found", Toast.LENGTH_SHORT).show()
+                    }
+                    return@Thread
+                }
+
+                val srtText = httpGetText(engFileUrl)
+                val parsed = parseSrtOrVtt(srtText)
+                handler.post {
+                    isFetchingSubtitles = false
+                    if (parsed.isNotEmpty()) {
+                        subtitleCues = parsed
+                        subtitlesEnabled = true
+                        tvSubtitleValue.text = "ON"
+                        applySubtitleStyleFromSettings()
+                        Toast.makeText(activity, "English subtitles loaded (${parsed.size} lines)", Toast.LENGTH_SHORT).show()
+                    } else {
+                        tvSubtitleValue.text = "OFF"
+                        Toast.makeText(activity, "Subtitle file was empty", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            } catch (_: Exception) {
+                handler.post {
+                    isFetchingSubtitles = false
+                    tvSubtitleValue.text = "OFF"
+                    Toast.makeText(activity, "Subtitle fetch failed", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun parseTimeToSec(ts: String): Double {
+        val clean = ts.trim().replace(',', '.')
+        val parts = clean.split(":")
+        return try {
+            when (parts.size) {
+                3 -> parts[0].toDouble() * 3600.0 + parts[1].toDouble() * 60.0 + parts[2].toDouble()
+                2 -> parts[0].toDouble() * 60.0 + parts[1].toDouble()
+                else -> 0.0
+            }
+        } catch (_: Exception) {
+            0.0
+        }
+    }
+
+    private fun parseSrtOrVtt(raw: String): List<SubtitleCue> {
+        val cues = mutableListOf<SubtitleCue>()
+        val blocks = raw.replace("\r\n", "\n").replace("\r", "\n").split(Regex("\n\\s*\n"))
+        val timePattern = Pattern.compile("(\\d{1,2}:\\d{2}:\\d{2}[.,]\\d{1,3}|\\d{2}:\\d{2}[.,]\\d{1,3})\\s*-->\\s*(\\d{1,2}:\\d{2}:\\d{2}[.,]\\d{1,3}|\\d{2}:\\d{2}[.,]\\d{1,3})")
+        for (block in blocks) {
+            val lines = block.lines().map { it.trim() }.filter { it.isNotEmpty() }
+            if (lines.isEmpty()) continue
+            var timeIdx = -1
+            var start = 0.0
+            var end = 0.0
+            for (i in lines.indices) {
+                val m = timePattern.matcher(lines[i])
+                if (m.find()) {
+                    timeIdx = i
+                    start = parseTimeToSec(m.group(1) ?: "0:00")
+                    end = parseTimeToSec(m.group(2) ?: "0:00")
+                    break
+                }
+            }
+            if (timeIdx >= 0 && timeIdx + 1 < lines.size) {
+                val text = lines.subList(timeIdx + 1, lines.size)
+                    .joinToString("\n")
+                    .replace(Regex("<[^>]+>"), "")
+                    .trim()
+                if (text.isNotEmpty()) {
+                    cues.add(SubtitleCue(start, end, text))
+                }
+            }
+        }
+        return cues
+    }
+
+    private fun updateSubtitleCueForCurrentTime() {
+        if (!subtitlesEnabled || subtitleCues.isEmpty()) {
+            if (tvSubtitleCaption.visibility != View.GONE) tvSubtitleCaption.visibility = View.GONE
+            return
+        }
+        val t = videoCurrentSec + subtitleDelaySec
+        val cue = subtitleCues.firstOrNull { t in it.startSec..it.endSec }
+        if (cue != null) {
+            if (cue.text != lastShownSubtitleText) {
+                lastShownSubtitleText = cue.text
+                tvSubtitleCaption.text = cue.text
+                if (storage.getSettings().subtitleColorMode == "MULTICOLOR") {
+                    applySubtitleStyleFromSettings()
+                }
+            }
+            if (tvSubtitleCaption.visibility != View.VISIBLE) tvSubtitleCaption.visibility = View.VISIBLE
+        } else {
+            lastShownSubtitleText = ""
+            if (tvSubtitleCaption.visibility != View.GONE) tvSubtitleCaption.visibility = View.GONE
+        }
     }
 
     private fun toggleMirrorVideo() {
@@ -4587,7 +5182,8 @@ class OnniVideoPlayerOverlay(
                         seekBar.progress = ((cur / dur) * 1000.0).roundToInt().coerceIn(0, 1000)
                     }
                 }
-                btnCenterPlayPause.text = if (paused) "▶" else "❚❚"
+                ivCenterPlayPause.setImageResource(if (paused) R.drawable.ic_player_play else R.drawable.ic_player_pause)
+                updateSubtitleCueForCurrentTime()
             }
         }
     }
@@ -4596,7 +5192,7 @@ class OnniVideoPlayerOverlay(
         val js = "(function(){var v=${activeVideoJs()};if(!v)return;if(v.paused){v.play();}else{v.pause();}})();"
         safeEvalJs(js)
         isPaused = !isPaused
-        btnCenterPlayPause.text = if (isPaused) "▶" else "❚❚"
+        ivCenterPlayPause.setImageResource(if (isPaused) R.drawable.ic_player_play else R.drawable.ic_player_pause)
     }
 
     private fun seekVideoTo(seconds: Double) {
@@ -4607,6 +5203,7 @@ class OnniVideoPlayerOverlay(
         }
         val js = "(function(){var v=${activeVideoJs()};if(v){v.currentTime=$seconds;}})();"
         safeEvalJs(js)
+        updateSubtitleCueForCurrentTime()
     }
 
     private fun setPlaybackRate(rate: Float) {
@@ -4625,6 +5222,7 @@ class OnniVideoPlayerOverlay(
 
     fun release() {
         handler.removeCallbacksAndMessages(null)
+        releaseAudioEffects()
         if (videoContainerView == null) {
             restoreExpandedIframeInWebView()
         }
@@ -4641,6 +5239,9 @@ package com.onni.browser
 
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Shader
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.os.Bundle
@@ -4672,6 +5273,7 @@ class SettingsActivity : AppCompatActivity() {
         } ?: binding.ivSettingsBg.setImageResource(R.drawable.bg_home)
 
         binding.switchDesktopDefault.setCheckedImmediate(storage.getSettings().desktopModeDefault)
+        updateSubtitleSummary()
         applyBentoCardsAndAnimate()
 
         val openUrlAndFinish: (String) -> Unit = { url ->
@@ -4710,6 +5312,9 @@ class SettingsActivity : AppCompatActivity() {
         binding.rowCustomTheme.setOnClickListener {
             showCustomThemeDialog()
         }
+        binding.rowSubtitleStyle.setOnClickListener {
+            showSubtitleStyleDialog()
+        }
         binding.rowSearchHistory.setOnClickListener {
             DialogsAndScreens.showDualHistoryDialog(this, storage, startOnVideos = false, onOpenUrl = openUrlAndFinish)
         }
@@ -4733,6 +5338,13 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    private fun updateSubtitleSummary() {
+        val s = storage.getSettings()
+        val weight = if (s.subtitleBold) "Bold" else "Regular"
+        val colorLabel = s.subtitleColorMode.lowercase().replaceFirstChar { it.uppercase() }
+        binding.tvSubtitleStyleValue.text = "${s.subtitleSizeSp}sp • $weight • $colorLabel"
+    }
+
     private fun applyBentoCardsAndAnimate() {
         val t = storage.getThemeConfig()
         binding.tvThemeModeValue.text = t.name
@@ -4750,6 +5362,7 @@ class SettingsActivity : AppCompatActivity() {
             binding.rowDesktopMode to cyan,
             binding.rowThemePreset to lavender,
             binding.rowCustomTheme to lavender,
+            binding.rowSubtitleStyle to rose,
             binding.rowSearchHistory to amber,
             binding.rowVideoHistory to rose,
             binding.rowBookmarks to amber,
@@ -4764,6 +5377,202 @@ class SettingsActivity : AppCompatActivity() {
             view.background = LayerDrawable(arrayOf(bento, press))
             GlassBlurHelper.animateBentoEntrance(view, idx)
         }
+    }
+
+    private fun showSubtitleStyleDialog() {
+        val current = storage.getSettings()
+        var sizeSp = current.subtitleSizeSp.coerceIn(12, 28)
+        var isBold = current.subtitleBold
+        var colorMode = current.subtitleColorMode
+        val density = resources.displayMetrics.density
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((20 * density).toInt(), (16 * density).toInt(), (20 * density).toInt(), (8 * density).toInt())
+        }
+
+        val previewTv = TextView(this).apply {
+            text = "Sample English Subtitle • HERO-678"
+            gravity = Gravity.CENTER
+            setPadding((14 * density).toInt(), (12 * density).toInt(), (14 * density).toInt(), (12 * density).toInt())
+            background = GradientDrawable().apply {
+                cornerRadius = 14f * density
+                setColor(Color.parseColor("#B3101218"))
+                setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor("#33FFFFFF"))
+            }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = (16 * density).toInt()
+            }
+        }
+
+        fun refreshPreview() {
+            previewTv.textSize = sizeSp.toFloat()
+            previewTv.typeface = if (isBold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            when (colorMode) {
+                "YELLOW" -> {
+                    previewTv.paint.shader = null
+                    previewTv.setTextColor(Color.parseColor("#FFE066"))
+                }
+                "CYAN" -> {
+                    previewTv.paint.shader = null
+                    previewTv.setTextColor(Color.parseColor("#4DD0E1"))
+                }
+                "MULTICOLOR" -> {
+                    previewTv.post {
+                        val w = previewTv.width.toFloat().coerceAtLeast(240f)
+                        previewTv.paint.shader = LinearGradient(
+                            0f, 0f, w, 0f,
+                            intArrayOf(
+                                Color.parseColor("#FF6B9E"),
+                                Color.parseColor("#FFE082"),
+                                Color.parseColor("#4DD0E1"),
+                                Color.parseColor("#B388FF")
+                            ),
+                            null,
+                            Shader.TileMode.CLAMP
+                        )
+                        previewTv.invalidate()
+                    }
+                }
+                else -> {
+                    previewTv.paint.shader = null
+                    previewTv.setTextColor(Color.WHITE)
+                }
+            }
+        }
+        container.addView(previewTv)
+
+        val sizeLabel = TextView(this).apply {
+            text = "Font Size: ${sizeSp}sp"
+            setTextColor(Color.parseColor("#F5F7FA"))
+            textSize = 14f
+        }
+        container.addView(sizeLabel)
+        val seekSize = SeekBar(this).apply {
+            max = 16
+            progress = (sizeSp - 12).coerceIn(0, 16)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, p: Int, fromUser: Boolean) {
+                    sizeSp = p + 12
+                    sizeLabel.text = "Font Size: ${sizeSp}sp"
+                    refreshPreview()
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+        container.addView(seekSize)
+
+        container.addView(TextView(this).apply {
+            text = "Thickness (Weight)"
+            setTextColor(Color.parseColor("#F5F7FA"))
+            textSize = 14f
+            setPadding(0, (14 * density).toInt(), 0, (6 * density).toInt())
+        })
+        val weightRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = (14 * density).toInt()
+            }
+        }
+        lateinit var btnRegular: TextView
+        lateinit var btnBold: TextView
+        fun refreshWeightButtons() {
+            btnRegular.background = GradientDrawable().apply {
+                cornerRadius = 18f * density
+                setColor(if (!isBold) Color.parseColor("#4DD0E1") else Color.parseColor("#26FFFFFF"))
+            }
+            btnRegular.setTextColor(if (!isBold) Color.BLACK else Color.WHITE)
+            btnBold.background = GradientDrawable().apply {
+                cornerRadius = 18f * density
+                setColor(if (isBold) Color.parseColor("#4DD0E1") else Color.parseColor("#26FFFFFF"))
+            }
+            btnBold.setTextColor(if (isBold) Color.BLACK else Color.WHITE)
+        }
+        btnRegular = TextView(this).apply {
+            text = "Regular"
+            gravity = Gravity.CENTER
+            setPadding(0, (10 * density).toInt(), 0, (10 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = (6 * density).toInt() }
+            setOnClickListener { isBold = false; refreshWeightButtons(); refreshPreview() }
+        }
+        btnBold = TextView(this).apply {
+            text = "Bold"
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(0, (10 * density).toInt(), 0, (10 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = (6 * density).toInt() }
+            setOnClickListener { isBold = true; refreshWeightButtons(); refreshPreview() }
+        }
+        weightRow.addView(btnRegular)
+        weightRow.addView(btnBold)
+        container.addView(weightRow)
+
+        container.addView(TextView(this).apply {
+            text = "Subtitle Color"
+            setTextColor(Color.parseColor("#F5F7FA"))
+            textSize = 14f
+            setPadding(0, 0, 0, (6 * density).toInt())
+        })
+        val colorRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val colorOptions = listOf(
+            "WHITE" to ("White" to Color.WHITE),
+            "YELLOW" to ("Yellow" to Color.parseColor("#FFE066")),
+            "CYAN" to ("Cyan" to Color.parseColor("#4DD0E1")),
+            "MULTICOLOR" to ("Multi" to Color.parseColor("#FF6B9E"))
+        )
+        colorOptions.forEach { (mode, pair) ->
+            val (label, col) = pair
+            colorRow.addView(TextView(this).apply {
+                text = label
+                textSize = 12f
+                setTypeface(null, Typeface.BOLD)
+                gravity = Gravity.CENTER
+                setTextColor(if (mode == "MULTICOLOR") Color.WHITE else Color.BLACK)
+                setPadding(6, (10 * density).toInt(), 6, (10 * density).toInt())
+                background = GradientDrawable().apply {
+                    cornerRadius = 16f * density
+                    if (mode == "MULTICOLOR") {
+                        colors = intArrayOf(
+                            Color.parseColor("#FF6B9E"),
+                            Color.parseColor("#FFE082"),
+                            Color.parseColor("#4DD0E1")
+                        )
+                        orientation = GradientDrawable.Orientation.LEFT_RIGHT
+                    } else {
+                        setColor(col)
+                    }
+                }
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    setMargins((3 * density).toInt(), 0, (3 * density).toInt(), 0)
+                }
+                setOnClickListener {
+                    colorMode = mode
+                    refreshPreview()
+                }
+            })
+        }
+        container.addView(colorRow)
+
+        refreshWeightButtons()
+        refreshPreview()
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Subtitle Style")
+            .setView(container)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save") { _, _ ->
+                storage.saveSettings(
+                    storage.getSettings().copy(
+                        subtitleSizeSp = sizeSp,
+                        subtitleBold = isBold,
+                        subtitleColorMode = colorMode
+                    )
+                )
+                updateSubtitleSummary()
+                Toast.makeText(this, "Subtitle style saved", Toast.LENGTH_SHORT).show()
+            }
+            .show()
     }
 
     private fun showCustomThemeDialog() {
@@ -5560,7 +6369,6 @@ class MainActivity : AppCompatActivity() {
             videoPlayerOverlay = overlay
             binding.fullscreenVideoContainer.addView(overlay)
             binding.fullscreenVideoContainer.visibility = View.VISIBLE
-            // NEVER set binding.mainRoot.visibility = View.GONE (prevents WebView surface detachment crash!)
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             WindowInsetsControllerCompat(window, window.decorView).let { controller ->
                 controller.hide(WindowInsetsCompat.Type.systemBars())
