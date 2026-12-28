@@ -5970,7 +5970,8 @@ object DialogsAndScreens {
             "Share image" to { activity.shareText(targetUrl) },
             "Search image" to {
                 activity.createNewTab(
-                    "https://google.com{java.net.URLEncoder.encode(targetUrl, "UTF-8")}",
+                    ""https://google.com{java.net.URLEncoder.encode(targetUrl, "UTF-8")}",
+,
                     isPrivate = false,
                     switchTo = true
                 )
