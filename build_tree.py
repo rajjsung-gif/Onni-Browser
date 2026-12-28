@@ -1,4 +1,3 @@
-
 #!/usr/bin/env python3
 """
 File: build_tree.py
@@ -13,11 +12,12 @@ Purpose: 100% self-contained generator creating a complete, zero-error Android
          Frosted Glass UI for Settings, History, Bookmarks & Downloads, strict
          wrap_content Glass Menu & Long-Press sheets, PixelCopy WebView
          thumbnails, Floating Top Omnibar, 360° Prism Search Glow, and
-         Pixel-Exact Hybrid Zero-Delay Pro Video Player (OnniVideoPlayerOverlay)
-         with cross-origin iframe black-screen fix, in-player ad/popup blocker,
-         centered frosted glass 3-dots menu with Lock Screen, MX-Player
-         40%-500% zoom, thick 50dp x 175dp vertical pink-fill sliders, and
-         top-edge 2.0x ▸▸ speed pill up to 10.0x.
+         All-In-One Aloha Pro Video Player (OnniVideoPlayerOverlay) with
+         350ms iframe black-screen fallback, hardware WebView rendering,
+         comprehensive ad/popup/VAST blocker, 200ms #onni-aloha-shield control
+         hider, centered 280dp frosted 3-dots menu with Lock Screen, MX-Player
+         40%-500% zoom, 50dp x 176dp vertical pink-fill sliders, and top-edge
+         2.0x ▸▸ speed pill up to 10.0x.
 """
 
 from pathlib import Path
@@ -36,8 +36,8 @@ FILES: dict[str, str] = {
 ## Architecture
 - `LiquidGlowSwitch`: Unified single-thumb dark-frosted pill toggle (`58dp x 32dp`, `16dp` radius) with a single rounded-square frosted glass thumb (`28dp x 28dp`, `9dp` radius) driven by one `SpringAnimation` (`dampingRatio=0.72f`, `stiffness=380f`), directional `SweepGradient` + `BlurMaskFilter` edge glow (cyan/white ON, amber/white OFF), and a centered dot-matrix glow icon.
 - `SwipeableBottomBar`: Floating capsule with velocity-stretching `56dp x 44dp` frosted glass Liquid Lens (`SpringAnimation`, `scaleX` jelly stretch up to `1.20f`, `1.28x` icon zoom with `#4DD0E1` cyan tint, `600ms` delayed fade on release).
-- `OnniVideoPlayerOverlay`: Instant (<1s) Hybrid Zero-Delay Pro Video Player supporting direct `<video>` fullscreen AND cross-origin `<iframe>` viewport-expand fallback (zero black screen). Features total hiding of native/custom site controls & ad overlays, aggressive in-player popup/ad blocking, MX-Player `40%`-`500%` strict 2-finger pinch-to-zoom & pan, thick `50dp x 175dp` vertical `#FF6B9E` pink-fill Brightness/Volume pills (`0%` empty state + muted icon), horizontal swipe seek, top-edge `2.0x ▸▸` speed pill (`10.0x` calibrated), 4-icon bottom capsule (`Download`, `Rotate`, `Mirror/Flip`, `⋮`), and centered frosted glass 3-dots menu (`Mirror/Flip`, `Reset Zoom`, `Playback Speed`, `Quality / Source`, `Lock Screen`).
-- `MainActivity`: True 3D perspective card `PageTransformer`, hardware layer caching during scroll, pre-decoded `cachedHomeBitmap`, `offscreenPageLimit=3`, live pre-inserted edge-swipe new-tab creation, embedded `tabGridOverlay`, floating top omnibar, full-width `46dp` `"Video is playing"` bar with `[⤢]` expand, expanded ad-blocker domains, Chrome 131 Mobile UA, `PixelCopy` WebView thumbnails, and in-window `glassOverlayContainer`.
+- `OnniVideoPlayerOverlay`: All-in-one Aloha Pro Video Player supporting direct `<video>` fullscreen AND 350ms-fallback cross-origin `<iframe>` viewport-expand mode (zero black screen). Features 200ms `#onni-aloha-shield` hiding of native/custom site controls & ad overlays, full touch isolation, MX-Player `40%`-`500%` strict 2-finger pinch-to-zoom & pan, thick `50dp x 176dp` vertical `#FF6B9E` pink-fill Brightness/Volume pills (`0%` empty state + muted icon), horizontal swipe seek, top-edge `2.0x ▸▸` speed pill (`10.0x` calibrated), YouTube-style `±10s` double-tap ripple, 4-icon bottom capsule (`Download`, `Rotate`, `Mirror/Flip`, `⋮`), and centered `280dp` frosted glass 3-dots menu (`Mirror/Flip`, `Reset Zoom`, `Playback speed`, `Lock screen`).
+- `MainActivity`: True 3D perspective card `PageTransformer`, hardware layer caching, pre-decoded `cachedHomeBitmap`, `offscreenPageLimit=3`, live pre-inserted edge-swipe new-tab creation, embedded `tabGridOverlay`, floating top omnibar, `44dp` `#EB12141A` `"Video is playing"` bar with `[⤢]` expand, comprehensive ad/VAST/popup blocker, Chrome 131 Mobile UA, `PixelCopy` WebView thumbnails, and in-window `glassOverlayContainer`.
 - `DialogsAndScreens`: In-window Tab Grid Overlay with `25ms` staggered `SpringAnimation` and `240ms` Hero zoom expansion, milky Bento Frosted Glass cards over vibrant blurred `bg_home` backdrop for Dual History, Bookmarks, and Downloads, Shield screen with `LiquidGlowSwitch`, compact `wrap_content` Glass Menu, and `wrap_content` Long-Press sheet.
 - `SettingsActivity`: True milky translucent 2-column Bento Frosted Glass Card layout over a vibrant blurred `bg_home` backdrop.
 """,
@@ -843,13 +843,13 @@ jobs:
                 android:visibility="gone" />
         </FrameLayout>
 
-        <!-- Full-width sleek dark "Video is playing" bar below topUrlBar (NO record button) -->
+        <!-- Aloha-style sleek dark "Video is playing" trigger bar (44dp, #EB12141A, NO record dot) -->
         <LinearLayout
             android:id="@+id/videoPlayingPill"
             android:layout_width="0dp"
-            android:layout_height="46dp"
+            android:layout_height="44dp"
             android:layout_marginTop="6dp"
-            android:background="#E612141A"
+            android:background="#EB12141A"
             android:clickable="true"
             android:elevation="11dp"
             android:focusable="true"
@@ -3362,18 +3362,19 @@ class SwipeableBottomBar @JvmOverloads constructor(
     "app/src/main/java/com/onni/browser/OnniVideoPlayerOverlay.kt": r'''/**
  * File: app/src/main/java/com/onni/browser/OnniVideoPlayerOverlay.kt
  * Project: Onni Browser (com.onni.browser)
- * Purpose: Hybrid Zero-Delay Pro Video Player matching exact visual references:
- *          - Supports BOTH direct WebView fullscreen <video> AND WebView-underlay
- *            viewport-expand mode for cross-origin <iframe> players (zero black screen).
- *          - Aggressive 250ms blocker hiding native controls, custom seekbars, and
- *            floating ad/popup overlays inside the player.
- *          - Centered translucent frosted glass 3-dots menu (drag handle, icons,
- *            labels, right-aligned values): Mirror/Flip, Reset Zoom (100%),
- *            Playback Speed (0.5x..2.0x), Quality/Source (Auto), and Lock Screen.
- *          - Thick 50dp x 175dp vertical #FF6B9E pink-fill Brightness/Volume pills
- *            (0% empty state + muted icon) and top-edge 2.0x ▸▸ speed pill (up to 10.0x).
- *          - True MX-Player style pinch zoom-out & zoom-in (40%-500%) with strict
- *            2-finger pan lock.
+ * Purpose: All-in-one Aloha Pro Video Player overlay:
+ *          1. Zero black screen: direct <video> customView at index 0 OR
+ *             transparent WebView-underlay mode for cross-origin <iframe>s.
+ *          2. 200ms #onni-aloha-shield JS/CSS blocker hiding native controls,
+ *             custom seekbars, and floating ad overlays during play & pause.
+ *          3. Full touch isolation (consumes 100% of touches).
+ *          4. Aloha HUD: floating dark top bar (✕, title, share), dead-center
+ *             68dp Play/Pause, #FF6B9E pink seekbar, 4-icon bottom capsule
+ *             (Download, Rotate, Mirror/Flip, ⋮), and centered 280dp frosted
+ *             glass 3-dots menu (Mirror/Flip, Reset Zoom, Playback speed, Lock).
+ *          5. Thick 50dp x 176dp vertical #FF6B9E pink-fill Brightness/Volume
+ *             pills (0% empty state + muted icon) & top-edge 2.0x ▸▸ pill.
+ *          6. MX-Player 40%-500% strict 2-finger zoom/pan & YouTube ±10s skip.
  */
 package com.onni.browser
 
@@ -3425,10 +3426,9 @@ class OnniVideoPlayerOverlay(
     private val pinkAccent = Color.parseColor("#FF6B9E")
     private val speedPresets = floatArrayOf(0.5f, 1.0f, 1.25f, 1.5f, 2.0f)
 
-    // Transform target: direct videoContainerView if present, else webView itself
     private val transformTarget: View? = videoContainerView ?: webView
 
-    // Playback state synced two-way with webpage <video>
+    // Synced playback state
     private var videoDurationSec = 0.0
     private var videoCurrentSec = 0.0
     private var isPaused = false
@@ -3440,7 +3440,7 @@ class OnniVideoPlayerOverlay(
     private var isMirrored = false
     private var isScreenLocked = false
 
-    // MX-Player style pinch-to-zoom (0.40x..5.00x) & strict 2-finger pan
+    // MX-Player pinch zoom (40%..500%) & strict 2-finger pan
     private var zoomScale = 1.0f
     private var panX = 0f
     private var panY = 0f
@@ -3478,7 +3478,7 @@ class OnniVideoPlayerOverlay(
         seekPreviewPill.animate().alpha(0f).setDuration(200L).withEndAction { seekPreviewPill.visibility = View.GONE }.start()
     }
 
-    // HUD Views
+    // HUD views
     private val topPill: LinearLayout
     private val btnCenterPlayPause: TextView
     private val bottomHudContainer: LinearLayout
@@ -3490,13 +3490,13 @@ class OnniVideoPlayerOverlay(
     private val seekPreviewPill: TextView
     private val btnUnlockPill: TextView
 
-    // Centered Frosted Glass 3-Dots Menu Card (matching attached reference image)
+    // Centered frosted glass 3-dots menu card (280dp wide, 22dp radius)
     private val menuBackdrop: FrameLayout
     private val tvMirrorValue: TextView
     private val tvResetZoomValue: TextView
     private val tvSpeedValue: TextView
 
-    // Thick vertical pink-fill pills (50dp x 175dp, 25dp radius)
+    // Thick vertical pink-fill pills (50dp x 176dp, 25dp radius, #DE14161D)
     private val brightnessPill: FrameLayout
     private val brightnessFill: View
     private val volumePill: FrameLayout
@@ -3520,12 +3520,12 @@ class OnniVideoPlayerOverlay(
         }
     }
 
-    private fun darkGlassBg(colorHex: String = "#CC14161D", radiusDp: Float = 24f): GradientDrawable {
+    private fun darkGlassBg(colorHex: String = "#CC14161D", radiusDp: Float = 24f, strokeHex: String = "#33FFFFFF"): GradientDrawable {
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = radiusDp * density
             setColor(Color.parseColor(colorHex))
-            setStroke((1.0f * density).toInt().coerceAtLeast(1), Color.parseColor("#38FFFFFF"))
+            setStroke((1.0f * density).toInt().coerceAtLeast(1), Color.parseColor(strokeHex))
         }
     }
 
@@ -3533,16 +3533,20 @@ class OnniVideoPlayerOverlay(
         if (videoContainerView != null) {
             setBackgroundColor(Color.BLACK)
             (videoContainerView.parent as? ViewGroup)?.removeView(videoContainerView)
+            videoContainerView.alpha = 1f
+            videoContainerView.visibility = View.VISIBLE
             videoContainerView.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER)
-            addView(videoContainerView)
+            addView(videoContainerView, 0)
         } else {
-            // Hybrid WebView-underlay mode for cross-origin iframes (prevents black screen!)
+            // Transparent WebView-underlay mode for cross-origin iframes (zero black screen)
             setBackgroundColor(Color.TRANSPARENT)
             expandIframeVideoInWebView()
         }
 
-        // Transparent gesture capture layer
+        // Transparent touch isolation layer (consumes 100% of touches so ads underneath never trigger)
         val gestureLayer = View(activity).apply {
+            isClickable = true
+            isFocusable = true
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
         }
         addView(gestureLayer)
@@ -3606,7 +3610,7 @@ class OnniVideoPlayerOverlay(
         }
         addView(rightRipple)
 
-        // Top Bar: Single floating dark translucent rounded bar (#CC14161D, 24dp radius)
+        // Top Bar: Floating dark rounded bar (#CC14161D, 24dp radius)
         topPill = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -3674,7 +3678,7 @@ class OnniVideoPlayerOverlay(
         }
         addView(btnCenterPlayPause)
 
-        // Top-Edge 2.0x ▸▸ speed pill (pinned high at 12dp top margin)
+        // Top-Edge 2.0x ▸▸ speed pill (pinned at 12dp top margin)
         tvSpeedPill = TextView(activity).apply {
             text = "2.0x ▸▸"
             textSize = 14f
@@ -3689,9 +3693,9 @@ class OnniVideoPlayerOverlay(
         }
         addView(tvSpeedPill)
 
-        // Floating Unlock pill (shown when Lock Screen is active)
+        // Small unlock pill when Lock Screen is active
         btnUnlockPill = TextView(activity).apply {
-            text = "🔓  Unlock Screen"
+            text = "🔓  Unlock"
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
@@ -3699,7 +3703,7 @@ class OnniVideoPlayerOverlay(
             setPadding((18 * density).toInt(), (9 * density).toInt(), (18 * density).toInt(), (9 * density).toInt())
             visibility = View.GONE
             layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-                bottomMargin = (26 * density).toInt()
+                bottomMargin = (24 * density).toInt()
             }
             setOnClickListener {
                 isScreenLocked = false
@@ -3736,7 +3740,7 @@ class OnniVideoPlayerOverlay(
         }
         addView(seekPreviewPill)
 
-        // Thick Vertical Pink Brightness Pill (Left Edge: 50dp x 175dp, 25dp radius)
+        // Thick Vertical Pink Brightness Pill (Left Edge: 50dp x 176dp, 25dp radius, #DE14161D)
         brightnessFill = View(activity).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
@@ -3763,17 +3767,17 @@ class OnniVideoPlayerOverlay(
             addView(bTrack)
         }
         brightnessPill = FrameLayout(activity).apply {
-            background = darkGlassBg("#D914161D", 25f)
+            background = darkGlassBg("#DE14161D", 25f)
             visibility = View.GONE
             alpha = 0f
             addView(bInner, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-            layoutParams = LayoutParams((50 * density).toInt(), (175 * density).toInt(), Gravity.START or Gravity.CENTER_VERTICAL).apply {
+            layoutParams = LayoutParams((50 * density).toInt(), (176 * density).toInt(), Gravity.START or Gravity.CENTER_VERTICAL).apply {
                 marginStart = (20 * density).toInt()
             }
         }
         addView(brightnessPill)
 
-        // Thick Vertical Pink Volume Pill (Right Edge: 50dp x 175dp, 25dp radius)
+        // Thick Vertical Pink Volume Pill (Right Edge: 50dp x 176dp, 25dp radius, #DE14161D)
         volumeFill = View(activity).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
@@ -3801,17 +3805,17 @@ class OnniVideoPlayerOverlay(
             addView(vTrack)
         }
         volumePill = FrameLayout(activity).apply {
-            background = darkGlassBg("#D914161D", 25f)
+            background = darkGlassBg("#DE14161D", 25f)
             visibility = View.GONE
             alpha = 0f
             addView(vInner, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-            layoutParams = LayoutParams((50 * density).toInt(), (175 * density).toInt(), Gravity.END or Gravity.CENTER_VERTICAL).apply {
+            layoutParams = LayoutParams((50 * density).toInt(), (176 * density).toInt(), Gravity.END or Gravity.CENTER_VERTICAL).apply {
                 marginEnd = (20 * density).toInt()
             }
         }
         addView(volumePill)
 
-        // Centered Translucent Frosted Glass 3-Dots Menu Card (matching attached reference image)
+        // Centered Frosted Glass 3-Dots Menu Card (280dp wide, 22dp radius, #D9181B24, 1dp #33FFFFFF border)
         menuBackdrop = FrameLayout(activity).apply {
             setBackgroundColor(Color.parseColor("#55000000"))
             visibility = View.GONE
@@ -3825,13 +3829,12 @@ class OnniVideoPlayerOverlay(
         }
         val glassMenuCard = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            background = darkGlassBg("#D920232C", 24f)
-            setPadding((18 * density).toInt(), (10 * density).toInt(), (18 * density).toInt(), (14 * density).toInt())
+            background = darkGlassBg("#D9181B24", 22f, "#33FFFFFF")
+            setPadding((18 * density).toInt(), (12 * density).toInt(), (18 * density).toInt(), (14 * density).toInt())
             isClickable = true
             isFocusable = true
-            layoutParams = LayoutParams((310 * density).toInt(), LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+            layoutParams = LayoutParams((280 * density).toInt(), LayoutParams.WRAP_CONTENT, Gravity.CENTER)
         }
-        // Subtle top drag handle bar
         glassMenuCard.addView(View(activity).apply {
             background = GradientDrawable().apply {
                 cornerRadius = 3f * density
@@ -3852,7 +3855,7 @@ class OnniVideoPlayerOverlay(
             val row = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding((6 * density).toInt(), (11 * density).toInt(), (6 * density).toInt(), (11 * density).toInt())
+                setPadding((6 * density).toInt(), (12 * density).toInt(), (6 * density).toInt(), (12 * density).toInt())
                 setOnClickListener { onClick() }
                 addView(TextView(activity).apply {
                     text = icon
@@ -3875,15 +3878,13 @@ class OnniVideoPlayerOverlay(
             return valView
         }
 
-        tvMirrorValue = addMenuRow("⇆", "Mirror / Flip Video", "OFF") {
-            toggleMirrorVideo()
-        }
+        tvMirrorValue = addMenuRow("⇆", "Mirror / Flip Video", "OFF") { toggleMirrorVideo() }
         tvResetZoomValue = addMenuRow("⤢", "Reset Zoom", "100%") {
             resetZoomAnimated()
             menuBackdrop.visibility = View.GONE
             scheduleHideControls()
         }
-        tvSpeedValue = addMenuRow("⏱", "Playback Speed", "1.0x ›") {
+        tvSpeedValue = addMenuRow("⏱", "Playback speed", "1.0x ›") {
             val idx = speedPresets.indexOfFirst { abs(it - baseSpeed) < 0.05f }
             val next = speedPresets[(idx + 1) % speedPresets.size]
             baseSpeed = next
@@ -3891,11 +3892,7 @@ class OnniVideoPlayerOverlay(
             setPlaybackRate(next)
             tvSpeedValue.text = String.format(Locale.US, "%sx ›", if (next % 1f == 0f) next.toInt().toString() else next.toString())
         }
-        addMenuRow("⚙", "Quality / Source", "Auto ›") {
-            menuBackdrop.visibility = View.GONE
-            scheduleHideControls()
-        }
-        addMenuRow("🔒", "Lock Screen", "") {
+        addMenuRow("🔒", "Lock screen", "") {
             isScreenLocked = true
             menuBackdrop.visibility = View.GONE
             setControlsVisible(false)
@@ -3904,7 +3901,7 @@ class OnniVideoPlayerOverlay(
         menuBackdrop.addView(glassMenuCard)
         addView(menuBackdrop)
 
-        // Bottom HUD: Timestamp row + pink #FF6B9E seekbar + 4-icon capsule
+        // Bottom HUD: Timeline row + #FF6B9E pink seekbar + 4-icon capsule
         bottomHudContainer = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -3947,8 +3944,7 @@ class OnniVideoPlayerOverlay(
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                     if (fromUser && videoDurationSec > 0.0) {
-                        val target = (progress / 1000.0) * videoDurationSec
-                        tvCurrentTime.text = formatTime(target)
+                        tvCurrentTime.text = formatTime((progress / 1000.0) * videoDurationSec)
                     }
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {
@@ -3958,15 +3954,14 @@ class OnniVideoPlayerOverlay(
                 override fun onStopTrackingTouch(sb: SeekBar?) {
                     isUserSeeking = false
                     if (videoDurationSec > 0.0 && sb != null) {
-                        val target = (sb.progress / 1000.0) * videoDurationSec
-                        seekVideoTo(target)
+                        seekVideoTo((sb.progress / 1000.0) * videoDurationSec)
                     }
                     scheduleHideControls()
                 }
             })
         }
 
-        // Exact 4-Icon Bottom Capsule: Download, Rotate, Mirror/Flip, ⋮ Menu
+        // Bottom Centered Capsule (#D9161820, 24dp radius): ONLY 4 white icons
         val actionCapsule = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -4012,7 +4007,6 @@ class OnniVideoPlayerOverlay(
         bottomHudContainer.addView(actionCapsule)
         addView(bottomHudContainer)
 
-        // True MX-Player style ScaleGestureDetector: 40% to 500%
         val scaleDetector = ScaleGestureDetector(activity, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
                 zoomScale = (zoomScale * detector.scaleFactor).coerceIn(0.40f, 5.0f)
@@ -4034,8 +4028,7 @@ class OnniVideoPlayerOverlay(
 
             override fun onDoubleTap(e: MotionEvent): Boolean {
                 if (isScreenLocked) return true
-                val isRight = e.x >= width / 2f
-                triggerDoubleTapSkip(isRight)
+                triggerDoubleTapSkip(e.x >= width / 2f)
                 return true
             }
 
@@ -4165,12 +4158,8 @@ class OnniVideoPlayerOverlay(
                             seekVideoTo(pendingSeekSec)
                             scheduleHideAdjustPills()
                         }
-                        DragMode.BRIGHTNESS, DragMode.VOLUME -> {
-                            scheduleHideAdjustPills()
-                        }
-                        DragMode.LONG_PRESS_SPEED -> {
-                            restoreBaseSpeed()
-                        }
+                        DragMode.BRIGHTNESS, DragMode.VOLUME -> scheduleHideAdjustPills()
+                        DragMode.LONG_PRESS_SPEED -> restoreBaseSpeed()
                         else -> {}
                     }
                     dragMode = DragMode.NONE
@@ -4180,8 +4169,8 @@ class OnniVideoPlayerOverlay(
             true
         }
 
-        // Total aggressive hiding of website native controls, custom seekbars & ad overlays
-        installTotalSiteControlBlocker()
+        // Install 200ms #onni-aloha-shield blocker
+        installAlohaShield()
         pollVideoState()
         handler.postDelayed(syncRunnable, 350L)
         scheduleHideControls()
@@ -4293,9 +4282,7 @@ class OnniVideoPlayerOverlay(
     }
 
     private fun triggerDoubleTapSkip(isRight: Boolean) {
-        if (skipLastSideRight != isRight) {
-            skipAccumSeconds = 0
-        }
+        if (skipLastSideRight != isRight) skipAccumSeconds = 0
         skipLastSideRight = isRight
         skipAccumSeconds += 10
         val delta = if (isRight) 10.0 else -10.0
@@ -4344,20 +4331,18 @@ class OnniVideoPlayerOverlay(
         handler.postDelayed(hideControlsRunnable, 3000L)
     }
 
-    private fun activeVideoJs(): String {
-        return "(window.__onniActiveVideo || document.querySelector('video'))"
-    }
+    private fun activeVideoJs(): String = "(window.__onniActiveVideo || document.querySelector('video'))"
 
-    private fun installTotalSiteControlBlocker() {
+    private fun installAlohaShield() {
         val js = "(function(){" +
-            "var css='video::-webkit-media-controls,video::-webkit-media-controls-enclosure,video::-webkit-media-controls-panel,video::-webkit-media-controls-play-button,video::-webkit-media-controls-timeline,[class*=\"control-bar\"],[class*=\"controls\"],[class*=\"player-ui\"],[class*=\"seekbar\"],[class*=\"progress-bar\"],[class*=\"jw-\"],[class*=\"plyr__\"],[class*=\"vjs-\"],[class*=\"ytp-\"],[id*=\"controls\"],[id*=\"player-controls\"],[class*=\"ad-overlay\"],[class*=\"adsbox\"],[class*=\"banner-ad\"],[id*=\"pop-ad\"],[class*=\"vast-\"]{display:none!important;opacity:0!important;visibility:hidden!important;pointer-events:none!important;}';" +
+            "var css='video::-webkit-media-controls,video::-webkit-media-controls-enclosure,video::-webkit-media-controls-panel,video::-webkit-media-controls-play-button,video::-webkit-media-controls-timeline,.jw-controls,.plyr__controls,.vjs-control-bar,[class*=\"control-bar\"],[class*=\"seekbar\"],[class*=\"progress-bar\"],[class*=\"ad-overlay\"],[class*=\"adsbox\"],[class*=\"banner-ad\"],[id*=\"pop-ad\"],[class*=\"vast-\"]{display:none!important;opacity:0!important;visibility:hidden!important;pointer-events:none!important;}';" +
             "window.__onniHiddenNodes=window.__onniHiddenNodes||[];" +
             "window.__onniOrigOpen=window.__onniOrigOpen||window.open;" +
             "window.open=function(){return null;};" +
             "function hideInDoc(doc){" +
             "try{" +
-            "if(!doc.getElementById('onni-total-player-hide')){" +
-            "var st=doc.createElement('style');st.id='onni-total-player-hide';st.innerHTML=css;(doc.head||doc.documentElement).appendChild(st);" +
+            "if(!doc.getElementById('onni-aloha-shield')){" +
+            "var st=doc.createElement('style');st.id='onni-aloha-shield';st.innerHTML=css;(doc.head||doc.documentElement).appendChild(st);" +
             "}" +
             "doc.querySelectorAll('video').forEach(function(v){" +
             "v.controls=false;v.removeAttribute('controls');" +
@@ -4390,7 +4375,7 @@ class OnniVideoPlayerOverlay(
             "}" +
             "runAll();" +
             "if(window.__onniHideInterval)clearInterval(window.__onniHideInterval);" +
-            "window.__onniHideInterval=setInterval(runAll,250);" +
+            "window.__onniHideInterval=setInterval(runAll,200);" +
             "if(window.__onniHideObserver)window.__onniHideObserver.disconnect();" +
             "window.__onniHideObserver=new MutationObserver(runAll);" +
             "window.__onniHideObserver.observe(document.documentElement||document.body,{childList:true,subtree:true});" +
@@ -4398,14 +4383,14 @@ class OnniVideoPlayerOverlay(
         webView?.evaluateJavascript(js, null)
     }
 
-    private fun removeTotalSiteControlBlocker() {
+    private fun removeAlohaShield() {
         val js = "(function(){" +
             "if(window.__onniOrigOpen){window.open=window.__onniOrigOpen;}" +
             "if(window.__onniHideInterval){clearInterval(window.__onniHideInterval);window.__onniHideInterval=null;}" +
             "if(window.__onniHideObserver){window.__onniHideObserver.disconnect();window.__onniHideObserver=null;}" +
             "function restoreDoc(doc){" +
             "try{" +
-            "var st=doc.getElementById('onni-total-player-hide');if(st&&st.parentNode)st.parentNode.removeChild(st);" +
+            "var st=doc.getElementById('onni-aloha-shield');if(st&&st.parentNode)st.parentNode.removeChild(st);" +
             "doc.querySelectorAll('video').forEach(function(v){v.controls=true;});" +
             "}catch(e){}" +
             "}" +
@@ -4485,7 +4470,7 @@ class OnniVideoPlayerOverlay(
             webView?.translationY = 0f
             restoreExpandedIframeInWebView()
         }
-        removeTotalSiteControlBlocker()
+        removeAlohaShield()
     }
 }
 ''',
@@ -4833,6 +4818,7 @@ class MainActivity : AppCompatActivity() {
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var videoPlayerOverlay: OnniVideoPlayerOverlay? = null
     private var isVideoOverlayActive = false
+    private val videoFallbackHandler = Handler(Looper.getMainLooper())
     private var isOmnibarEditing = false
     private var barsHidden = false
     private var reloadSpinAnimator: ObjectAnimator? = null
@@ -4859,12 +4845,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private val adDomains = setOf(
+    // Comprehensive ad, popup & VAST blocker patterns (main page + cross-origin iframes)
+    private val adPatterns = setOf(
         "doubleclick.net", "googlesyndication.com", "googleadservices.com",
-        "adservice.google.com", "ads.youtube.com", "adnxs.com", "taboola.com",
-        "outbrain.com", "popads.net", "propellerads.com", "pagead2.googlesyndication.com",
-        "exoclick.com", "adsterra.com", "juicyads.com", "mgid.com", "popcash.net",
-        "onclickads.net", "syndication.exosrv.com", "a.realsrv.com", "vast.bp.com"
+        "adservice.google.com", "ads.youtube.com", "popads.net", "popcash.net",
+        "exoclick.com", "adsterra.com", "propellerads.com", "juicyads.com",
+        "trafficjunky.com", "hilltopads.net", "clickadu.com", "monetag.com",
+        "admaven.com", "tsyndicate.com", "magsrv.com", "outbrain.com",
+        "taboola.com", "mgid.com", "adskeeper.com", "adnxs.com",
+        "rubiconproject.com", "pubmatic.com", "openx.net", "criteo.com",
+        "/vast", "prebid", "popunder"
     )
 
     inner class OnniJsBridge(private val tab: BrowserTab) {
@@ -4963,20 +4953,19 @@ class MainActivity : AppCompatActivity() {
     fun isTabGridOpen(): Boolean = binding.tabGridOverlay.visibility == View.VISIBLE
 
     /**
-     * Hybrid Zero-Delay Video Player launcher:
-     * Checks if a direct <video> exists in the main DOM. If not (cross-origin iframe),
-     * launches OnniVideoPlayerOverlay directly in WebView-underlay mode so there is
-     * zero black screen!
+     * Instant (<0.5s) Hybrid Zero-Delay Video Player launcher with 350ms
+     * cross-origin iframe fallback (guarantees zero black screen).
      */
     private fun triggerInstantVideoPlayer() {
         val wv = currentWebView() ?: return
-        val checkJs = "(function(){var v=window.__onniActiveVideo||document.querySelector('video');if(v){window.__onniActiveVideo=v;if(v.requestFullscreen){v.requestFullscreen();return 'DIRECT';}if(v.webkitRequestFullscreen){v.webkitRequestFullscreen();return 'DIRECT';}if(v.webkitEnterFullscreen){v.webkitEnterFullscreen();return 'DIRECT';}}return 'IFRAME';})();"
-        wv.evaluateJavascript(checkJs) { res ->
-            val mode = res?.trim('"') ?: "IFRAME"
-            if (mode != "DIRECT" && !isVideoOverlayActive) {
+        val checkJs = "(function(){var v=window.__onniActiveVideo||document.querySelector('video');if(v){window.__onniActiveVideo=v;if(v.requestFullscreen){v.requestFullscreen();}else if(v.webkitRequestFullscreen){v.webkitRequestFullscreen();}else if(v.webkitEnterFullscreen){v.webkitEnterFullscreen();}}})();"
+        wv.evaluateJavascript(checkJs, null)
+        videoFallbackHandler.removeCallbacksAndMessages(null)
+        videoFallbackHandler.postDelayed({
+            if (!isVideoOverlayActive && customVideoView == null) {
                 enterHybridIframePlayer()
             }
-        }
+        }, 350L)
     }
 
     private fun enterHybridIframePlayer() {
@@ -5372,6 +5361,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun enterFullscreenVideo(view: View, callback: WebChromeClient.CustomViewCallback) {
+        videoFallbackHandler.removeCallbacksAndMessages(null)
         if (customVideoView != null) {
             callback.onCustomViewHidden()
         } else {
@@ -5400,6 +5390,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun exitFullscreenVideo() {
+        videoFallbackHandler.removeCallbacksAndMessages(null)
         if (isVideoOverlayActive || customVideoView != null) {
             videoPlayerOverlay?.release()
             videoPlayerOverlay = null
@@ -5833,6 +5824,7 @@ class MainActivity : AppCompatActivity() {
                 b.swipeRefreshLayout.setProgressBackgroundColorSchemeColor(Color.parseColor("#E6181B24"))
 
                 val wv = b.webView
+                wv.setLayerType(View.LAYER_TYPE_HARDWARE, null)
                 webViewCache[tab.id] = wv
                 val currentSettings = storage.getSettings()
                 CookieManager.getInstance().setAcceptCookie(true)
@@ -5865,8 +5857,8 @@ class MainActivity : AppCompatActivity() {
                 wv.webViewClient = object : WebViewClient() {
                     override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
                         if (storage.getSettings().adBlockerEnabled || isVideoOverlayActive) {
-                            val host = request?.url?.host?.lowercase() ?: ""
-                            if (adDomains.any { host.contains(it) }) {
+                            val fullUrl = request?.url?.toString()?.lowercase() ?: ""
+                            if (adPatterns.any { fullUrl.contains(it) }) {
                                 storage.incrementAdsBlocked()
                                 return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
                             }
@@ -5925,7 +5917,6 @@ class MainActivity : AppCompatActivity() {
                         isUserGesture: Boolean,
                         resultMsg: Message?
                     ): Boolean {
-                        // Silently block all pop-ups/redirects while inside the video player
                         if (isVideoOverlayActive) {
                             storage.incrementPopupsBlocked()
                             return false
