@@ -2958,12 +2958,7 @@ class FrostedGlassView @JvmOverloads constructor(
         if (!useLiquid) return
         lgv.enableDynamicBackground = true
         lgv.cornerRadius = cornerRadiusPx
-        lgv.blurRadius = 14f
-        lgv.tintColor = if (isLightBackground) {
-            Color.parseColor("#33FFFFFF")
-        } else {
-            Color.parseColor("#24141720")
-        }
+        
     }
 
     fun bindBackdropSource(@Suppress("UNUSED_PARAMETER") sourceView: View) {
