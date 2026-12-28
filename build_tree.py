@@ -2883,7 +2883,7 @@ import android.graphics.Shader
 import android.util.AttributeSet
 import android.view.View
 import android.widget.FrameLayout
-import com.qwea0.liquidglass.LiquidGlassView
+import com.example.liquidglass.LiquidGlassView
 
 class FrostedGlassView @JvmOverloads constructor(
     context: Context,
@@ -2956,40 +2956,18 @@ class FrostedGlassView @JvmOverloads constructor(
         val useLiquid = (glassMode == GlassMode.CAPSULE || glassMode == GlassMode.OMNIBAR)
         lgv.visibility = if (useLiquid) View.VISIBLE else View.GONE
         if (!useLiquid) return
-        try {
-            lgv.enableDynamicBackground = true
-            lgv.cornerRadius = cornerRadiusPx
-            lgv.blurRadius = 14f
-            lgv.refractionStrength = 0.35f
-            lgv.chromaticDispersion = 0.25f
-            lgv.tintColor = if (isLightBackground) {
-                Color.parseColor("#33FFFFFF")
-            } else {
-                Color.parseColor("#24141720")
-            }
-            lgv.borderWidth = 1.1f * density
-            lgv.borderColor = if (isLightBackground) {
-                Color.parseColor("#80FFFFFF")
-            } else {
-                Color.parseColor("#59FFFFFF")
-            }
-        } catch (_: Exception) {
-            // fallback safely if library property differs
+        lgv.enableDynamicBackground = true
+        lgv.cornerRadius = cornerRadiusPx
+        lgv.blurRadius = 14f
+        lgv.tintColor = if (isLightBackground) {
+            Color.parseColor("#33FFFFFF")
+        } else {
+            Color.parseColor("#24141720")
         }
     }
 
-    fun bindBackdropSource(sourceView: View) {
-        val lgv = liquidGlassView ?: return
-        val methodNames = arrayOf("setBackgroundView", "bindTo", "setSourceView")
-        for (name in methodNames) {
-            try {
-                val m = lgv.javaClass.getMethod(name, View::class.java)
-                m.invoke(lgv, sourceView)
-                return
-            } catch (_: Exception) {
-                // try next candidate
-            }
-        }
+    fun bindBackdropSource(@Suppress("UNUSED_PARAMETER") sourceView: View) {
+        liquidGlassView?.enableDynamicBackground = true
     }
 
     fun setLiveBackdrop(bitmap: Bitmap?) {
@@ -3069,6 +3047,17 @@ class FrostedGlassView @JvmOverloads constructor(
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         updateShaders(w.toFloat(), h.toFloat())
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        if (glassMode != GlassMode.SHEET && liquidGlassView != null && liquidGlassView?.visibility == View.VISIBLE) {
+            val r = cornerRadiusPx.coerceAtMost(h / 2f)
+            canvas.drawRoundRect(boundsRect, r, r, rimPaint)
+        }
     }
 
     override fun onDraw(canvas: Canvas) {
