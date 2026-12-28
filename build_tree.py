@@ -30,10 +30,10 @@ FILES: dict[str, str] = {
 
 ## Architecture
 - `LiquidGlowSwitch`: Unified single-thumb dark-frosted pill toggle (`58dp x 32dp`, `16dp` radius) with a single rounded-square frosted glass thumb (`28dp x 28dp`, `9dp` radius) driven by `SpringAnimation`.
-- `SwipeableBottomBar`: Floating capsule with velocity-stretching `60dp x 46dp` magnifying water-droplet Liquid Lens and jelly squash-squish physics.
+- `SwipeableBottomBar`: Floating capsule with velocity-stretching `64dp x 48dp` magnifying water-droplet Liquid Lens (`1.35x` backdrop magnification + `1.28x` icon zoom) and smooth jelly squash-squish physics.
 - `OnniVideoPlayerOverlay`: All-in-one Aloha Pro Video Player with crisp vector icons, largest-visible `<video>`/`<iframe>` expansion, 200ms `#onni-aloha-shield`, Theatre 3D Surround Sound (`Virtualizer` + `PresetReverb` + `BassBoost`), Auto English Subtitles via Google + `subtitlecat.com` (strictly English-only), subtitle delay stepper (`-0.5s` / `Reset` / `+0.5s`), user-customized subtitle styling (size, weight, White/Yellow/Cyan/Multicolor gradient), centered `295dp` `ConstraintLayout` frosted 3-dots menu (zero empty bottom box), MX-Player `40%`-`500%` zoom, `50dp x 176dp` vertical `#FF6B9E` sliders, and top-edge `2.0x ▸▸` speed pill (`10.0x`).
 - `SettingsActivity`: Milky translucent 2-column Bento Frosted Glass UI including **`Subtitle Style`** customizer with live preview.
-- `MainActivity`: True 3D perspective card `PageTransformer`, `cachedHomeBitmap`, `PixelCopy` thumbnails, live backdrop sampling for Liquid Glass, ad/VAST/popup blocker, Chrome 131 Mobile UA, and crash-proof fullscreen video host.
+- `MainActivity`: True 3D perspective card `PageTransformer`, `cachedHomeBitmap`, `PixelCopy` thumbnails, crystal-clear `1/4` scale live backdrop sampling for Liquid Glass, ad/VAST/popup blocker, Chrome 131 Mobile UA, and crash-proof fullscreen video host.
 - `DialogsAndScreens`: In-window Tab Grid Overlay, milky Bento Frosted Glass History/Bookmarks/Downloads, Shield screen, Glass Menu, and Long-Press sheet.
 """,
 
@@ -2955,7 +2955,7 @@ class FrostedGlassView @JvmOverloads constructor(
                     "  float disp = edgeFactor * (1.2 * uDensity);" +
                     "  float2 uvR = baseUv + dir * disp;" +
                     "  float2 uvB = baseUv - dir * disp;" +
-                    "  float blurStep = 1.8 * uDensity;" +
+                    "  float blurStep = 0.65 * uDensity;" +
                     "  half4 s0 = uBackdrop.eval(baseUv);" +
                     "  half4 s1 = uBackdrop.eval(baseUv + float2(blurStep, 0.0));" +
                     "  half4 s2 = uBackdrop.eval(baseUv - float2(blurStep, 0.0));" +
@@ -2987,7 +2987,7 @@ class FrostedGlassView @JvmOverloads constructor(
     fun refreshTheme() {
         basePaint.color = when (glassMode) {
             GlassMode.CAPSULE, GlassMode.OMNIBAR -> {
-                if (isLightBackground) Color.parseColor("#38F5F7FA") else Color.parseColor("#2A161922")
+                if (isLightBackground) Color.parseColor("#22FFFFFF") else Color.parseColor("#18161922")
             }
             GlassMode.SHEET -> Color.parseColor("#661E222D")
         }
@@ -3023,14 +3023,14 @@ class FrostedGlassView @JvmOverloads constructor(
             GlassMode.OMNIBAR, GlassMode.CAPSULE -> {
                 sheenPaint.shader = LinearGradient(
                     0f, 0f, 0f, h,
-                    if (isLightBackground) Color.parseColor("#26FFFFFF") else Color.parseColor("#14FFFFFF"),
-                    if (isLightBackground) Color.parseColor("#0D000000") else Color.parseColor("#14000000"),
+                    if (isLightBackground) Color.parseColor("#1CFFFFFF") else Color.parseColor("#10FFFFFF"),
+                    if (isLightBackground) Color.parseColor("#0A000000") else Color.parseColor("#0E000000"),
                     Shader.TileMode.CLAMP
                 )
                 rimPaint.shader = LinearGradient(
                     0f, 0f, w, h,
-                    if (isLightBackground) Color.parseColor("#80FFFFFF") else Color.parseColor("#4DFFFFFF"),
-                    if (isLightBackground) Color.parseColor("#241A1D26") else Color.parseColor("#14FFFFFF"),
+                    if (isLightBackground) Color.parseColor("#99FFFFFF") else Color.parseColor("#59FFFFFF"),
+                    if (isLightBackground) Color.parseColor("#281A1D26") else Color.parseColor("#18FFFFFF"),
                     Shader.TileMode.CLAMP
                 )
             }
@@ -3301,10 +3301,13 @@ class SplashActivity : AppCompatActivity() {
 package com.onni.browser
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RadialGradient
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.util.AttributeSet
@@ -3340,6 +3343,7 @@ class SwipeableBottomBar @JvmOverloads constructor(
             }
         }
 
+    private var liveBackdrop: Bitmap? = null
     private val density = resources.displayMetrics.density
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
@@ -3355,11 +3359,15 @@ class SwipeableBottomBar @JvmOverloads constructor(
     private var menuSwipeTriggered = false
 
     private val lensRect = RectF()
+    private val lensClipPath = Path()
+    private val lensSrcRect = Rect()
+    private val screenLoc = IntArray(2)
+    private val lensBmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val lensFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val lensInnerGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val lensRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.0f * density
+        strokeWidth = 1.1f * density
     }
 
     private val normalWhite = Color.parseColor("#F5F7FA")
@@ -3405,28 +3413,28 @@ class SwipeableBottomBar @JvmOverloads constructor(
     private val springX = SpringAnimation(this, lensXProp).apply {
         spring = SpringForce().apply {
             dampingRatio = 0.72f
-            stiffness = 360f
+            stiffness = 320f
         }
     }
 
     private val springAlpha = SpringAnimation(this, lensAlphaProp).apply {
         spring = SpringForce().apply {
             dampingRatio = 0.85f
-            stiffness = 380f
+            stiffness = 340f
         }
     }
 
     private val springScaleX = SpringAnimation(this, lensScaleXProp).apply {
         spring = SpringForce().apply {
-            dampingRatio = 0.48f
-            stiffness = 340f
+            dampingRatio = 0.68f
+            stiffness = 240f
         }
     }
 
     private val springScaleY = SpringAnimation(this, lensScaleYProp).apply {
         spring = SpringForce().apply {
-            dampingRatio = 0.48f
-            stiffness = 340f
+            dampingRatio = 0.68f
+            stiffness = 240f
         }
     }
 
@@ -3434,18 +3442,23 @@ class SwipeableBottomBar @JvmOverloads constructor(
         setWillNotDraw(false)
     }
 
+    fun setLiveBackdrop(bmp: Bitmap?) {
+        liveBackdrop = bmp
+        if (lensAlpha > 0.01f) {
+            invalidate()
+        }
+    }
+
     private fun animateCapsuleSquish(squished: Boolean) {
         val capsule = parent as? View ?: return
-        val targetX = if (squished) 1.028f else 1.0f
-        val targetY = if (squished) 0.92f else 1.0f
-        val damping = if (squished) 0.52f else 0.48f
-        val stiffness = if (squished) 300f else 340f
+        val targetX = if (squished) 1.022f else 1.0f
+        val targetY = if (squished) 0.94f else 1.0f
         SpringAnimation(capsule, SpringAnimation.SCALE_X, targetX).apply {
-            spring = SpringForce(targetX).apply { dampingRatio = damping; this.stiffness = stiffness }
+            spring = SpringForce(targetX).apply { dampingRatio = 0.68f; stiffness = 240f }
             start()
         }
         SpringAnimation(capsule, SpringAnimation.SCALE_Y, targetY).apply {
-            spring = SpringForce(targetY).apply { dampingRatio = damping; this.stiffness = stiffness }
+            spring = SpringForce(targetY).apply { dampingRatio = 0.68f; stiffness = 240f }
             start()
         }
     }
@@ -3489,18 +3502,18 @@ class SwipeableBottomBar @JvmOverloads constructor(
                 val isHovered = (i == activeIndex)
                 val targetScale = when {
                     activeIndex < 0 -> 1.0f
-                    isHovered -> 1.26f
+                    isHovered -> 1.28f
                     else -> 0.90f
                 }
                 tintChild(i)
                 SpringAnimation(child, SpringAnimation.SCALE_X, targetScale).apply {
-                    spring.dampingRatio = 0.72f
-                    spring.stiffness = 380f
+                    spring.dampingRatio = 0.68f
+                    spring.stiffness = 280f
                     start()
                 }
                 SpringAnimation(child, SpringAnimation.SCALE_Y, targetScale).apply {
-                    spring.dampingRatio = 0.72f
-                    spring.stiffness = 380f
+                    spring.dampingRatio = 0.68f
+                    spring.stiffness = 280f
                     start()
                 }
             }
@@ -3571,12 +3584,12 @@ class SwipeableBottomBar @JvmOverloads constructor(
                 lastX = event.x
                 lastTimeMs = event.eventTime
 
-                val stretchX = (1.0f + (velocity * 0.20f)).coerceIn(1.0f, 1.30f)
-                val thinY = (1.0f - (velocity * 0.10f)).coerceIn(0.86f, 1.0f)
+                val stretchX = (1.0f + (velocity * 0.16f)).coerceIn(1.0f, 1.24f)
+                val thinY = (1.0f - (velocity * 0.08f)).coerceIn(0.89f, 1.0f)
                 springScaleX.animateToFinalPosition(stretchX)
                 springScaleY.animateToFinalPosition(thinY)
 
-                val clampedX = event.x.coerceIn(30f * density, width - 30f * density)
+                val clampedX = event.x.coerceIn(32f * density, width - 32f * density)
                 springX.animateToFinalPosition(clampedX)
                 updateMagnification(idx)
                 return true
@@ -3616,8 +3629,8 @@ class SwipeableBottomBar @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         if (lensAlpha > 0.01f && childCount > 0 && height > 0) {
-            val baseW = 60f * density
-            val baseH = 46f * density
+            val baseW = 64f * density
+            val baseH = 48f * density
             val pillW = baseW * lensScaleX
             val pillH = baseH * lensScaleY
             val top = (height - pillH) / 2f
@@ -3625,10 +3638,40 @@ class SwipeableBottomBar @JvmOverloads constructor(
             lensRect.set(left, top, left + pillW, top + pillH)
             val r = pillH / 2f
 
+            val bmp = liveBackdrop
+            if (bmp != null && !bmp.isRecycled) {
+                getLocationOnScreen(screenLoc)
+                val dm = resources.displayMetrics
+                val screenW = dm.widthPixels.toFloat().coerceAtLeast(1f)
+                val screenH = dm.heightPixels.toFloat().coerceAtLeast(1f)
+                val sx = bmp.width / screenW
+                val sy = bmp.height / screenH
+                val centerOnScreenX = screenLoc[0] + lensRect.centerX()
+                val centerOnScreenY = screenLoc[1] + lensRect.centerY()
+                val zoom = 1.35f
+                val srcHalfW = ((pillW / zoom) * 0.5f) * sx
+                val srcHalfH = ((pillH / zoom) * 0.5f) * sy
+                val srcCx = centerOnScreenX * sx
+                val srcCy = centerOnScreenY * sy
+                lensSrcRect.set(
+                    (srcCx - srcHalfW).toInt().coerceIn(0, bmp.width - 1),
+                    (srcCy - srcHalfH).toInt().coerceIn(0, bmp.height - 1),
+                    (srcCx + srcHalfW).toInt().coerceIn(1, bmp.width),
+                    (srcCy + srcHalfH).toInt().coerceIn(1, bmp.height)
+                )
+                lensClipPath.reset()
+                lensClipPath.addRoundRect(lensRect, r, r, Path.Direction.CW)
+                canvas.save()
+                canvas.clipPath(lensClipPath)
+                lensBmpPaint.alpha = (255 * lensAlpha).toInt()
+                canvas.drawBitmap(bmp, lensSrcRect, lensRect, lensBmpPaint)
+                canvas.restore()
+            }
+
             lensFillPaint.color = if (isLightBackground) {
-                Color.argb((34 * lensAlpha).toInt(), 26, 29, 38)
+                Color.argb((26 * lensAlpha).toInt(), 26, 29, 38)
             } else {
-                Color.argb((42 * lensAlpha).toInt(), 255, 255, 255)
+                Color.argb((32 * lensAlpha).toInt(), 255, 255, 255)
             }
             val glowRadius = (pillW * 0.65f).coerceAtLeast(16f)
             lensInnerGlowPaint.shader = RadialGradient(
@@ -3640,9 +3683,9 @@ class SwipeableBottomBar @JvmOverloads constructor(
                 Shader.TileMode.CLAMP
             )
             lensRimPaint.color = if (isLightBackground) {
-                Color.argb((54 * lensAlpha).toInt(), 26, 29, 38)
+                Color.argb((64 * lensAlpha).toInt(), 26, 29, 38)
             } else {
-                Color.argb((89 * lensAlpha).toInt(), 255, 255, 255)
+                Color.argb((96 * lensAlpha).toInt(), 255, 255, 255)
             }
 
             canvas.drawRoundRect(lensRect, r, r, lensFillPaint)
@@ -5896,6 +5939,10 @@ class MainActivity : AppCompatActivity() {
     private var videoPlayerOverlay: OnniVideoPlayerOverlay? = null
     private var isVideoOverlayActive = false
     private val videoFallbackHandler = Handler(Looper.getMainLooper())
+    private val backdropHandler = Handler(Looper.getMainLooper())
+    private val finalBackdropSampleRunnable = Runnable {
+        sampleLiveGlassBackdrop(force = true)
+    }
     private var isOmnibarEditing = false
     private var barsHidden = false
     private var reloadSpinAnimator: ObjectAnimator? = null
@@ -5953,15 +6000,6 @@ class MainActivity : AppCompatActivity() {
                     if (currentTab()?.id == tab.id && !isVideoOverlayActive) {
                         binding.videoPlayingPill.visibility = View.VISIBLE
                     }
-                }
-            }
-        }
-
-        @JavascriptInterface
-        fun onVideoDetected(title: String?, url: String?) {
-            runOnUiThread {
-                if (currentTab()?.id == tab.id && !isVideoOverlayActive) {
-                    binding.videoPlayingPill.visibility = View.VISIBLE
                 }
             }
         }
@@ -6025,6 +6063,12 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         applyThemeLive()
+    }
+
+    override fun onDestroy() {
+        backdropHandler.removeCallbacksAndMessages(null)
+        videoFallbackHandler.removeCallbacksAndMessages(null)
+        super.onDestroy()
     }
 
     fun getMainRootView(): View = binding.mainRoot
@@ -6235,9 +6279,21 @@ class MainActivity : AppCompatActivity() {
         if (pager.width <= 0 || pager.height <= 0) return
         lastBackdropSampleMs = now
 
-        val bmp = GlassBlurHelper.captureViewBlur(pager) ?: return
+        val bmp = try {
+            val bw = (pager.width / 4).coerceAtLeast(16)
+            val bh = (pager.height / 4).coerceAtLeast(16)
+            val out = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(out)
+            canvas.scale(0.25f, 0.25f)
+            pager.draw(canvas)
+            out
+        } catch (_: Exception) {
+            null
+        } ?: return
+
         binding.topOmnibarGlassBg.setLiveBackdrop(bmp)
         binding.bottomCapsuleGlassBg.setLiveBackdrop(bmp)
+        binding.bottomNavBar.setLiveBackdrop(bmp)
 
         val tab = currentTab()
         if (tab == null || tab.isStartPage) {
@@ -6269,6 +6325,11 @@ class MainActivity : AppCompatActivity() {
             val avgLuminance = (lumSum / count).toFloat()
             applyAdaptiveGlassMode(avgLuminance > 0.62f)
         }
+    }
+
+    private fun scheduleFinalBackdropSample() {
+        backdropHandler.removeCallbacks(finalBackdropSampleRunnable)
+        backdropHandler.postDelayed(finalBackdropSampleRunnable, 140L)
     }
 
     fun applyThemeLive() {
@@ -6932,7 +6993,6 @@ class MainActivity : AppCompatActivity() {
             "function bindVideo(v){" +
             "if(v.__onniBound)return;" +
             "v.__onniBound=true;" +
-            "if(window.OnniBridge&&window.OnniBridge.onVideoDetected){window.OnniBridge.onVideoDetected(document.title||'',window.location.href);}" +
             "var handler=function(){" +
             "try{" +
             "window.__onniActiveVideo=v;" +
@@ -6946,10 +7006,6 @@ class MainActivity : AppCompatActivity() {
             "v.addEventListener('playing',handler,{passive:true});" +
             "}" +
             "document.querySelectorAll('video').forEach(bindVideo);" +
-            "var iframes=document.querySelectorAll('iframe');" +
-            "if(iframes.length>0&&window.OnniBridge&&window.OnniBridge.onVideoDetected){" +
-            "for(var i=0;i<iframes.length;i++){var src=(iframes[i].src||'').toLowerCase();if(src.indexOf('embed')>=0||src.indexOf('player')>=0||src.indexOf('video')>=0||src.indexOf('stream')>=0){window.OnniBridge.onVideoDetected(document.title||'',window.location.href);break;}}" +
-            "}" +
             "var mo=new MutationObserver(function(){" +
             "document.querySelectorAll('video').forEach(bindVideo);" +
             "});" +
@@ -7032,6 +7088,7 @@ class MainActivity : AppCompatActivity() {
                         animateBarsVisibility(false)
                     }
                     sampleLiveGlassBackdrop(force = false)
+                    scheduleFinalBackdropSample()
                 }
 
                 wv.webViewClient = object : WebViewClient() {
