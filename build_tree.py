@@ -1,4 +1,3 @@
-
 #!/usr/bin/env python3
 """
 File: build_tree.py
@@ -13,9 +12,11 @@ Purpose: 100% self-contained generator creating a complete, zero-error Android
          Frosted Glass UI for Settings, History, Bookmarks & Downloads, strict
          wrap_content Glass Menu & Long-Press sheets, PixelCopy WebView
          thumbnails, Floating Top Omnibar, 360° Prism Search Glow, and
-         Instant (<1s) Liquid Glass Pro Video Player (OnniVideoPlayerOverlay)
-         with MX-Player 40%-500% zoom, vertical pink-fill brightness/volume
-         sliders, minimal dark-frosted HUD, and native controls hiding.
+         Pixel-Exact Liquid Glass Pro Video Player (OnniVideoPlayerOverlay)
+         with total website control hiding, full-width "Video is playing" bar,
+         MX-Player 40%-500% zoom, 4-icon bottom capsule + 3-dots popup menu,
+         thick 50dp x 175dp vertical pink-fill Brightness/Volume pills, and
+         top-edge 2.0x ▸▸ speed pill up to 10.0x.
 """
 
 from pathlib import Path
@@ -34,10 +35,10 @@ FILES: dict[str, str] = {
 ## Architecture
 - `LiquidGlowSwitch`: Unified single-thumb dark-frosted pill toggle (`58dp x 32dp`, `16dp` radius) with a single rounded-square frosted glass thumb (`28dp x 28dp`, `9dp` radius) driven by one `SpringAnimation` (`dampingRatio=0.72f`, `stiffness=380f`), directional `SweepGradient` + `BlurMaskFilter` edge glow (cyan/white ON, amber/white OFF), and a centered dot-matrix glow icon.
 - `SwipeableBottomBar`: Floating capsule with velocity-stretching `56dp x 44dp` frosted glass Liquid Lens (`SpringAnimation`, `scaleX` jelly stretch up to `1.20f`, `1.28x` icon zoom with `#4DD0E1` cyan tint, `600ms` delayed fade on release).
-- `OnniVideoPlayerOverlay`: Instant (<1s zero-delay) minimal dark-frosted HTML5 `<video>` player overlay with two-way JS sync, MX-Player `40%`-`500%` strict 2-finger pinch-to-zoom & pan + Reset button, vertical `#FF6B9E` pink-fill Brightness/Volume pills (`0%` empty state + muted icon), horizontal swipe seek, long-press `2.0x ▸▸` + calibrated drag up to `10.0x`, YouTube-style double-tap `±10s` ripple & chevron animation, and automatic hiding of native site video controls.
-- `MainActivity`: True 3D perspective card `PageTransformer` (`cameraDistance=20000f`, edge-hinged `pivotX`, `rotationY=-position*14f`, `scaleY=1f-0.08f*abs(position)`, `translationX=-position*16dp`), hardware layer caching during scroll, pre-decoded `cachedHomeBitmap`, `offscreenPageLimit=3`, live pre-inserted edge-swipe new-tab creation during `ACTION_MOVE`, embedded `tabGridOverlay` (zero black flash), floating top omnibar, `videoPlayingPill`, Chrome 131 Mobile UA, `PixelCopy` WebView thumbnails, and in-window `glassOverlayContainer`.
-- `DialogsAndScreens`: In-window Tab Grid Overlay with `25ms` staggered `SpringAnimation` and `240ms` Hero zoom expansion, milky Bento Frosted Glass cards over vibrant blurred `bg_home` backdrop for Dual History (Lavender-Blue / Rose-Pink), Bookmarks (Warm Amber), and Downloads (Cyan) with `30ms` staggered `SpringAnimation` and `AppCompatActivity` + `onOpenUrl` support, Shield screen with `LiquidGlowSwitch`, compact `wrap_content` Glass Menu, and `wrap_content` Long-Press sheet.
-- `SettingsActivity`: True milky translucent 2-column Bento Frosted Glass Card layout (`#36FFFFFF` base frost + pastel radial tints, `8dp` gaps, `24dp` radius, `1.2dp` specular white bevel `#A6FFFFFF` -> `#1FFFFFFF`) over a vibrant blurred `bg_home` backdrop, launching Shield/History/Bookmarks/Downloads dialogs directly on top so Back returns cleanly to Settings.
+- `OnniVideoPlayerOverlay`: Instant (<1s zero-delay) pixel-exact dark-frosted HTML5 `<video>` player overlay with total hiding of website native & custom controls (JWPlayer/Plyr/Video.js/sibling overlays), MX-Player `40%`-`500%` strict 2-finger pinch-to-zoom & pan, thick `50dp x 175dp` vertical `#FF6B9E` pink-fill Brightness/Volume pills (`0%` empty state + muted icon), horizontal swipe seek, top-edge `2.0x ▸▸` speed pill (`10.0x` calibrated), 4-icon bottom capsule (`Download`, `Rotate`, `Mirror/Flip`, `⋮`), and floating 3-dots popup menu.
+- `MainActivity`: True 3D perspective card `PageTransformer`, hardware layer caching during scroll, pre-decoded `cachedHomeBitmap`, `offscreenPageLimit=3`, live pre-inserted edge-swipe new-tab creation, embedded `tabGridOverlay`, floating top omnibar, full-width `46dp` `"Video is playing"` bar with `[⤢]` expand, Chrome 131 Mobile UA, `PixelCopy` WebView thumbnails, and in-window `glassOverlayContainer`.
+- `DialogsAndScreens`: In-window Tab Grid Overlay with `25ms` staggered `SpringAnimation` and `240ms` Hero zoom expansion, milky Bento Frosted Glass cards over vibrant blurred `bg_home` backdrop for Dual History, Bookmarks, and Downloads, Shield screen with `LiquidGlowSwitch`, compact `wrap_content` Glass Menu, and `wrap_content` Long-Press sheet.
+- `SettingsActivity`: True milky translucent 2-column Bento Frosted Glass Card layout over a vibrant blurred `bg_home` backdrop.
 """,
 
     "settings.gradle.kts": """/**
@@ -841,13 +842,13 @@ jobs:
                 android:visibility="gone" />
         </FrameLayout>
 
-        <!-- Slim frosted-glass "Video is playing" trigger pill below topUrlBar -->
+        <!-- Full-width sleek dark "Video is playing" bar below topUrlBar (NO record button) -->
         <LinearLayout
             android:id="@+id/videoPlayingPill"
-            android:layout_width="wrap_content"
-            android:layout_height="34dp"
-            android:layout_marginTop="8dp"
-            android:background="@drawable/bg_glass_pill"
+            android:layout_width="0dp"
+            android:layout_height="46dp"
+            android:layout_marginTop="6dp"
+            android:background="#E612141A"
             android:clickable="true"
             android:elevation="11dp"
             android:focusable="true"
@@ -860,20 +861,34 @@ jobs:
             app:layout_constraintTop_toBottomOf="@id/topUrlBar">
 
             <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Video is playing"
-                android:textColor="#F5F7FA"
-                android:textSize="12sp"
+                android:id="@+id/btnDismissVideoBar"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="✕"
+                android:textColor="#D9FFFFFF"
+                android:textSize="15sp"
                 android:textStyle="bold" />
 
             <TextView
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:text="Video is playing"
+                android:textColor="#FFFFFF"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:gravity="center"
                 android:text="⤢"
-                android:textColor="#4DD0E1"
-                android:textSize="15sp"
+                android:textColor="#FFFFFF"
+                android:textSize="18sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -1332,7 +1347,6 @@ jobs:
     android:layout_height="match_parent"
     android:background="#201C30">
 
-    <!-- Vibrant brightly blurred bg_home backdrop (no dark black overlay) -->
     <ImageView
         android:id="@+id/ivSettingsBg"
         android:layout_width="match_parent"
@@ -1385,7 +1399,6 @@ jobs:
                 android:layout_height="wrap_content"
                 android:orientation="vertical">
 
-                <!-- GENERAL & SHIELD -->
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -1512,7 +1525,6 @@ jobs:
                         android:layout_height="32dp" />
                 </LinearLayout>
 
-                <!-- THEME & GLASS CUSTOMIZER -->
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -1598,7 +1610,6 @@ jobs:
                     </LinearLayout>
                 </LinearLayout>
 
-                <!-- YOUR LIBRARY -->
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -1726,7 +1737,6 @@ jobs:
                     </LinearLayout>
                 </LinearLayout>
 
-                <!-- PRIVACY & DATA -->
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -3350,21 +3360,11 @@ class SwipeableBottomBar @JvmOverloads constructor(
     "app/src/main/java/com/onni/browser/OnniVideoPlayerOverlay.kt": r'''/**
  * File: app/src/main/java/com/onni/browser/OnniVideoPlayerOverlay.kt
  * Project: Onni Browser (com.onni.browser)
- * Purpose: Instant (<1s zero-delay) minimal dark-frosted Pro Video Player overlay
- *          wrapping the active WebView HTML5 <video> fullscreen surface.
- *          Features:
- *          1. Sleek minimal dark-frosted HUD (NO record/red-dot button):
- *             - Single top floating pill (✕ Close, Title, Share)
- *             - Dead-center 68dp circular dark-frosted Play/Pause button
- *             - Pink-accented (#FF6B9E) seekbar with timestamps + compact action
- *               capsule (Download, Reset Zoom 100%, Rotate, ⋮ menu)
- *          2. Vertical pink-fill Brightness (left) & Volume (right) slider pills
- *             (42dp x 190dp, 21dp radius, 0% empty state + muted icon) and
- *             top-center 2.0x ▸▸ long-press speed pill calibrated up to 10.0x.
- *          3. True MX-Player style pinch zoom-out & zoom-in (40% to 500%) with
- *             bold white percentage readout & strict 2-finger pan lock.
- *          4. Force-hides website native HTML5 video controls & seekbar even
- *             when paused, restoring them cleanly on exit.
+ * Purpose: Pixel-exact Instant (<1s) Liquid Glass Pro Video Player overlay
+ *          with total website native & custom control hiding, 4-icon bottom
+ *          capsule + 3-dots popup menu, thick 50dp x 175dp vertical pink-fill
+ *          Brightness/Volume pills (0% empty state), top-edge 2.0x ▸▸ speed
+ *          pill up to 10.0x, and MX-Player 40%-500% strict 2-finger zoom.
  */
 package com.onni.browser
 
@@ -3394,7 +3394,6 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
-import android.widget.Toast
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.floor
@@ -3425,6 +3424,7 @@ class OnniVideoPlayerOverlay(
     private var isUserSeeking = false
     private var controlsVisible = true
     private var isLandscape = true
+    private var isMirrored = false
 
     // MX-Player style pinch-to-zoom (0.40x..5.00x) & strict 2-finger pan
     private var zoomScale = 1.0f
@@ -3464,7 +3464,7 @@ class OnniVideoPlayerOverlay(
         seekPreviewPill.animate().alpha(0f).setDuration(200L).withEndAction { seekPreviewPill.visibility = View.GONE }.start()
     }
 
-    // Minimal dark-frosted HUD views
+    // Pixel-exact HUD views
     private val topPill: LinearLayout
     private val btnCenterPlayPause: TextView
     private val bottomHudContainer: LinearLayout
@@ -3474,8 +3474,10 @@ class OnniVideoPlayerOverlay(
     private val tvSpeedPill: TextView
     private val tvZoomReadout: TextView
     private val seekPreviewPill: TextView
+    private val moreMenuCard: LinearLayout
+    private val tvMirrorRow: TextView
 
-    // Vertical pink-fill sliders (42dp x 190dp, 21dp radius)
+    // Thick vertical pink-fill pills (50dp x 175dp, 25dp radius)
     private val brightnessPill: FrameLayout
     private val brightnessFill: View
     private val volumePill: FrameLayout
@@ -3490,22 +3492,21 @@ class OnniVideoPlayerOverlay(
     private val leftChevrons: TextView
     private val rightChevrons: TextView
 
-    private val sliderTrackHeightPx = (130 * density).toInt()
+    private val sliderTrackHeightPx = (118 * density).toInt()
 
     private val syncRunnable = object : Runnable {
         override fun run() {
             pollVideoState()
-            enforceHideNativeControls()
             handler.postDelayed(this, 350L)
         }
     }
 
-    private fun darkGlassPillBg(colorHex: String = "#CC14161D", radiusDp: Float = 24f): GradientDrawable {
+    private fun darkGlassBg(colorHex: String = "#CC14161D", radiusDp: Float = 24f): GradientDrawable {
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = radiusDp * density
             setColor(Color.parseColor(colorHex))
-            setStroke((1.0f * density).toInt().coerceAtLeast(1), Color.parseColor("#33FFFFFF"))
+            setStroke((1.0f * density).toInt().coerceAtLeast(1), Color.parseColor("#2EFFFFFF"))
         }
     }
 
@@ -3582,11 +3583,11 @@ class OnniVideoPlayerOverlay(
         }
         addView(rightRipple)
 
-        // Top Bar: Single floating dark translucent rounded pill (✕ Close, Title, Share)
+        // Top Bar: Single floating dark translucent rounded bar (#CC14161D, 24dp radius)
         topPill = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = darkGlassPillBg("#CC14161D", 24f)
+            background = darkGlassBg("#CC14161D", 24f)
             setPadding((14 * density).toInt(), (8 * density).toInt(), (14 * density).toInt(), (8 * density).toInt())
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, (48 * density).toInt(), Gravity.TOP).apply {
                 setMargins((16 * density).toInt(), (12 * density).toInt(), (16 * density).toInt(), 0)
@@ -3634,14 +3635,14 @@ class OnniVideoPlayerOverlay(
         topPill.addView(btnShare)
         addView(topPill)
 
-        // Dead-center circular dark-frosted Play/Pause button (68dp) — NO record button
+        // Dead-center circular dark-frosted Play/Pause button (68dp)
         btnCenterPlayPause = TextView(activity).apply {
             text = "❚❚"
             textSize = 24f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-            background = darkGlassPillBg("#B314161D", 34f)
+            background = darkGlassBg("#B314161D", 34f)
             layoutParams = LayoutParams((68 * density).toInt(), (68 * density).toInt(), Gravity.CENTER)
             setOnClickListener {
                 togglePlayPause()
@@ -3650,22 +3651,22 @@ class OnniVideoPlayerOverlay(
         }
         addView(btnCenterPlayPause)
 
-        // Top-center compact speed pill: 2.0x ▸▸
+        // Top-Edge 2.0x ▸▸ speed pill (pinned high at 12dp top margin)
         tvSpeedPill = TextView(activity).apply {
             text = "2.0x ▸▸"
             textSize = 14f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
-            background = darkGlassPillBg("#D914161D", 18f)
-            setPadding((18 * density).toInt(), (8 * density).toInt(), (18 * density).toInt(), (8 * density).toInt())
+            background = darkGlassBg("#E614161D", 16f)
+            setPadding((16 * density).toInt(), (7 * density).toInt(), (16 * density).toInt(), (7 * density).toInt())
             visibility = View.GONE
             layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
-                topMargin = (68 * density).toInt()
+                topMargin = (12 * density).toInt()
             }
         }
         addView(tvSpeedPill)
 
-        // Bold white centered MX-Player zoom readout (44%, 92%, 144%, 381%)
+        // Bold white centered MX-Player zoom readout
         tvZoomReadout = TextView(activity).apply {
             text = "100%"
             textSize = 30f
@@ -3684,7 +3685,7 @@ class OnniVideoPlayerOverlay(
             textSize = 14f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
-            background = darkGlassPillBg("#D914161D", 18f)
+            background = darkGlassBg("#D914161D", 18f)
             setPadding((18 * density).toInt(), (10 * density).toInt(), (18 * density).toInt(), (10 * density).toInt())
             visibility = View.GONE
             alpha = 0f
@@ -3692,30 +3693,25 @@ class OnniVideoPlayerOverlay(
         }
         addView(seekPreviewPill)
 
-        // Vertical Pink-Fill Brightness Pill (Left Edge, 42dp x 190dp, 21dp radius)
+        // Thick Vertical Pink Brightness Pill (Left Edge: 50dp x 175dp, 25dp radius, 20dp margin)
         brightnessFill = View(activity).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 5f * density
+                cornerRadius = 18f * density
                 setColor(pinkAccent)
             }
-            layoutParams = LayoutParams((8 * density).toInt(), sliderTrackHeightPx / 2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, sliderTrackHeightPx / 2, Gravity.BOTTOM)
         }
         val bTrack = FrameLayout(activity).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 5f * density
-                setColor(Color.parseColor("#33FFFFFF"))
-            }
             addView(brightnessFill)
-            layoutParams = LinearLayout.LayoutParams((8 * density).toInt(), sliderTrackHeightPx).apply {
-                topMargin = (10 * density).toInt()
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, sliderTrackHeightPx).apply {
+                topMargin = (6 * density).toInt()
             }
         }
         val bInner = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(0, (14 * density).toInt(), 0, (14 * density).toInt())
+            setPadding((4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
             addView(TextView(activity).apply {
                 text = "☀"
                 textSize = 17f
@@ -3724,24 +3720,24 @@ class OnniVideoPlayerOverlay(
             addView(bTrack)
         }
         brightnessPill = FrameLayout(activity).apply {
-            background = darkGlassPillBg("#CC14161D", 21f)
+            background = darkGlassBg("#D914161D", 25f)
             visibility = View.GONE
             alpha = 0f
             addView(bInner, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-            layoutParams = LayoutParams((42 * density).toInt(), (190 * density).toInt(), Gravity.START or Gravity.CENTER_VERTICAL).apply {
-                marginStart = (22 * density).toInt()
+            layoutParams = LayoutParams((50 * density).toInt(), (175 * density).toInt(), Gravity.START or Gravity.CENTER_VERTICAL).apply {
+                marginStart = (20 * density).toInt()
             }
         }
         addView(brightnessPill)
 
-        // Vertical Pink-Fill Volume Pill (Right Edge, 42dp x 190dp, 21dp radius)
+        // Thick Vertical Pink Volume Pill (Right Edge: 50dp x 175dp, 25dp radius, 20dp margin)
         volumeFill = View(activity).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 5f * density
+                cornerRadius = 18f * density
                 setColor(pinkAccent)
             }
-            layoutParams = LayoutParams((8 * density).toInt(), sliderTrackHeightPx / 2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, sliderTrackHeightPx / 2, Gravity.BOTTOM)
         }
         tvVolumeIcon = TextView(activity).apply {
             text = "🔊"
@@ -3749,35 +3745,68 @@ class OnniVideoPlayerOverlay(
             setTextColor(Color.WHITE)
         }
         val vTrack = FrameLayout(activity).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 5f * density
-                setColor(Color.parseColor("#33FFFFFF"))
-            }
             addView(volumeFill)
-            layoutParams = LinearLayout.LayoutParams((8 * density).toInt(), sliderTrackHeightPx).apply {
-                topMargin = (10 * density).toInt()
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, sliderTrackHeightPx).apply {
+                topMargin = (6 * density).toInt()
             }
         }
         val vInner = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(0, (14 * density).toInt(), 0, (14 * density).toInt())
+            setPadding((4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
             addView(tvVolumeIcon)
             addView(vTrack)
         }
         volumePill = FrameLayout(activity).apply {
-            background = darkGlassPillBg("#CC14161D", 21f)
+            background = darkGlassBg("#D914161D", 25f)
             visibility = View.GONE
             alpha = 0f
             addView(vInner, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-            layoutParams = LayoutParams((42 * density).toInt(), (190 * density).toInt(), Gravity.END or Gravity.CENTER_VERTICAL).apply {
-                marginEnd = (22 * density).toInt()
+            layoutParams = LayoutParams((50 * density).toInt(), (175 * density).toInt(), Gravity.END or Gravity.CENTER_VERTICAL).apply {
+                marginEnd = (20 * density).toInt()
             }
         }
         addView(volumePill)
 
-        // Bottom HUD: Timestamp row + pink #FF6B9E seekbar + compact action capsule (NO record button)
+        // 3-Dots (⋮) Popup Menu (floating above bottom capsule, opens ONLY on tapping ⋮)
+        moreMenuCard = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            background = darkGlassBg("#EB161820", 20f)
+            visibility = View.GONE
+            setPadding((14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt(), (10 * density).toInt())
+            layoutParams = LayoutParams((220 * density).toInt(), LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+                bottomMargin = (98 * density).toInt()
+            }
+        }
+        fun menuRow(label: String, onClick: () -> Unit): TextView = TextView(activity).apply {
+            text = label
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            setPadding((10 * density).toInt(), (10 * density).toInt(), (10 * density).toInt(), (10 * density).toInt())
+            setOnClickListener {
+                moreMenuCard.visibility = View.GONE
+                onClick()
+                scheduleHideControls()
+            }
+        }
+        tvMirrorRow = menuRow("Mirror / Flip Video: OFF") { toggleMirrorVideo() }
+        moreMenuCard.addView(tvMirrorRow)
+        moreMenuCard.addView(menuRow("Reset Zoom (100%)") { resetZoomAnimated() })
+        moreMenuCard.addView(menuRow("Speed: 0.5x") { baseSpeed = 0.5f; setPlaybackRate(0.5f) })
+        moreMenuCard.addView(menuRow("Speed: 1.0x") { baseSpeed = 1.0f; setPlaybackRate(1.0f) })
+        moreMenuCard.addView(menuRow("Speed: 1.25x") { baseSpeed = 1.25f; setPlaybackRate(1.25f) })
+        moreMenuCard.addView(menuRow("Speed: 1.5x") { baseSpeed = 1.5f; setPlaybackRate(1.5f) })
+        moreMenuCard.addView(menuRow("Speed: 2.0x") { baseSpeed = 2.0f; setPlaybackRate(2.0f) })
+        moreMenuCard.addView(menuRow("Download Video") {
+            val url = webView?.url ?: ""
+            if (url.isNotBlank() && activity is MainActivity) {
+                activity.downloadUrl(url)
+            }
+        })
+        addView(moreMenuCard)
+
+        // Bottom HUD: Timestamp row + pink #FF6B9E seekbar + 4-icon capsule
         bottomHudContainer = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -3839,36 +3868,33 @@ class OnniVideoPlayerOverlay(
             })
         }
 
-        // Compact centered dark-frosted action capsule: Download, Reset Zoom, Rotate, ⋮ Menu
+        // Exact 4-Icon Bottom Capsule: Download, Rotate, Mirror/Flip, ⋮ Menu
         val actionCapsule = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = darkGlassPillBg("#CC14161D", 22f)
+            background = darkGlassBg("#D9161820", 24f)
             setPadding((14 * density).toInt(), (4 * density).toInt(), (14 * density).toInt(), (4 * density).toInt())
-            layoutParams = LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, (42 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, (44 * density).toInt())
         }
-        fun actionBtn(label: String, onClick: () -> Unit) = TextView(activity).apply {
-            text = label
-            textSize = 15f
+        fun iconBtn(symbol: String, onClick: () -> Unit) = TextView(activity).apply {
+            text = symbol
+            textSize = 18f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-            setPadding((16 * density).toInt(), (6 * density).toInt(), (16 * density).toInt(), (6 * density).toInt())
+            setPadding((18 * density).toInt(), (4 * density).toInt(), (18 * density).toInt(), (4 * density).toInt())
             setOnClickListener {
                 onClick()
                 scheduleHideControls()
             }
         }
-        actionCapsule.addView(actionBtn("⬇") {
+        actionCapsule.addView(iconBtn("⬇") {
             val url = webView?.url ?: ""
             if (url.isNotBlank() && activity is MainActivity) {
                 activity.downloadUrl(url)
-            } else {
-                Toast.makeText(activity, "Download unavailable for this stream", Toast.LENGTH_SHORT).show()
             }
         })
-        actionCapsule.addView(actionBtn("100%") { resetZoomAnimated() })
-        actionCapsule.addView(actionBtn("⟳") {
+        actionCapsule.addView(iconBtn("⟳") {
             isLandscape = !isLandscape
             activity.requestedOrientation = if (isLandscape) {
                 ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -3876,8 +3902,10 @@ class OnniVideoPlayerOverlay(
                 ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             }
         })
-        actionCapsule.addView(actionBtn("⋮") {
-            Toast.makeText(activity, "Long-press video for 2.0x–10.0x speed • Pinch for 40%–500% zoom", Toast.LENGTH_SHORT).show()
+        actionCapsule.addView(iconBtn("⇆") { toggleMirrorVideo() })
+        actionCapsule.addView(iconBtn("⋮") {
+            moreMenuCard.visibility = if (moreMenuCard.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            handler.removeCallbacks(hideControlsRunnable)
         })
 
         bottomHudContainer.addView(timeRow)
@@ -3897,7 +3925,11 @@ class OnniVideoPlayerOverlay(
 
         val gestureDetector = GestureDetector(activity, object : GestureDetector.SimpleOnGestureListener() {
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-                setControlsVisible(!controlsVisible)
+                if (moreMenuCard.visibility == View.VISIBLE) {
+                    moreMenuCard.visibility = View.GONE
+                } else {
+                    setControlsVisible(!controlsVisible)
+                }
                 return true
             }
 
@@ -3948,7 +3980,7 @@ class OnniVideoPlayerOverlay(
                 return@setOnTouchListener true
             }
 
-            // Single finger only (never drags/moves video)
+            // Single finger only (never pans/moves video)
             if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                 wasTwoFingerGesture = false
                 downX = event.x
@@ -3971,7 +4003,7 @@ class OnniVideoPlayerOverlay(
                     if (dragMode == DragMode.LONG_PRESS_SPEED) {
                         val halfWidth = (resources.displayMetrics.widthPixels * 0.5f).coerceAtLeast(180f)
                         val deltaX = event.x - speedDragStartX
-                        val steps = ((deltaX / halfWidth) * 16f).roundToInt() // 16 steps of 0.5x = 2.0 -> 10.0
+                        val steps = ((deltaX / halfWidth) * 16f).roundToInt()
                         val targetSpeed = (2.0f + steps * 0.5f).coerceIn(2.0f, 10.0f)
                         if (targetSpeed != currentSpeed) {
                             currentSpeed = targetSpeed
@@ -4044,11 +4076,18 @@ class OnniVideoPlayerOverlay(
             true
         }
 
-        // Hide native website video controls immediately, start sync & auto-hide HUD after 3s
-        enforceHideNativeControls()
+        // Total aggressive hiding of website native & custom player overlays
+        installTotalSiteControlBlocker()
         pollVideoState()
         handler.postDelayed(syncRunnable, 350L)
         scheduleHideControls()
+    }
+
+    private fun toggleMirrorVideo() {
+        isMirrored = !isMirrored
+        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        applyZoomAndPan()
+        tvMirrorRow.text = if (isMirrored) "Mirror / Flip Video: ON" else "Mirror / Flip Video: OFF"
     }
 
     private fun updateVerticalFill(fillView: View, fraction: Float) {
@@ -4071,7 +4110,7 @@ class OnniVideoPlayerOverlay(
         val maxPanY = if (zoomScale > 1f) (height * (zoomScale - 1f)) / 2f else (height * 0.35f)
         panX = panX.coerceIn(-maxPanX, maxPanX)
         panY = panY.coerceIn(-maxPanY, maxPanY)
-        videoContainerView.scaleX = zoomScale
+        videoContainerView.scaleX = if (isMirrored) -zoomScale else zoomScale
         videoContainerView.scaleY = zoomScale
         videoContainerView.translationX = panX
         videoContainerView.translationY = panY
@@ -4081,8 +4120,9 @@ class OnniVideoPlayerOverlay(
         zoomScale = 1.0f
         panX = 0f
         panY = 0f
+        val targetScaleX = if (isMirrored) -1f else 1f
         videoContainerView.animate()
-            .scaleX(1f)
+            .scaleX(targetScaleX)
             .scaleY(1f)
             .translationX(0f)
             .translationY(0f)
@@ -4153,6 +4193,8 @@ class OnniVideoPlayerOverlay(
             topPill.visibility = View.VISIBLE
             btnCenterPlayPause.visibility = View.VISIBLE
             bottomHudContainer.visibility = View.VISIBLE
+        } else {
+            moreMenuCard.visibility = View.GONE
         }
         topPill.animate().alpha(targetAlpha).setDuration(180L).withEndAction {
             if (!controlsVisible) topPill.visibility = View.GONE
@@ -4175,24 +4217,73 @@ class OnniVideoPlayerOverlay(
         return "(window.__onniActiveVideo || document.querySelector('video'))"
     }
 
-    private fun enforceHideNativeControls() {
+    private fun installTotalSiteControlBlocker() {
         val js = "(function(){" +
-            "if(!document.getElementById('onni-hide-native-controls')){" +
-            "var st=document.createElement('style');" +
-            "st.id='onni-hide-native-controls';" +
-            "st.innerHTML='video::-webkit-media-controls,video::-webkit-media-controls-enclosure,video::-webkit-media-controls-panel,video::-webkit-media-controls-play-button,video::-webkit-media-controls-timeline{display:none!important;opacity:0!important;pointer-events:none!important;}';" +
-            "(document.head||document.documentElement).appendChild(st);" +
+            "var css='video::-webkit-media-controls,video::-webkit-media-controls-enclosure,video::-webkit-media-controls-panel,video::-webkit-media-controls-play-button,video::-webkit-media-controls-timeline,[class*=\"control-bar\"],[class*=\"controls\"],[class*=\"player-ui\"],[class*=\"seekbar\"],[class*=\"progress-bar\"],[class*=\"jw-\"],[class*=\"plyr__\"],[class*=\"vjs-\"],[class*=\"ytp-\"],[id*=\"controls\"],[id*=\"player-controls\"]{display:none!important;opacity:0!important;visibility:hidden!important;pointer-events:none!important;}';" +
+            "window.__onniHiddenNodes=window.__onniHiddenNodes||[];" +
+            "function hideInDoc(doc){" +
+            "try{" +
+            "if(!doc.getElementById('onni-total-player-hide')){" +
+            "var st=doc.createElement('style');st.id='onni-total-player-hide';st.innerHTML=css;(doc.head||doc.documentElement).appendChild(st);" +
             "}" +
-            "document.querySelectorAll('video').forEach(function(v){v.controls=false;v.removeAttribute('controls');});" +
+            "var vids=doc.querySelectorAll('video');" +
+            "vids.forEach(function(v){" +
+            "v.controls=false;v.removeAttribute('controls');" +
+            "v.style.setProperty('display','block','important');" +
+            "v.style.setProperty('visibility','visible','important');" +
+            "v.style.setProperty('opacity','1','important');" +
+            "var cur=v;" +
+            "for(var lvl=0;lvl<3;lvl++){" +
+            "var p=cur.parentElement;if(!p)break;" +
+            "for(var i=0;i<p.children.length;i++){" +
+            "var sib=p.children[i];" +
+            "if(sib===cur||sib.tagName==='VIDEO'||sib.contains(v))continue;" +
+            "if(sib.tagName==='DIV'||sib.tagName==='BUTTON'||sib.tagName==='SPAN'){" +
+            "if(sib.getAttribute('data-onni-hidden')!=='1'){" +
+            "sib.setAttribute('data-onni-hidden','1');" +
+            "sib.setAttribute('data-onni-prev-display',sib.style.display||'');" +
+            "sib.style.setProperty('display','none','important');" +
+            "window.__onniHiddenNodes.push(sib);" +
+            "}" +
+            "}" +
+            "}" +
+            "cur=p;" +
+            "}" +
+            "});" +
+            "}catch(e){}" +
+            "}" +
+            "function runAll(){" +
+            "hideInDoc(document);" +
+            "document.querySelectorAll('iframe').forEach(function(fr){try{if(fr.contentDocument)hideInDoc(fr.contentDocument);}catch(e){}});" +
+            "}" +
+            "runAll();" +
+            "if(window.__onniHideInterval)clearInterval(window.__onniHideInterval);" +
+            "window.__onniHideInterval=setInterval(runAll,250);" +
+            "if(window.__onniHideObserver)window.__onniHideObserver.disconnect();" +
+            "window.__onniHideObserver=new MutationObserver(runAll);" +
+            "window.__onniHideObserver.observe(document.documentElement||document.body,{childList:true,subtree:true});" +
             "})();"
         webView?.evaluateJavascript(js, null)
     }
 
-    private fun restoreNativeControls() {
+    private fun removeTotalSiteControlBlocker() {
         val js = "(function(){" +
-            "var st=document.getElementById('onni-hide-native-controls');" +
-            "if(st&&st.parentNode){st.parentNode.removeChild(st);}" +
-            "document.querySelectorAll('video').forEach(function(v){v.controls=true;});" +
+            "if(window.__onniHideInterval){clearInterval(window.__onniHideInterval);window.__onniHideInterval=null;}" +
+            "if(window.__onniHideObserver){window.__onniHideObserver.disconnect();window.__onniHideObserver=null;}" +
+            "function restoreDoc(doc){" +
+            "try{" +
+            "var st=doc.getElementById('onni-total-player-hide');if(st&&st.parentNode)st.parentNode.removeChild(st);" +
+            "doc.querySelectorAll('video').forEach(function(v){v.controls=true;});" +
+            "}catch(e){}" +
+            "}" +
+            "restoreDoc(document);" +
+            "document.querySelectorAll('iframe').forEach(function(fr){try{if(fr.contentDocument)restoreDoc(fr.contentDocument);}catch(e){}});" +
+            "if(window.__onniHiddenNodes){" +
+            "window.__onniHiddenNodes.forEach(function(el){" +
+            "try{el.style.display=el.getAttribute('data-onni-prev-display')||'';el.removeAttribute('data-onni-hidden');el.removeAttribute('data-onni-prev-display');}catch(e){}" +
+            "});" +
+            "window.__onniHiddenNodes=[];" +
+            "}" +
             "})();"
         webView?.evaluateJavascript(js, null)
     }
@@ -4226,7 +4317,6 @@ class OnniVideoPlayerOverlay(
         webView?.evaluateJavascript(js, null)
         isPaused = !isPaused
         btnCenterPlayPause.text = if (isPaused) "▶" else "❚❚"
-        enforceHideNativeControls()
     }
 
     private fun seekVideoTo(seconds: Double) {
@@ -4255,7 +4345,7 @@ class OnniVideoPlayerOverlay(
 
     fun release() {
         handler.removeCallbacksAndMessages(null)
-        restoreNativeControls()
+        removeTotalSiteControlBlocker()
     }
 }
 ''',
@@ -4702,6 +4792,9 @@ class MainActivity : AppCompatActivity() {
 
         binding.videoPlayingPill.setOnClickListener {
             triggerInstantVideoPlayer()
+        }
+        binding.btnDismissVideoBar.setOnClickListener {
+            binding.videoPlayingPill.visibility = View.GONE
         }
 
         binding.glassOverlayContainer.setOnClickListener {
@@ -5487,21 +5580,9 @@ class MainActivity : AppCompatActivity() {
         val js = "(function(){" +
             "if(window.__onniVideoHooked)return;" +
             "window.__onniVideoHooked=true;" +
-            "function attachExpandBtn(v){" +
-            "if(v.__onniExpandAdded)return;" +
-            "var parent=v.parentElement;if(!parent)return;" +
-            "v.__onniExpandAdded=true;" +
-            "var btn=document.createElement('button');" +
-            "btn.innerText='⤢';" +
-            "btn.style.cssText='position:absolute;top:10px;right:10px;z-index:2147483647;width:36px;height:36px;border-radius:18px;border:1px solid rgba(255,255,255,0.55);background:rgba(20,23,34,0.68);color:#4DD0E1;font-size:18px;font-weight:bold;backdrop-filter:blur(10px);cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;';" +
-            "btn.addEventListener('click',function(e){e.stopPropagation();e.preventDefault();window.__onniActiveVideo=v;if(window.OnniBridge&&window.OnniBridge.onVideoExpandRequested){window.OnniBridge.onVideoExpandRequested();}},true);" +
-            "var cs=window.getComputedStyle(parent);if(cs.position==='static'){parent.style.position='relative';}" +
-            "parent.appendChild(btn);" +
-            "}" +
             "function bindVideo(v){" +
             "if(v.__onniBound)return;" +
             "v.__onniBound=true;" +
-            "attachExpandBtn(v);" +
             "if(window.OnniBridge&&window.OnniBridge.onVideoDetected){window.OnniBridge.onVideoDetected(document.title||'',window.location.href);}" +
             "var handler=function(){" +
             "try{" +
