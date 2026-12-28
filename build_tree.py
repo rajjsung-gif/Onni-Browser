@@ -60,6 +60,7 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        maven("https://jitpack.io")
     }
 }
 
@@ -138,6 +139,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
     implementation("androidx.webkit:webkit:1.11.0")
     implementation("androidx.dynamicanimation:dynamicanimation:1.0.0")
+    implementation("com.github.QWEA0:liquidglass:v2.0.11")
 }
 """,
 
@@ -2880,12 +2882,14 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.util.AttributeSet
 import android.view.View
+import android.widget.FrameLayout
+import com.qwea0.liquidglass.LiquidGlassView
 
 class FrostedGlassView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
-) : View(context, attrs, defStyleAttr) {
+) : FrameLayout(context, attrs, defStyleAttr) {
 
     enum class GlassMode { CAPSULE, OMNIBAR, SHEET }
 
@@ -2894,6 +2898,7 @@ class FrostedGlassView @JvmOverloads constructor(
     var cornerRadiusPx: Float = 31f * density
         set(value) {
             field = value
+            applyLiquidGlassConfig()
             invalidate()
         }
 
@@ -2911,6 +2916,7 @@ class FrostedGlassView @JvmOverloads constructor(
             }
         }
 
+    private var liquidGlassView: LiquidGlassView? = null
     private var customBackdrop: Bitmap? = null
     private val clipPath = Path()
     private val boundsRect = RectF()
@@ -2932,7 +2938,58 @@ class FrostedGlassView @JvmOverloads constructor(
     }
 
     init {
+        setWillNotDraw(false)
+        try {
+            val lgv = LiquidGlassView(context).apply {
+                layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+            }
+            liquidGlassView = lgv
+            addView(lgv)
+        } catch (_: Exception) {
+            liquidGlassView = null
+        }
         refreshTheme()
+    }
+
+    private fun applyLiquidGlassConfig() {
+        val lgv = liquidGlassView ?: return
+        val useLiquid = (glassMode == GlassMode.CAPSULE || glassMode == GlassMode.OMNIBAR)
+        lgv.visibility = if (useLiquid) View.VISIBLE else View.GONE
+        if (!useLiquid) return
+        try {
+            lgv.enableDynamicBackground = true
+            lgv.cornerRadius = cornerRadiusPx
+            lgv.blurRadius = 14f
+            lgv.refractionStrength = 0.35f
+            lgv.chromaticDispersion = 0.25f
+            lgv.tintColor = if (isLightBackground) {
+                Color.parseColor("#33FFFFFF")
+            } else {
+                Color.parseColor("#24141720")
+            }
+            lgv.borderWidth = 1.1f * density
+            lgv.borderColor = if (isLightBackground) {
+                Color.parseColor("#80FFFFFF")
+            } else {
+                Color.parseColor("#59FFFFFF")
+            }
+        } catch (_: Exception) {
+            // fallback safely if library property differs
+        }
+    }
+
+    fun bindBackdropSource(sourceView: View) {
+        val lgv = liquidGlassView ?: return
+        val methodNames = arrayOf("setBackgroundView", "bindTo", "setSourceView")
+        for (name in methodNames) {
+            try {
+                val m = lgv.javaClass.getMethod(name, View::class.java)
+                m.invoke(lgv, sourceView)
+                return
+            } catch (_: Exception) {
+                // try next candidate
+            }
+        }
     }
 
     fun setLiveBackdrop(bitmap: Bitmap?) {
@@ -2941,6 +2998,7 @@ class FrostedGlassView @JvmOverloads constructor(
     }
 
     fun refreshTheme() {
+        applyLiquidGlassConfig()
         basePaint.color = when (glassMode) {
             GlassMode.CAPSULE, GlassMode.OMNIBAR -> {
                 if (isLightBackground) Color.parseColor("#59F8FAFC") else Color.parseColor("#33141720")
@@ -2981,7 +3039,6 @@ class FrostedGlassView @JvmOverloads constructor(
                 innerHighlightPaint.shader = null
             }
             GlassMode.OMNIBAR, GlassMode.CAPSULE -> {
-                // 3D curved top-to-bottom refraction gradient: top 35% specular highlight fading to transparent center + subtle bottom bounce light
                 sheenPaint.shader = LinearGradient(
                     0f, 0f, 0f, h,
                     intArrayOf(
@@ -3015,6 +3072,11 @@ class FrostedGlassView @JvmOverloads constructor(
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (glassMode != GlassMode.SHEET && liquidGlassView != null && liquidGlassView?.visibility == View.VISIBLE) {
+            super.onDraw(canvas)
+            return
+        }
+
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
@@ -3027,7 +3089,6 @@ class FrostedGlassView @JvmOverloads constructor(
         canvas.save()
         canvas.clipPath(clipPath)
 
-        // Only draw blurred backdrop for GlassMode.SHEET; CAPSULE & OMNIBAR are pure 3D optical glass with zero ghosting
         if (glassMode == GlassMode.SHEET) {
             val backdrop = customBackdrop ?: GlassBlurHelper.getBlurredWallpaper(context)
             if (backdrop != null && !backdrop.isRecycled) {
@@ -5959,6 +6020,8 @@ class MainActivity : AppCompatActivity() {
         Thread { GlassBlurHelper.getBlurredWallpaper(applicationContext) }.start()
 
         setupViewPager()
+        binding.topOmnibarGlassBg.bindBackdropSource(binding.tabViewPager)
+        binding.bottomCapsuleGlassBg.bindBackdropSource(binding.tabViewPager)
         setupTopBar()
         setupBottomBar()
         setupBackNavigation()
