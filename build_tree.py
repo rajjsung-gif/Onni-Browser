@@ -2864,7 +2864,9 @@ object GlassBlurHelper {
 }
 """,
 
-    "app/src/main/java/com/onni/browser/FrostedGlassView.kt": r'''/**
+    "app/src/main/java/com/onni/browser/FrostedGlassView.kt": r'''
+  
+         /**
  * File: app/src/main/java/com/onni/browser/FrostedGlassView.kt
  * Project: Onni Browser (com.onni.browser)
  */
@@ -2930,18 +2932,21 @@ class FrostedGlassView @JvmOverloads constructor(
     private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.1f * density
+        strokeWidth = 1.2f * density
     }
-    private val innerHighlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val inner3dBevelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.0f * density
+        strokeWidth = 2.2f * density
     }
 
     init {
         setWillNotDraw(false)
+        outlineProvider = null
         try {
             val lgv = LiquidGlassView(context).apply {
                 layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+                elevation = 0f
+                outlineProvider = null
             }
             liquidGlassView = lgv
             addView(lgv)
@@ -2958,7 +2963,6 @@ class FrostedGlassView @JvmOverloads constructor(
         if (!useLiquid) return
         lgv.enableDynamicBackground = true
         lgv.cornerRadius = cornerRadiusPx
-        
     }
 
     fun bindBackdropSource(@Suppress("UNUSED_PARAMETER") sourceView: View) {
@@ -2974,7 +2978,7 @@ class FrostedGlassView @JvmOverloads constructor(
         applyLiquidGlassConfig()
         basePaint.color = when (glassMode) {
             GlassMode.CAPSULE, GlassMode.OMNIBAR -> {
-                if (isLightBackground) Color.parseColor("#59F8FAFC") else Color.parseColor("#33141720")
+                if (isLightBackground) Color.parseColor("#73FFFFFF") else Color.parseColor("#26141720")
             }
             GlassMode.SHEET -> Color.parseColor("#661E222D")
         }
@@ -2984,15 +2988,12 @@ class FrostedGlassView @JvmOverloads constructor(
 
     private fun updateShaders(w: Float, h: Float) {
         if (w <= 0f || h <= 0f) return
-        val strokeW = when (glassMode) {
-            GlassMode.SHEET -> 1.5f * density
-            GlassMode.OMNIBAR, GlassMode.CAPSULE -> 1.1f * density
-        }
+        val strokeW = if (glassMode == GlassMode.SHEET) 1.5f * density else 1.2f * density
         rimPaint.strokeWidth = strokeW
         val half = strokeW / 2f
         boundsRect.set(half, half, w - half, h - half)
 
-        val inset = 1.5f * density
+        val inset = 2.0f * density
         innerRimRect.set(inset, inset, w - inset, h - inset)
 
         when (glassMode) {
@@ -3009,30 +3010,34 @@ class FrostedGlassView @JvmOverloads constructor(
                     Color.parseColor("#26FFFFFF"),
                     Shader.TileMode.CLAMP
                 )
-                innerHighlightPaint.shader = null
+                inner3dBevelPaint.shader = null
             }
             GlassMode.OMNIBAR, GlassMode.CAPSULE -> {
                 sheenPaint.shader = LinearGradient(
                     0f, 0f, 0f, h,
                     intArrayOf(
-                        if (isLightBackground) Color.parseColor("#66FFFFFF") else Color.parseColor("#38FFFFFF"),
+                        if (isLightBackground) Color.parseColor("#8CFFFFFF") else Color.parseColor("#4DFFFFFF"),
                         Color.TRANSPARENT,
                         Color.TRANSPARENT,
-                        Color.parseColor("#1CFFFFFF")
+                        if (isLightBackground) Color.parseColor("#33FFFFFF") else Color.parseColor("#26FFFFFF")
                     ),
-                    floatArrayOf(0f, 0.35f, 0.72f, 1f),
+                    floatArrayOf(0f, 0.34f, 0.72f, 1f),
                     Shader.TileMode.CLAMP
                 )
                 rimPaint.shader = LinearGradient(
-                    0f, 0f, w, h,
-                    if (isLightBackground) Color.parseColor("#CCFFFFFF") else Color.parseColor("#80FFFFFF"),
-                    if (isLightBackground) Color.parseColor("#331A1D26") else Color.parseColor("#22FFFFFF"),
+                    0f, 0f, 0f, h,
+                    if (isLightBackground) Color.parseColor("#E6FFFFFF") else Color.parseColor("#B3FFFFFF"),
+                    if (isLightBackground) Color.parseColor("#401A1D26") else Color.parseColor("#38FFFFFF"),
                     Shader.TileMode.CLAMP
                 )
-                innerHighlightPaint.shader = LinearGradient(
-                    0f, inset, 0f, h,
-                    Color.parseColor("#26FFFFFF"),
-                    Color.parseColor("#0DFFFFFF"),
+                inner3dBevelPaint.shader = LinearGradient(
+                    0f, inset, 0f, h - inset,
+                    intArrayOf(
+                        Color.parseColor("#59FFFFFF"),
+                        Color.TRANSPARENT,
+                        Color.parseColor("#334DD0E1")
+                    ),
+                    floatArrayOf(0f, 0.45f, 1f),
                     Shader.TileMode.CLAMP
                 )
             }
@@ -3051,6 +3056,17 @@ class FrostedGlassView @JvmOverloads constructor(
         if (w <= 0f || h <= 0f) return
         if (glassMode != GlassMode.SHEET && liquidGlassView != null && liquidGlassView?.visibility == View.VISIBLE) {
             val r = cornerRadiusPx.coerceAtMost(h / 2f)
+            clipPath.reset()
+            clipPath.addRoundRect(boundsRect, r, r, Path.Direction.CW)
+            canvas.save()
+            canvas.clipPath(clipPath)
+            if (isLightBackground) {
+                canvas.drawRect(boundsRect, basePaint)
+            }
+            canvas.drawRect(boundsRect, sheenPaint)
+            val innerR = (r - 2.0f * density).coerceAtLeast(0f)
+            canvas.drawRoundRect(innerRimRect, innerR, innerR, inner3dBevelPaint)
+            canvas.restore()
             canvas.drawRoundRect(boundsRect, r, r, rimPaint)
         }
     }
@@ -3066,7 +3082,6 @@ class FrostedGlassView @JvmOverloads constructor(
         if (w <= 0f || h <= 0f) return
 
         val r = cornerRadiusPx.coerceAtMost(h / 2f)
-
         clipPath.reset()
         clipPath.addRoundRect(boundsRect, r, r, Path.Direction.CW)
 
@@ -3107,14 +3122,14 @@ class FrostedGlassView @JvmOverloads constructor(
         canvas.restore()
 
         if (glassMode != GlassMode.SHEET) {
-            val innerR = (r - 1.5f * density).coerceAtLeast(0f)
-            canvas.drawRoundRect(innerRimRect, innerR, innerR, innerHighlightPaint)
+            val innerR = (r - 2.0f * density).coerceAtLeast(0f)
+            canvas.drawRoundRect(innerRimRect, innerR, innerR, inner3dBevelPaint)
         }
         canvas.drawRoundRect(boundsRect, r, r, rimPaint)
     }
 }
 ''',
-
+                   
     "app/src/main/java/com/onni/browser/PrismGlowSearchContainer.kt": """/**
  * File: app/src/main/java/com/onni/browser/PrismGlowSearchContainer.kt
  * Project: Onni Browser (com.onni.browser)
