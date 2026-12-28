@@ -30,10 +30,10 @@ FILES: dict[str, str] = {
 
 ## Architecture
 - `LiquidGlowSwitch`: Unified single-thumb dark-frosted pill toggle (`58dp x 32dp`, `16dp` radius) with a single rounded-square frosted glass thumb (`28dp x 28dp`, `9dp` radius) driven by `SpringAnimation`.
-- `SwipeableBottomBar`: Floating capsule with velocity-stretching `64dp x 48dp` magnifying water-droplet Liquid Lens (`1.35x` backdrop magnification + `1.28x` icon zoom) and smooth jelly squash-squish physics.
+- `SwipeableBottomBar`: Floating capsule with velocity-stretching `64dp x 48dp` magnifying water-droplet Liquid Lens (`1.35x` backdrop magnification + `1.30x` icon zoom) and smooth jelly squash-squish physics.
 - `OnniVideoPlayerOverlay`: All-in-one Aloha Pro Video Player with crisp vector icons, largest-visible `<video>`/`<iframe>` expansion, 200ms `#onni-aloha-shield`, Theatre 3D Surround Sound (`Virtualizer` + `PresetReverb` + `BassBoost`), Auto English Subtitles via Google + `subtitlecat.com` (strictly English-only), subtitle delay stepper (`-0.5s` / `Reset` / `+0.5s`), user-customized subtitle styling (size, weight, White/Yellow/Cyan/Multicolor gradient), centered `295dp` `ConstraintLayout` frosted 3-dots menu (zero empty bottom box), MX-Player `40%`-`500%` zoom, `50dp x 176dp` vertical `#FF6B9E` sliders, and top-edge `2.0x ▸▸` speed pill (`10.0x`).
 - `SettingsActivity`: Milky translucent 2-column Bento Frosted Glass UI including **`Subtitle Style`** customizer with live preview.
-- `MainActivity`: True 3D perspective card `PageTransformer`, `cachedHomeBitmap`, `PixelCopy` thumbnails, crystal-clear `1/4` scale live backdrop sampling for Liquid Glass, ad/VAST/popup blocker, Chrome 131 Mobile UA, and crash-proof fullscreen video host.
+- `MainActivity`: True 3D perspective card `PageTransformer`, `cachedHomeBitmap`, `PixelCopy` thumbnails, real GPU `PixelCopy` `1/4` scale live backdrop sampling for Liquid Glass, ad/VAST/popup blocker, Chrome 131 Mobile UA, and crash-proof fullscreen video host.
 - `DialogsAndScreens`: In-window Tab Grid Overlay, milky Bento Frosted Glass History/Bookmarks/Downloads, Shield screen, Glass Menu, and Long-Press sheet.
 """,
 
@@ -2918,6 +2918,7 @@ class FrostedGlassView @JvmOverloads constructor(
     private var customBackdrop: Bitmap? = null
     private val clipPath = Path()
     private val boundsRect = RectF()
+    private val innerRimRect = RectF()
     private val srcRect = Rect()
     private val zoomSrcRect = Rect()
     private val screenLoc = IntArray(2)
@@ -2928,6 +2929,10 @@ class FrostedGlassView @JvmOverloads constructor(
     private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.1f * density
+    }
+    private val innerHighlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1.0f * density
     }
@@ -2947,15 +2952,15 @@ class FrostedGlassView @JvmOverloads constructor(
                     "  float2 center = uSize * 0.5;" +
                     "  float2 p = fragCoord - center;" +
                     "  float sdf = roundedBoxSDF(p, center, uRadius);" +
-                    "  float rimWidth = 2.5 * uDensity;" +
+                    "  float rimWidth = 3.0 * uDensity;" +
                     "  float edgeFactor = clamp(1.0 - abs(sdf) / max(rimWidth * 3.0, 1.0), 0.0, 1.0);" +
                     "  float2 dir = (length(p) > 0.001) ? normalize(p) : float2(0.0);" +
-                    "  float2 refractOffset = -dir * edgeFactor * edgeFactor * (3.2 * uDensity);" +
+                    "  float2 refractOffset = -dir * edgeFactor * edgeFactor * (3.6 * uDensity);" +
                     "  float2 baseUv = fragCoord + refractOffset;" +
-                    "  float disp = edgeFactor * (1.2 * uDensity);" +
+                    "  float disp = edgeFactor * (1.35 * uDensity);" +
                     "  float2 uvR = baseUv + dir * disp;" +
                     "  float2 uvB = baseUv - dir * disp;" +
-                    "  float blurStep = 0.65 * uDensity;" +
+                    "  float blurStep = 1.35 * uDensity;" +
                     "  half4 s0 = uBackdrop.eval(baseUv);" +
                     "  half4 s1 = uBackdrop.eval(baseUv + float2(blurStep, 0.0));" +
                     "  half4 s2 = uBackdrop.eval(baseUv - float2(blurStep, 0.0));" +
@@ -2964,7 +2969,7 @@ class FrostedGlassView @JvmOverloads constructor(
                     "  half4 diffused = (s0 * 0.4 + (s1 + s2 + s3 + s4) * 0.15);" +
                     "  half rCh = uBackdrop.eval(uvR).r;" +
                     "  half bCh = uBackdrop.eval(uvB).b;" +
-                    "  half3 col = mix(diffused.rgb, half3(rCh, diffused.g, bCh), edgeFactor * 0.65);" +
+                    "  half3 col = mix(diffused.rgb, half3(rCh, diffused.g, bCh), edgeFactor * 0.55);" +
                     "  return half4(col, 1.0);" +
                     "}"
             )
@@ -2999,11 +3004,14 @@ class FrostedGlassView @JvmOverloads constructor(
         if (w <= 0f || h <= 0f) return
         val strokeW = when (glassMode) {
             GlassMode.SHEET -> 1.5f * density
-            GlassMode.OMNIBAR, GlassMode.CAPSULE -> 1.0f * density
+            GlassMode.OMNIBAR, GlassMode.CAPSULE -> 1.1f * density
         }
         rimPaint.strokeWidth = strokeW
         val half = strokeW / 2f
         boundsRect.set(half, half, w - half, h - half)
+
+        val inset = 1.5f * density
+        innerRimRect.set(inset, inset, w - inset, h - inset)
 
         when (glassMode) {
             GlassMode.SHEET -> {
@@ -3019,18 +3027,25 @@ class FrostedGlassView @JvmOverloads constructor(
                     Color.parseColor("#26FFFFFF"),
                     Shader.TileMode.CLAMP
                 )
+                innerHighlightPaint.shader = null
             }
             GlassMode.OMNIBAR, GlassMode.CAPSULE -> {
                 sheenPaint.shader = LinearGradient(
                     0f, 0f, 0f, h,
-                    if (isLightBackground) Color.parseColor("#1CFFFFFF") else Color.parseColor("#10FFFFFF"),
+                    if (isLightBackground) Color.parseColor("#24FFFFFF") else Color.parseColor("#18FFFFFF"),
                     if (isLightBackground) Color.parseColor("#0A000000") else Color.parseColor("#0E000000"),
                     Shader.TileMode.CLAMP
                 )
                 rimPaint.shader = LinearGradient(
                     0f, 0f, w, h,
-                    if (isLightBackground) Color.parseColor("#99FFFFFF") else Color.parseColor("#59FFFFFF"),
-                    if (isLightBackground) Color.parseColor("#281A1D26") else Color.parseColor("#18FFFFFF"),
+                    if (isLightBackground) Color.parseColor("#CCFFFFFF") else Color.parseColor("#8CFFFFFF"),
+                    if (isLightBackground) Color.parseColor("#331A1D26") else Color.parseColor("#24FFFFFF"),
+                    Shader.TileMode.CLAMP
+                )
+                innerHighlightPaint.shader = LinearGradient(
+                    0f, inset, 0f, h * 0.55f,
+                    Color.parseColor("#44FFFFFF"),
+                    Color.TRANSPARENT,
                     Shader.TileMode.CLAMP
                 )
             }
@@ -3105,6 +3120,10 @@ class FrostedGlassView @JvmOverloads constructor(
         canvas.drawRect(boundsRect, sheenPaint)
         canvas.restore()
 
+        if (glassMode != GlassMode.SHEET) {
+            val innerR = (r - 1.5f * density).coerceAtLeast(0f)
+            canvas.drawRoundRect(innerRimRect, innerR, innerR, innerHighlightPaint)
+        }
         canvas.drawRoundRect(boundsRect, r, r, rimPaint)
     }
 }
@@ -3304,6 +3323,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
@@ -3365,9 +3385,10 @@ class SwipeableBottomBar @JvmOverloads constructor(
     private val lensBmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val lensFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val lensInnerGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val lensBottomBouncePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val lensRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.1f * density
+        strokeWidth = 1.2f * density
     }
 
     private val normalWhite = Color.parseColor("#F5F7FA")
@@ -3413,28 +3434,28 @@ class SwipeableBottomBar @JvmOverloads constructor(
     private val springX = SpringAnimation(this, lensXProp).apply {
         spring = SpringForce().apply {
             dampingRatio = 0.72f
-            stiffness = 320f
+            stiffness = 220f
         }
     }
 
     private val springAlpha = SpringAnimation(this, lensAlphaProp).apply {
         spring = SpringForce().apply {
             dampingRatio = 0.85f
-            stiffness = 340f
+            stiffness = 300f
         }
     }
 
     private val springScaleX = SpringAnimation(this, lensScaleXProp).apply {
         spring = SpringForce().apply {
-            dampingRatio = 0.68f
-            stiffness = 240f
+            dampingRatio = 0.72f
+            stiffness = 220f
         }
     }
 
     private val springScaleY = SpringAnimation(this, lensScaleYProp).apply {
         spring = SpringForce().apply {
-            dampingRatio = 0.68f
-            stiffness = 240f
+            dampingRatio = 0.72f
+            stiffness = 220f
         }
     }
 
@@ -3452,13 +3473,13 @@ class SwipeableBottomBar @JvmOverloads constructor(
     private fun animateCapsuleSquish(squished: Boolean) {
         val capsule = parent as? View ?: return
         val targetX = if (squished) 1.022f else 1.0f
-        val targetY = if (squished) 0.94f else 1.0f
+        val targetY = if (squished) 0.945f else 1.0f
         SpringAnimation(capsule, SpringAnimation.SCALE_X, targetX).apply {
-            spring = SpringForce(targetX).apply { dampingRatio = 0.68f; stiffness = 240f }
+            spring = SpringForce(targetX).apply { dampingRatio = 0.72f; stiffness = 220f }
             start()
         }
         SpringAnimation(capsule, SpringAnimation.SCALE_Y, targetY).apply {
-            spring = SpringForce(targetY).apply { dampingRatio = 0.68f; stiffness = 240f }
+            spring = SpringForce(targetY).apply { dampingRatio = 0.72f; stiffness = 220f }
             start()
         }
     }
@@ -3502,18 +3523,18 @@ class SwipeableBottomBar @JvmOverloads constructor(
                 val isHovered = (i == activeIndex)
                 val targetScale = when {
                     activeIndex < 0 -> 1.0f
-                    isHovered -> 1.28f
+                    isHovered -> 1.30f
                     else -> 0.90f
                 }
                 tintChild(i)
                 SpringAnimation(child, SpringAnimation.SCALE_X, targetScale).apply {
-                    spring.dampingRatio = 0.68f
-                    spring.stiffness = 280f
+                    spring.dampingRatio = 0.72f
+                    spring.stiffness = 220f
                     start()
                 }
                 SpringAnimation(child, SpringAnimation.SCALE_Y, targetScale).apply {
-                    spring.dampingRatio = 0.68f
-                    spring.stiffness = 280f
+                    spring.dampingRatio = 0.72f
+                    spring.stiffness = 220f
                     start()
                 }
             }
@@ -3671,25 +3692,36 @@ class SwipeableBottomBar @JvmOverloads constructor(
             lensFillPaint.color = if (isLightBackground) {
                 Color.argb((26 * lensAlpha).toInt(), 26, 29, 38)
             } else {
-                Color.argb((32 * lensAlpha).toInt(), 255, 255, 255)
+                Color.argb((30 * lensAlpha).toInt(), 255, 255, 255)
             }
             val glowRadius = (pillW * 0.65f).coerceAtLeast(16f)
             lensInnerGlowPaint.shader = RadialGradient(
                 lensRect.centerX(),
-                lensRect.centerY() - pillH * 0.14f,
+                lensRect.centerY() - pillH * 0.22f,
                 glowRadius,
-                Color.argb((84 * lensAlpha).toInt(), 255, 255, 255),
+                Color.argb((102 * lensAlpha).toInt(), 255, 255, 255),
                 Color.TRANSPARENT,
                 Shader.TileMode.CLAMP
             )
-            lensRimPaint.color = if (isLightBackground) {
-                Color.argb((64 * lensAlpha).toInt(), 26, 29, 38)
-            } else {
-                Color.argb((96 * lensAlpha).toInt(), 255, 255, 255)
-            }
+            lensBottomBouncePaint.shader = RadialGradient(
+                lensRect.centerX(),
+                lensRect.bottom - pillH * 0.12f,
+                pillW * 0.45f,
+                Color.argb((42 * lensAlpha).toInt(), 255, 255, 255),
+                Color.TRANSPARENT,
+                Shader.TileMode.CLAMP
+            )
+            lensRimPaint.shader = LinearGradient(
+                lensRect.left, lensRect.top,
+                lensRect.left, lensRect.bottom,
+                Color.argb((153 * lensAlpha).toInt(), 255, 255, 255),
+                Color.argb((51 * lensAlpha).toInt(), 255, 255, 255),
+                Shader.TileMode.CLAMP
+            )
 
             canvas.drawRoundRect(lensRect, r, r, lensFillPaint)
             canvas.drawRoundRect(lensRect, r, r, lensInnerGlowPaint)
+            canvas.drawRoundRect(lensRect, r, r, lensBottomBouncePaint)
             canvas.drawRoundRect(lensRect, r, r, lensRimPaint)
         }
         super.onDraw(canvas)
@@ -6272,34 +6304,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun sampleLiveGlassBackdrop(force: Boolean = false) {
-        val now = System.currentTimeMillis()
-        if (!force && now - lastBackdropSampleMs < 40L) return
-        val pager = binding.tabViewPager
-        if (pager.width <= 0 || pager.height <= 0) return
-        lastBackdropSampleMs = now
-
-        val bmp = try {
-            val bw = (pager.width / 4).coerceAtLeast(16)
-            val bh = (pager.height / 4).coerceAtLeast(16)
-            val out = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(out)
-            canvas.scale(0.25f, 0.25f)
-            pager.draw(canvas)
-            out
-        } catch (_: Exception) {
-            null
-        } ?: return
-
+    private fun applyCapturedBackdrop(bmp: Bitmap) {
         binding.topOmnibarGlassBg.setLiveBackdrop(bmp)
         binding.bottomCapsuleGlassBg.setLiveBackdrop(bmp)
         binding.bottomNavBar.setLiveBackdrop(bmp)
-
-        val tab = currentTab()
-        if (tab == null || tab.isStartPage) {
-            applyAdaptiveGlassMode(false)
-            return
-        }
 
         val w = bmp.width
         val h = bmp.height
@@ -6327,9 +6335,70 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun sampleLiveGlassBackdrop(force: Boolean = false) {
+        val tab = currentTab()
+        if (tab == null || tab.isStartPage) {
+            val homeBmp = cachedHomeBitmap
+            binding.topOmnibarGlassBg.setLiveBackdrop(homeBmp)
+            binding.bottomCapsuleGlassBg.setLiveBackdrop(homeBmp)
+            binding.bottomNavBar.setLiveBackdrop(homeBmp)
+            applyAdaptiveGlassMode(false)
+            return
+        }
+
+        val now = System.currentTimeMillis()
+        if (!force && now - lastBackdropSampleMs < 60L) return
+        val pager = binding.tabViewPager
+        if (pager.width <= 0 || pager.height <= 0) return
+        lastBackdropSampleMs = now
+
+        val bw = (pager.width / 4).coerceAtLeast(16)
+        val bh = (pager.height / 4).coerceAtLeast(16)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                val loc = IntArray(2)
+                pager.getLocationInWindow(loc)
+                val rect = Rect(loc[0], loc[1], loc[0] + pager.width, loc[1] + pager.height)
+                val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+                PixelCopy.request(
+                    window,
+                    rect,
+                    bmp,
+                    { copyResult ->
+                        if (copyResult == PixelCopy.SUCCESS) {
+                            val active = currentTab()
+                            if (active != null && !active.isStartPage) {
+                                applyCapturedBackdrop(bmp)
+                            } else {
+                                bmp.recycle()
+                            }
+                        } else {
+                            bmp.recycle()
+                        }
+                    },
+                    backdropHandler
+                )
+            } catch (_: Exception) {
+                // ignore
+            }
+        } else {
+            val bmp = try {
+                val out = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(out)
+                canvas.scale(0.25f, 0.25f)
+                pager.draw(canvas)
+                out
+            } catch (_: Exception) {
+                null
+            } ?: return
+            applyCapturedBackdrop(bmp)
+        }
+    }
+
     private fun scheduleFinalBackdropSample() {
         backdropHandler.removeCallbacks(finalBackdropSampleRunnable)
-        backdropHandler.postDelayed(finalBackdropSampleRunnable, 140L)
+        backdropHandler.postDelayed(finalBackdropSampleRunnable, 150L)
     }
 
     fun applyThemeLive() {
@@ -6923,7 +6992,7 @@ class MainActivity : AppCompatActivity() {
         binding.topUrlBar.visibility = if (isStart || isVideoOverlayActive) View.GONE else View.VISIBLE
         if (isStart || isVideoOverlayActive) {
             binding.videoPlayingPill.visibility = View.GONE
-            applyAdaptiveGlassMode(false)
+            binding.tabViewPager.post { sampleLiveGlassBackdrop(force = true) }
         }
         if (!isStart && tab != null) {
             binding.tvCleanDomain.text = extractCleanDomain(tab.url)
