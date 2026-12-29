@@ -5,17 +5,16 @@ Project: Onni Browser (com.onni.browser)
 Purpose: 100% self-contained generator creating a complete, zero-error Android
          Kotlin project (minSdk 24, targetSdk 34, compileSdk 36, Gradle Kotlin
          DSL, ViewBinding) integrating QWEA0/Liquid-Glass-Android (v2.0.11) via
-         JitPack with a flicker-free 1/4th-res PixelCopy live backdrop bridge
-         (ivBottomLiveBackdrop — never hides the capsule during capture, zero
-         blinking glitches, ~24fps frame-paced updates), AGSL SDF optical
-         refraction with live interactive droplet magnification & chromatic
-         dispersion on Android 13+, persistent squash-and-stretch Liquid Glass
-         Droplet, unified single-thumb LiquidGlowSwitch, zero-flash in-window
-         Tab Grid Overlay with 3D Hero expansion, zero-lag 60fps edge-swipe
-         new-tab creation, milky translucent 2-column Bento Frosted Glass UI
-         for Settings (with Subtitle Style & 3D Sound Settings Customizers),
-         History, Bookmarks & Downloads, and All-In-One Aloha Pro Video Player
-         (OnniVideoPlayerOverlay).
+         JitPack with real LiquidGlassView on the floating bottom navigation
+         capsule and top omnibar, flicker-free 1/4th-res webpage/ViewPager
+         backdrop sampling behind the capsule (ivBottomLiveBackdrop — zero
+         self-capture feedback loop), persistent squash-and-stretch crystal-
+         clear Liquid Glass Droplet, unified single-thumb LiquidGlowSwitch,
+         zero-flash in-window Tab Grid Overlay with 3D Hero expansion, zero-lag
+         60fps edge-swipe new-tab creation, milky translucent 2-column Bento
+         Frosted Glass UI for Settings (with Subtitle Style & 3D Sound Settings
+         Customizers), History, Bookmarks & Downloads, and All-In-One Aloha Pro
+         Video Player (OnniVideoPlayerOverlay).
 """
 
 from pathlib import Path
@@ -32,15 +31,15 @@ FILES: dict[str, str] = {
 - `app/src/main/res/drawable/bg_home.png` (Full-screen Start Page background image)
 
 ## Architecture
-- `QWEA0/Liquid-Glass-Android` (`v2.0.11` via JitPack) integrated into Gradle (`compileSdk = 36`).
-- `ivBottomLiveBackdrop`: Clipped rounded-capsule `ImageView` inside `bottomCapsuleWrapper` fed by flicker-free 1/4th-res `PixelCopy` (~24fps) without ever setting `alpha = 0f` on the bottom bar.
+- `QWEA0/Liquid-Glass-Android` (`v2.0.11` via JitPack) integrated into Gradle (`compileSdk = 36`) and used directly on `bottomCapsuleWrapper` (`31dp` radius) and `topUrlBar` (`24dp` radius) with `GlassMaterial.CLEAR`.
+- `ivBottomLiveBackdrop`: Clipped rounded-capsule `ImageView` positioned directly behind `bottomCapsuleWrapper` (lower elevation/Z-order) fed by 1/4th-res webpage/`ViewPager2` capture (or `bg_home` crop on Start Page) with light blur (`radius = 3`) so `LiquidGlassView` refracts live pixels without ever self-capturing the bar.
 - `LiquidGlowSwitch`: Unified single-thumb dark-frosted pill toggle (`58dp x 32dp`, `16dp` radius) with a single rounded-square frosted glass thumb (`28dp x 28dp`, `9dp` radius) driven by `SpringAnimation`.
-- `FrostedGlassView`: Optical frosted glass view with iOS 26 AGSL `RuntimeShader` (outer capsule SDF edge refraction, live interactive droplet convex magnification & RGB chromatic dispersion via `uLensCenter`, `uLensHalfSize`, `uLensActive`, specular rim) on Android 13+ and clean blurred-backdrop fallback on Android 7–12.
-- `SwipeableBottomBar`: Floating capsule with 6 equal-weight icons (`Back`, `Forward`, `Home`, `Menu`, `Downloads`, `Tabs`) and persistent velocity squash-and-stretch iOS 26 Liquid Glass Droplet forwarding real-time uniforms to `FrostedGlassView`.
+- `FrostedGlassView`: Optical frosted glass view retained for modal sheets (`DialogsAndScreens.kt`, `OnniVideoPlayerOverlay.kt`).
+- `SwipeableBottomBar`: Floating capsule with 6 equal-weight icons (`Back`, `Forward`, `Home`, `Menu`, `Downloads`, `Tabs`) and persistent velocity squash-and-stretch crystal-clear Liquid Glass Droplet.
 - `OutlinedSubtitleTextView`: Custom `AppCompatTextView` supporting `NONE`, `SHADOW`, and crisp outer-stroke `OUTLINE` edge styles with 5 edge colors (`BLACK`, `NAVY`, `PINK`, `CYAN`, `GOLD`) and multicolor gradient fill support.
 - `OnniVideoPlayerOverlay`: All-in-one Aloha Pro Video Player with crisp vector icons, largest-visible `<video>`/`<iframe>` expansion, 200ms `#onni-aloha-shield`, Pro-Grade Real 3D Spatial Surround Sound, Hybrid `subtitlecat.com`-only Auto English Subtitles (Direct -> Google fallback) with multi-version switcher, O(log N) binary-search instant seek sync + 100ms half-RTT + 0.35s lip-sync, per-tab + per-video fingerprint RAM cache, Dedicated 2-Finger Subtitle Adjust Mode, fine `±0.1s` / `±0.5s` subtitle delay stepper, centered `295dp` `ConstraintLayout` frosted 3-dots menu, MX-Player `40%`-`500%` zoom, `50dp x 176dp` vertical `#FF6B9E` sliders, and top-edge `2.0x ▸▸` speed pill (`10.0x`).
 - `SettingsActivity`: Milky translucent 2-column Bento Frosted Glass UI including **`Subtitle Style`** customizer and **`3D Sound Settings`** customizer.
-- `MainActivity`: True 3D perspective card `PageTransformer`, `cachedHomeBitmap`, `PixelCopy` thumbnails & flicker-free frame-paced ~24fps 1/4th-res live bottom-bar backdrop sampling, bounded `tabSubtitleCache`, Back/Forward navigation with start-page return, auto-loading lazy video thumbnails, ad/VAST/popup blocker, Chrome 131 Mobile UA, WebView inset padding synced to floating bars, and crash-proof fullscreen video host.
+- `MainActivity`: True 3D perspective card `PageTransformer`, `cachedHomeBitmap`, `PixelCopy` thumbnails & frame-paced ~24fps 1/4th-res webpage-only live bottom-bar backdrop sampling, bounded `tabSubtitleCache`, Back/Forward navigation with start-page return, auto-loading lazy video thumbnails, ad/VAST/popup blocker, Chrome 131 Mobile UA, WebView inset padding synced to floating bars, and crash-proof fullscreen video host.
 - `DialogsAndScreens`: In-window Tab Grid Overlay, milky Bento Frosted Glass History/Bookmarks/Downloads, Shield screen, compact Glass Menu, and Long-Press sheet.
 """,
 
@@ -881,7 +880,7 @@ jobs:
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent">
 
-            <com.onni.browser.FrostedGlassView
+            <com.example.liquidglass.LiquidGlassView
                 android:id="@+id/topOmnibarGlassBg"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent" />
@@ -1038,125 +1037,133 @@ jobs:
                 android:textStyle="bold" />
         </LinearLayout>
 
+        <ImageView
+            android:id="@+id/ivBottomLiveBackdrop"
+            android:layout_width="0dp"
+            android:layout_height="62dp"
+            android:layout_marginHorizontal="16dp"
+            android:layout_marginBottom="14dp"
+            android:clipToOutline="true"
+            android:contentDescription="@null"
+            android:elevation="11dp"
+            android:importantForAccessibility="no"
+            android:scaleType="centerCrop"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent" />
+
         <FrameLayout
             android:id="@+id/bottomCapsuleWrapper"
             android:layout_width="0dp"
             android:layout_height="62dp"
             android:layout_marginHorizontal="16dp"
             android:layout_marginBottom="14dp"
-            android:background="@drawable/bg_glass_pill"
+            android:background="@android:color/transparent"
             android:clipToOutline="true"
             android:elevation="12dp"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent">
 
-            <ImageView
-                android:id="@+id/ivBottomLiveBackdrop"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:contentDescription="@null"
-                android:importantForAccessibility="no"
-                android:scaleType="centerCrop" />
-
-            <com.onni.browser.FrostedGlassView
+            <com.example.liquidglass.LiquidGlassView
                 android:id="@+id/bottomCapsuleGlassBg"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent" />
+                android:layout_height="match_parent">
 
-            <com.onni.browser.SwipeableBottomBar
-                android:id="@+id/bottomNavBar"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:background="@android:color/transparent"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingHorizontal="6dp">
-
-                <ImageButton
-                    android:id="@+id/btnBack"
-                    android:layout_width="0dp"
+                <com.onni.browser.SwipeableBottomBar
+                    android:id="@+id/bottomNavBar"
+                    android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:layout_weight="1"
                     android:background="@android:color/transparent"
-                    android:contentDescription="Back"
-                    android:src="@drawable/ic_nav_back" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="6dp">
 
-                <ImageButton
-                    android:id="@+id/btnForward"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_weight="1"
-                    android:background="@android:color/transparent"
-                    android:contentDescription="Forward"
-                    android:src="@drawable/ic_nav_forward" />
+                    <ImageButton
+                        android:id="@+id/btnBack"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:background="@android:color/transparent"
+                        android:contentDescription="Back"
+                        android:src="@drawable/ic_nav_back" />
 
-                <ImageButton
-                    android:id="@+id/btnHome"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_weight="1"
-                    android:background="@android:color/transparent"
-                    android:contentDescription="Home"
-                    android:src="@drawable/ic_nav_home" />
+                    <ImageButton
+                        android:id="@+id/btnForward"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:background="@android:color/transparent"
+                        android:contentDescription="Forward"
+                        android:src="@drawable/ic_nav_forward" />
 
-                <FrameLayout
-                    android:id="@+id/btnMenu"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_weight="1"
-                    android:clickable="true"
-                    android:focusable="true">
+                    <ImageButton
+                        android:id="@+id/btnHome"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:background="@android:color/transparent"
+                        android:contentDescription="Home"
+                        android:src="@drawable/ic_nav_home" />
 
-                    <ImageView
-                        android:id="@+id/ivMenuIcon"
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
-                        android:layout_gravity="center"
-                        android:contentDescription="Menu"
-                        android:src="@drawable/ic_nav_menu" />
+                    <FrameLayout
+                        android:id="@+id/btnMenu"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:clickable="true"
+                        android:focusable="true">
 
-                    <View
-                        android:id="@+id/menuPinkDot"
-                        android:layout_width="8dp"
-                        android:layout_height="8dp"
-                        android:layout_gravity="center"
-                        android:layout_marginStart="11dp"
-                        android:layout_marginBottom="9dp"
-                        android:background="@drawable/bg_glass_pill"
-                        android:backgroundTint="#FF4D7D" />
-                </FrameLayout>
+                        <ImageView
+                            android:id="@+id/ivMenuIcon"
+                            android:layout_width="24dp"
+                            android:layout_height="24dp"
+                            android:layout_gravity="center"
+                            android:contentDescription="Menu"
+                            android:src="@drawable/ic_nav_menu" />
 
-                <ImageButton
-                    android:id="@+id/btnDownloads"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_weight="1"
-                    android:background="@android:color/transparent"
-                    android:contentDescription="Downloads"
-                    android:src="@drawable/ic_nav_download" />
+                        <View
+                            android:id="@+id/menuPinkDot"
+                            android:layout_width="8dp"
+                            android:layout_height="8dp"
+                            android:layout_gravity="center"
+                            android:layout_marginStart="11dp"
+                            android:layout_marginBottom="9dp"
+                            android:background="@drawable/bg_glass_pill"
+                            android:backgroundTint="#FF4D7D" />
+                    </FrameLayout>
 
-                <FrameLayout
-                    android:id="@+id/btnTabs"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_weight="1"
-                    android:clickable="true"
-                    android:focusable="true">
+                    <ImageButton
+                        android:id="@+id/btnDownloads"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:background="@android:color/transparent"
+                        android:contentDescription="Downloads"
+                        android:src="@drawable/ic_nav_download" />
 
-                    <TextView
-                        android:id="@+id/tvTabCount"
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
-                        android:layout_gravity="center"
-                        android:background="@drawable/bg_tab_counter_badge"
-                        android:gravity="center"
-                        android:text="1"
-                        android:textColor="#F5F7FA"
-                        android:textSize="11sp"
-                        android:textStyle="bold" />
-                </FrameLayout>
-            </com.onni.browser.SwipeableBottomBar>
+                    <FrameLayout
+                        android:id="@+id/btnTabs"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:clickable="true"
+                        android:focusable="true">
+
+                        <TextView
+                            android:id="@+id/tvTabCount"
+                            android:layout_width="24dp"
+                            android:layout_height="24dp"
+                            android:layout_gravity="center"
+                            android:background="@drawable/bg_tab_counter_badge"
+                            android:gravity="center"
+                            android:text="1"
+                            android:textColor="#F5F7FA"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                    </FrameLayout>
+                </com.onni.browser.SwipeableBottomBar>
+            </com.example.liquidglass.LiquidGlassView>
         </FrameLayout>
     </androidx.constraintlayout.widget.ConstraintLayout>
 
@@ -3630,9 +3637,9 @@ class SplashActivity : AppCompatActivity() {
     "app/src/main/java/com/onni/browser/SwipeableBottomBar.kt": """/**
  * File: app/src/main/java/com/onni/browser/SwipeableBottomBar.kt
  * Project: Onni Browser (com.onni.browser)
- * Purpose: iOS 26 Liquid Glass bottom bar with persistent resting droplet,
- *          squash-and-stretch velocity spring physics, real-time AGSL lens
- *          uniform forwarding, cyan-white caustics, and Menu swipe-up gesture.
+ * Purpose: iOS 26 Liquid Glass bottom bar with persistent resting crystal-clear
+ *          droplet, squash-and-stretch velocity spring physics, crisp thin
+ *          specular rim, and Menu swipe-up gesture.
  */
 package com.onni.browser
 
@@ -3641,7 +3648,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.util.AttributeSet
@@ -3664,7 +3670,6 @@ class SwipeableBottomBar @JvmOverloads constructor(
 ) : LinearLayout(context, attrs, defStyleAttr) {
 
     var onMenuSwipeUp: (() -> Unit)? = null
-    var onLensUpdated: ((cx: Float, halfW: Float, halfH: Float, active: Float) -> Unit)? = null
 
     private val density = resources.displayMetrics.density
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
@@ -3683,10 +3688,9 @@ class SwipeableBottomBar @JvmOverloads constructor(
 
     private val lensRect = RectF()
     private val lensFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val lensCausticPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val lensRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.4f * density
+        strokeWidth = 1.15f * density
     }
 
     private val hoverCyan = Color.parseColor("#4DD0E1")
@@ -3700,21 +3704,10 @@ class SwipeableBottomBar @JvmOverloads constructor(
         updateMagnification(-1)
     }
 
-    private fun dispatchLensUniforms() {
-        val baseW = 54f * density
-        val baseH = 44f * density
-        val heightBoost = 1.0f + (0.18f * lensActive)
-        val halfW = (baseW * lensScaleX) * 0.5f
-        val halfH = (baseH * lensScaleY * heightBoost) * 0.5f
-        val cx = if (lensCenterX > 0f) lensCenterX else centerXForIndex(selectedIndex)
-        onLensUpdated?.invoke(cx, halfW, halfH, lensActive)
-    }
-
     private val lensXProp = object : FloatPropertyCompat<SwipeableBottomBar>("lensX") {
         override fun getValue(bar: SwipeableBottomBar): Float = bar.lensCenterX
         override fun setValue(bar: SwipeableBottomBar, value: Float) {
             bar.lensCenterX = value
-            bar.dispatchLensUniforms()
             bar.invalidate()
         }
     }
@@ -3723,7 +3716,6 @@ class SwipeableBottomBar @JvmOverloads constructor(
         override fun getValue(bar: SwipeableBottomBar): Float = bar.lensActive
         override fun setValue(bar: SwipeableBottomBar, value: Float) {
             bar.lensActive = value.coerceIn(0f, 1f)
-            bar.dispatchLensUniforms()
             bar.invalidate()
         }
     }
@@ -3732,7 +3724,6 @@ class SwipeableBottomBar @JvmOverloads constructor(
         override fun getValue(bar: SwipeableBottomBar): Float = bar.lensScaleX
         override fun setValue(bar: SwipeableBottomBar, value: Float) {
             bar.lensScaleX = value
-            bar.dispatchLensUniforms()
             bar.invalidate()
         }
     }
@@ -3741,7 +3732,6 @@ class SwipeableBottomBar @JvmOverloads constructor(
         override fun getValue(bar: SwipeableBottomBar): Float = bar.lensScaleY
         override fun setValue(bar: SwipeableBottomBar, value: Float) {
             bar.lensScaleY = value
-            bar.dispatchLensUniforms()
             bar.invalidate()
         }
     }
@@ -3791,7 +3781,6 @@ class SwipeableBottomBar @JvmOverloads constructor(
             springScaleY.animateToFinalPosition(1.0f)
         } else {
             lensCenterX = targetX
-            dispatchLensUniforms()
             invalidate()
         }
         updateMagnification(-1)
@@ -3801,7 +3790,6 @@ class SwipeableBottomBar @JvmOverloads constructor(
         super.onSizeChanged(w, h, oldw, oldh)
         if (w > 0 && childCount > 0) {
             lensCenterX = centerXForIndex(selectedIndex.coerceIn(0, childCount - 1))
-            dispatchLensUniforms()
         }
     }
 
@@ -3972,26 +3960,16 @@ class SwipeableBottomBar @JvmOverloads constructor(
             val r = (pillH / 2f).coerceAtLeast(18f * density)
 
             val visualIntensity = 0.56f + (0.44f * lensActive)
-            val fillAlpha = (0x38 * visualIntensity).toInt().coerceIn(22, 82)
-            lensFillPaint.color = Color.argb(fillAlpha, 255, 255, 255)
-
-            lensCausticPaint.shader = RadialGradient(
-                cx, top + pillH * 0.28f,
-                pillW * 0.72f,
-                Color.argb((74 * visualIntensity).toInt().coerceIn(0, 96), 77, 208, 225),
-                Color.TRANSPARENT,
-                Shader.TileMode.CLAMP
-            )
+            lensFillPaint.color = Color.argb((12 * visualIntensity).toInt().coerceIn(0, 20), 255, 255, 255)
 
             lensRimPaint.shader = LinearGradient(
                 left, top, left, top + pillH,
-                Color.argb((225 * visualIntensity).toInt().coerceIn(100, 240), 255, 255, 255),
-                Color.argb((84 * visualIntensity).toInt().coerceIn(36, 120), 255, 255, 255),
+                Color.argb((215 * visualIntensity).toInt().coerceIn(90, 235), 255, 255, 255),
+                Color.argb((68 * visualIntensity).toInt().coerceIn(28, 100), 255, 255, 255),
                 Shader.TileMode.CLAMP
             )
 
             canvas.drawRoundRect(lensRect, r, r, lensFillPaint)
-            canvas.drawRoundRect(lensRect, r, r, lensCausticPaint)
             canvas.drawRoundRect(lensRect, r, r, lensRimPaint)
         }
         super.onDraw(canvas)
@@ -7488,6 +7466,7 @@ import androidx.dynamicanimation.animation.SpringForce
 import androidx.recyclerview.widget.LinearSmoothScroller
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
+import com.example.liquidglass.GlassMaterial
 import com.onni.browser.databinding.ActivityMainBinding
 import com.onni.browser.databinding.ItemBrowserTabBinding
 import java.io.ByteArrayInputStream
@@ -7680,7 +7659,7 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    // Frame-paced ~24fps non-overlapping PixelCopy scheduler during scrolling/dragging
+    // Frame-paced ~24fps non-overlapping backdrop capture scheduler during scrolling/dragging
     private fun requestFramePacedBackdropCapture() {
         if (currentTab()?.isStartPage == true) return
         if (isBackdropCaptureInFlight) {
@@ -7704,7 +7683,8 @@ class MainActivity : AppCompatActivity() {
         backdropHandler.postDelayed(backdropCaptureRunnable, delayMs)
     }
 
-    // Zero-Flicker 1/4th-res PixelCopy live backdrop bridge (NEVER hides bottomCapsuleWrapper)
+    // Zero-self-capture 1/4th-res backdrop bridge: samples ONLY the webpage/ViewPager
+    // area directly behind bottomCapsuleWrapper (never the window overlay containing the bar).
     private fun captureBottomBarBackdrop() {
         if (isVideoOverlayActive || barsHidden || isBackdropCaptureInFlight) return
         val capsule = binding.bottomCapsuleWrapper
@@ -7730,50 +7710,47 @@ class MainActivity : AppCompatActivity() {
                     val targetH = (capsule.height / 4).coerceAtLeast(16)
                     val scaled = Bitmap.createScaledBitmap(cropped, targetW, targetH, true)
                     if (scaled != cropped) cropped.recycle()
-                    val blurred = GlassBlurHelper.lightStackBlur(scaled, 2)
+                    val blurred = GlassBlurHelper.lightStackBlur(scaled, 3)
                     binding.ivBottomLiveBackdrop.setImageBitmap(blurred)
-                    binding.bottomCapsuleGlassBg.setLiveBackdrop(blurred, isExactRegion = true)
                 } catch (_: Exception) {
                 }
             }
             return
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            try {
-                isBackdropCaptureInFlight = true
-                lastBackdropCaptureMs = System.currentTimeMillis()
-                val loc = IntArray(2)
-                capsule.getLocationInWindow(loc)
-                val rect = Rect(loc[0], loc[1], loc[0] + capsule.width, loc[1] + capsule.height)
-                val bmpW = (capsule.width / 4).coerceAtLeast(16)
-                val bmpH = (capsule.height / 4).coerceAtLeast(16)
-                val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
-
-                // Zero-flicker: NEVER toggle capsule.alpha = 0f during PixelCopy
-                PixelCopy.request(
-                    window,
-                    rect,
-                    bmp,
-                    { copyResult ->
-                        isBackdropCaptureInFlight = false
-                        if (copyResult == PixelCopy.SUCCESS) {
-                            val blurred = GlassBlurHelper.lightStackBlur(bmp, 2)
-                            binding.ivBottomLiveBackdrop.setImageBitmap(blurred)
-                            binding.bottomCapsuleGlassBg.setLiveBackdrop(blurred, isExactRegion = true)
-                        } else {
-                            bmp.recycle()
-                        }
-                        if (pendingScrollCapture) {
-                            pendingScrollCapture = false
-                            scheduleBottomBarBackdropCapture(42L)
-                        }
-                    },
-                    backdropHandler
-                )
-            } catch (_: Exception) {
+        try {
+            isBackdropCaptureInFlight = true
+            lastBackdropCaptureMs = System.currentTimeMillis()
+            val sourceView: View = currentWebView() ?: binding.tabViewPager
+            if (sourceView.width <= 0 || sourceView.height <= 0) {
                 isBackdropCaptureInFlight = false
+                return
+            }
+
+            val capsuleLoc = IntArray(2)
+            val sourceLoc = IntArray(2)
+            capsule.getLocationOnScreen(capsuleLoc)
+            sourceView.getLocationOnScreen(sourceLoc)
+
+            val relLeft = (capsuleLoc[0] - sourceLoc[0]).toFloat()
+            val relTop = (capsuleLoc[1] - sourceLoc[1]).toFloat()
+
+            val bmpW = (capsule.width / 4).coerceAtLeast(16)
+            val bmpH = (capsule.height / 4).coerceAtLeast(16)
+            val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            canvas.scale(bmpW.toFloat() / capsule.width.toFloat(), bmpH.toFloat() / capsule.height.toFloat())
+            canvas.translate(-relLeft, -relTop)
+            sourceView.draw(canvas)
+
+            val blurred = GlassBlurHelper.lightStackBlur(bmp, 3)
+            binding.ivBottomLiveBackdrop.setImageBitmap(blurred)
+        } catch (_: Exception) {
+        } finally {
+            isBackdropCaptureInFlight = false
+            if (pendingScrollCapture) {
                 pendingScrollCapture = false
+                scheduleBottomBarBackdropCapture(42L)
             }
         }
     }
@@ -7836,6 +7813,7 @@ class MainActivity : AppCompatActivity() {
         isVideoOverlayActive = true
         binding.videoPlayingPill.visibility = View.GONE
         binding.topUrlBar.visibility = View.GONE
+        binding.ivBottomLiveBackdrop.visibility = View.GONE
         binding.bottomCapsuleWrapper.visibility = View.GONE
         binding.fullscreenVideoContainer.removeAllViews()
         val overlay = OnniVideoPlayerOverlay(
@@ -7977,20 +7955,34 @@ class MainActivity : AppCompatActivity() {
         binding.tabViewPager.setBackgroundColor(t.backgroundColor)
         binding.pageProgressBar.progressTintList = ColorStateList.valueOf(t.accentGlowColor)
 
-        binding.topOmnibarGlassBg.glassMode = FrostedGlassView.GlassMode.OMNIBAR
-        binding.topOmnibarGlassBg.cornerRadiusPx = 24f * density
-        binding.topOmnibarGlassBg.refreshTheme()
+        val omnibarOutline = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                outline.setRoundRect(0, 0, view.width, view.height, 24f * density)
+            }
+        }
+        binding.topUrlBar.outlineProvider = omnibarOutline
+        binding.topUrlBar.clipToOutline = true
+        binding.topOmnibarGlassBg.apply {
+            material = GlassMaterial.CLEAR
+            cornerRadius = 24f * density
+            useShaderPipeline = true
+        }
 
-        binding.bottomCapsuleWrapper.outlineProvider = object : ViewOutlineProvider() {
+        val capsuleOutline = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
                 outline.setRoundRect(0, 0, view.width, view.height, 31f * density)
             }
         }
+        binding.ivBottomLiveBackdrop.outlineProvider = capsuleOutline
+        binding.ivBottomLiveBackdrop.clipToOutline = true
+        binding.bottomCapsuleWrapper.outlineProvider = capsuleOutline
         binding.bottomCapsuleWrapper.clipToOutline = true
 
-        binding.bottomCapsuleGlassBg.glassMode = FrostedGlassView.GlassMode.CAPSULE
-        binding.bottomCapsuleGlassBg.cornerRadiusPx = 31f * density
-        binding.bottomCapsuleGlassBg.refreshTheme()
+        binding.bottomCapsuleGlassBg.apply {
+            material = GlassMaterial.CLEAR
+            cornerRadius = 31f * density
+            useShaderPipeline = true
+        }
     }
 
     private fun extractCleanDomain(url: String): String {
@@ -8077,6 +8069,10 @@ class MainActivity : AppCompatActivity() {
 
         SpringAnimation(binding.topUrlBar, SpringAnimation.TRANSLATION_Y, topTarget).apply {
             spring = SpringForce(topTarget).apply { dampingRatio = 0.85f; stiffness = 360f }
+            start()
+        }
+        SpringAnimation(binding.ivBottomLiveBackdrop, SpringAnimation.TRANSLATION_Y, bottomTarget).apply {
+            spring = SpringForce(bottomTarget).apply { dampingRatio = 0.85f; stiffness = 360f }
             start()
         }
         SpringAnimation(binding.bottomCapsuleWrapper, SpringAnimation.TRANSLATION_Y, bottomTarget).apply {
@@ -8266,6 +8262,7 @@ class MainActivity : AppCompatActivity() {
             isVideoOverlayActive = true
             binding.videoPlayingPill.visibility = View.GONE
             binding.topUrlBar.visibility = View.GONE
+            binding.ivBottomLiveBackdrop.visibility = View.GONE
             binding.bottomCapsuleWrapper.visibility = View.GONE
             binding.fullscreenVideoContainer.removeAllViews()
             val overlay = OnniVideoPlayerOverlay(
@@ -8295,6 +8292,7 @@ class MainActivity : AppCompatActivity() {
             binding.fullscreenVideoContainer.visibility = View.GONE
             binding.fullscreenVideoContainer.removeAllViews()
             binding.mainRoot.visibility = View.VISIBLE
+            binding.ivBottomLiveBackdrop.visibility = View.VISIBLE
             binding.bottomCapsuleWrapper.visibility = View.VISIBLE
             isVideoOverlayActive = false
             customVideoView = null
@@ -8403,9 +8401,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupBottomBar() {
-        binding.bottomNavBar.onLensUpdated = { cx, halfW, halfH, active ->
-            binding.bottomCapsuleGlassBg.updateLensUniforms(cx, halfW, halfH, active)
-        }
         binding.bottomNavBar.onMenuSwipeUp = {
             hideKeyboardAndClearFocus()
             binding.menuPinkDot.visibility = View.GONE
