@@ -7,15 +7,17 @@ Purpose: 100% self-contained generator creating a complete, zero-error Android
          with Velocity-Stretch Liquid Glass Bottom Lens, unified single-thumb
          LiquidGlowSwitch, zero-flash in-window Tab Grid Overlay with 3D Hero
          expansion, zero-lag 60fps edge-swipe new-tab creation, milky translucent
-         2-column Bento Frosted Glass UI for Settings (with Subtitle Style
-         Customizer), History, Bookmarks & Downloads, and All-In-One Aloha Pro
-         Video Player (OnniVideoPlayerOverlay) with crisp vector HUD, Pro-Grade
-         Real 3D Spatial Surround Sound (active audioSessionId + Virtualizer +
-         DynamicsProcessing/Equalizer + BassBoost), Auto English Subtitles
-         (invisible 1x1 WebView Google + subtitlecat strictly English-only,
-         RAM-only per-tab cache), largest-visible iframe expansion, MX-Player
-         40%-500% zoom, 50dp x 176dp vertical pink-fill sliders, and top-edge
-         2.0x ▸▸ speed pill up to 10.0x.
+         2-column Bento Frosted Glass UI for Settings (with Subtitle Style &
+         3D Sound Settings Customizers), History, Bookmarks & Downloads, and
+         All-In-One Aloha Pro Video Player (OnniVideoPlayerOverlay) with crisp
+         vector HUD, Pro-Grade Real 3D Spatial Surround Sound (active
+         audioSessionId + Virtualizer + PresetReverb + DynamicsProcessing/
+         Equalizer + BassBoost + live 3D Sound Settings popup), Auto English
+         Subtitles (invisible 1x1 WebView DuckDuckGo -> Bing -> Google +
+         subtitlecat auto-translate clicker strictly English-only, RAM-only
+         per-tab cache), largest-visible iframe expansion, MX-Player 40%-500%
+         zoom, 50dp x 176dp vertical pink-fill sliders, and top-edge 2.0x ▸▸
+         speed pill up to 10.0x.
 """
 
 from pathlib import Path
@@ -34,8 +36,8 @@ FILES: dict[str, str] = {
 ## Architecture
 - `LiquidGlowSwitch`: Unified single-thumb dark-frosted pill toggle (`58dp x 32dp`, `16dp` radius) with a single rounded-square frosted glass thumb (`28dp x 28dp`, `9dp` radius) driven by `SpringAnimation`.
 - `SwipeableBottomBar`: Floating capsule with velocity-stretching `56dp x 44dp` frosted glass Liquid Lens.
-- `OnniVideoPlayerOverlay`: All-in-one Aloha Pro Video Player with crisp vector icons, largest-visible `<video>`/`<iframe>` expansion, 200ms `#onni-aloha-shield`, Pro-Grade Real 3D Spatial Surround Sound (active `audioSessionId` + `Virtualizer` + `DynamicsProcessing` 10-band EQ/Limiter on API 28+ with `Equalizer` + `BassBoost` fallback, zero Web Audio mute), Auto English Subtitles via invisible 1x1 WebView Google search + `subtitlecat.com` (strictly English-only with CJK/Arabic Unicode filter, RAM-only per-tab cache), subtitle delay stepper (`-0.5s` / `Reset` / `+0.5s`), user-customized subtitle styling (size, weight, White/Yellow/Cyan/Multicolor gradient), centered `295dp` `ConstraintLayout` frosted 3-dots menu (zero empty bottom box), MX-Player `40%`-`500%` zoom, `50dp x 176dp` vertical `#FF6B9E` sliders, and top-edge `2.0x ▸▸` speed pill (`10.0x`).
-- `SettingsActivity`: Milky translucent 2-column Bento Frosted Glass UI including **`Subtitle Style`** customizer with live preview.
+- `OnniVideoPlayerOverlay`: All-in-one Aloha Pro Video Player with crisp vector icons, largest-visible `<video>`/`<iframe>` expansion, 200ms `#onni-aloha-shield`, Pro-Grade Real 3D Spatial Surround Sound (active `audioSessionId` + `Virtualizer` + subtle `PresetReverb` + `DynamicsProcessing` 10-band EQ/Limiter on API 28+ with `Equalizer` + `BassBoost` fallback + live 3D Sound Settings popup with Cinema/Voice/360° presets), Auto English Subtitles via invisible 1x1 WebView DuckDuckGo/Bing/Google search + `subtitlecat.com` auto-translate clicker (strictly English-only with CJK/Arabic Unicode filter, RAM-only per-tab cache), subtitle delay stepper (`-0.5s` / `Reset` / `+0.5s`), user-customized subtitle styling (size, weight, White/Yellow/Cyan/Multicolor gradient), centered `295dp` `ConstraintLayout` frosted 3-dots menu, MX-Player `40%`-`500%` zoom, `50dp x 176dp` vertical `#FF6B9E` sliders, and top-edge `2.0x ▸▸` speed pill (`10.0x`).
+- `SettingsActivity`: Milky translucent 2-column Bento Frosted Glass UI including **`Subtitle Style`** customizer with live preview and **`3D Sound Settings`** customizer with presets and sliders.
 - `MainActivity`: True 3D perspective card `PageTransformer`, `cachedHomeBitmap`, `PixelCopy` thumbnails, in-memory `tabSubtitleCache`, ad/VAST/popup blocker, Chrome 131 Mobile UA, and crash-proof fullscreen video host.
 - `DialogsAndScreens`: In-window Tab Grid Overlay, milky Bento Frosted Glass History/Bookmarks/Downloads, Shield screen, Glass Menu, and Long-Press sheet.
 """,
@@ -1789,6 +1791,51 @@ jobs:
                         android:textSize="22sp" />
                 </LinearLayout>
 
+                <!-- 3D Sound Settings Tile -->
+                <LinearLayout
+                    android:id="@+id/row3dSoundSettings"
+                    android:layout_width="match_parent"
+                    android:layout_height="68dp"
+                    android:layout_marginTop="8dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="16dp">
+                    <ImageView
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:src="@drawable/ic_player_audio3d"
+                        app:tint="#FFFFFF" />
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="3D Sound Settings"
+                            android:textColor="#FFFFFF"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+                        <TextView
+                            android:id="@+id/tv3dSoundSummary"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Width 85% • Voice 70% • Bass 65%"
+                            android:textColor="#CCFFFFFF"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="›"
+                        android:textColor="#CCFFFFFF"
+                        android:textSize="22sp" />
+                </LinearLayout>
+
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -2094,7 +2141,10 @@ data class BrowserSettings(
     val popupsBlockedCount: Int = 0,
     val subtitleSizeSp: Int = 16,
     val subtitleBold: Boolean = true,
-    val subtitleColorMode: String = "WHITE"
+    val subtitleColorMode: String = "WHITE",
+    val spatial3dWidth: Int = 85,
+    val spatial3dVoiceClarity: Int = 70,
+    val spatial3dBass: Int = 65
 )
 """,
 
@@ -2144,7 +2194,10 @@ class BrowserStorage(context: Context) {
         popupsBlockedCount = prefs.getInt(KEY_POPUPS_COUNT, 0),
         subtitleSizeSp = prefs.getInt(KEY_SUBTITLE_SIZE_SP, 16).coerceIn(12, 28),
         subtitleBold = prefs.getBoolean(KEY_SUBTITLE_BOLD, true),
-        subtitleColorMode = prefs.getString(KEY_SUBTITLE_COLOR_MODE, "WHITE") ?: "WHITE"
+        subtitleColorMode = prefs.getString(KEY_SUBTITLE_COLOR_MODE, "WHITE") ?: "WHITE",
+        spatial3dWidth = prefs.getInt(KEY_3D_WIDTH, 85).coerceIn(0, 100),
+        spatial3dVoiceClarity = prefs.getInt(KEY_3D_VOICE, 70).coerceIn(0, 100),
+        spatial3dBass = prefs.getInt(KEY_3D_BASS, 65).coerceIn(0, 100)
     )
 
     fun saveSettings(s: BrowserSettings) {
@@ -2161,6 +2214,9 @@ class BrowserStorage(context: Context) {
             .putInt(KEY_SUBTITLE_SIZE_SP, s.subtitleSizeSp.coerceIn(12, 28))
             .putBoolean(KEY_SUBTITLE_BOLD, s.subtitleBold)
             .putString(KEY_SUBTITLE_COLOR_MODE, s.subtitleColorMode)
+            .putInt(KEY_3D_WIDTH, s.spatial3dWidth.coerceIn(0, 100))
+            .putInt(KEY_3D_VOICE, s.spatial3dVoiceClarity.coerceIn(0, 100))
+            .putInt(KEY_3D_BASS, s.spatial3dBass.coerceIn(0, 100))
             .apply()
     }
 
@@ -2310,6 +2366,9 @@ class BrowserStorage(context: Context) {
         private const val KEY_SUBTITLE_SIZE_SP = "subtitle_size_sp"
         private const val KEY_SUBTITLE_BOLD = "subtitle_bold"
         private const val KEY_SUBTITLE_COLOR_MODE = "subtitle_color_mode"
+        private const val KEY_3D_WIDTH = "spatial_3d_width"
+        private const val KEY_3D_VOICE = "spatial_3d_voice_clarity"
+        private const val KEY_3D_BASS = "spatial_3d_bass"
         private const val KEY_SITE_HISTORY = "site_history_json"
         private const val KEY_VIDEO_HISTORY = "video_history_json"
         private const val KEY_BOOKMARKS = "bookmarks_json"
@@ -3557,13 +3616,15 @@ class SwipeableBottomBar @JvmOverloads constructor(
  *          2. Largest-visible <video>/<iframe> expansion (ignores 0x0 dummy tags)
  *             with zero black screen & crash-proof zoomContainer.
  *          3. Pro-Grade Real 3D Spatial Surround Sound (active audioSessionId +
- *             Virtualizer + API 28+ 10-band DynamicsProcessing EQ/MBC/Limiter
- *             + Equalizer/BassBoost fallback, zero Web Audio mute, zero Reverb).
+ *             Virtualizer + PresetReverb SMALLROOM + API 28+ 10-band
+ *             DynamicsProcessing EQ/MBC/Limiter postGain=0 + Equalizer/BassBoost
+ *             fallback + safe same-origin Haas stereo widener + live 3D Sound
+ *             Settings popup with Cinema/Voice/360° presets).
  *          4. In-Memory (RAM-Only) Tab-Persistent Auto English Subtitles via
- *             invisible 1x1 WebView Google search + subtitlecat.com (strictly
- *             English-only filter with CJK/Arabic Unicode validation), live
- *             delay stepper (-0.5s / Reset / +0.5s), and user-customized size,
- *             weight & color (White/Yellow/Cyan/Multicolor gradient).
+ *             invisible 1x1 WebView DuckDuckGo -> Bing -> Google search +
+ *             subtitlecat.com auto-translate clicker (strictly English-only
+ *             filter with CJK/Arabic Unicode validation), live delay stepper
+ *             (-0.5s / Reset / +0.5s), and user-customized size, weight & color.
  *          5. Centered 295dp ConstraintLayout frosted 3-dots menu with zero
  *             empty bottom box.
  *          6. 50dp x 176dp vertical #FF6B9E Brightness/Volume sliders (0% empty
@@ -3586,6 +3647,7 @@ import android.media.AudioManager
 import android.media.audiofx.BassBoost
 import android.media.audiofx.DynamicsProcessing
 import android.media.audiofx.Equalizer
+import android.media.audiofx.PresetReverb
 import android.media.audiofx.Virtualizer
 import android.os.Build
 import android.os.Handler
@@ -3665,9 +3727,10 @@ class OnniVideoPlayerOverlay(
     private var isBackgroundPlay = false
     private var isScreenLocked = false
 
-    // Pro-Grade Real 3D Spatial Surround Sound state (no Web Audio JS, no cheap PresetReverb)
+    // Pro-Grade Real 3D Spatial Surround Sound state
     private var is3dSurroundOn = false
     private var virtualizer: Virtualizer? = null
+    private var presetReverb: PresetReverb? = null
     private var dynamicsProcessing: DynamicsProcessing? = null
     private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null
@@ -3734,16 +3797,26 @@ class OnniVideoPlayerOverlay(
     private val delayStepperPill: LinearLayout
     private val tvDelayStepperValue: TextView
 
-    // Centered frosted glass 3-dots menu card (ConstraintLayout, zero empty bottom box)
+    // Centered frosted glass 3-dots menu card
     private val menuBackdrop: FrameLayout
     private val tvSubtitleValue: TextView
     private val tvDelayValue: TextView
     private val tvAudio3dValue: TextView
+    private val tv3dSettingsMenuValue: TextView
     private val tvMirrorValue: TextView
     private val tvAspectValue: TextView
     private val tvResetZoomValue: TextView
     private val tvSpeedValue: TextView
     private val tvBgPlayValue: TextView
+
+    // Live 3D Sound Settings frosted popup card
+    private val sound3dBackdrop: FrameLayout
+    private val tv3dWidthLabel: TextView
+    private val tv3dVoiceLabel: TextView
+    private val tv3dBassLabel: TextView
+    private val seek3dWidth: SeekBar
+    private val seek3dVoice: SeekBar
+    private val seek3dBass: SeekBar
 
     // Thick vertical pink-fill pills (50dp x 176dp, 25dp radius, #D914161D)
     private val brightnessPill: FrameLayout
@@ -4286,6 +4359,7 @@ class OnniVideoPlayerOverlay(
         actionCapsule.addView(iconAction(R.drawable.ic_player_mirror) { toggleMirrorVideo() })
         actionCapsule.addView(iconAction(R.drawable.ic_player_more) {
             tvResetZoomValue.text = "${(zoomScale * 100f).roundToInt()}%"
+            tv3dSettingsMenuValue.text = "${storage.getSettings().spatial3dWidth}% ›"
             menuBackdrop.visibility = View.VISIBLE
             handler.removeCallbacks(hideControlsRunnable)
         })
@@ -4361,7 +4435,7 @@ class OnniVideoPlayerOverlay(
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 background = GlassBlurHelper.buildGlassPressDrawable(14f * density)
-                setPadding((8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt())
+                setPadding((8 * density).toInt(), (9 * density).toInt(), (8 * density).toInt(), (9 * density).toInt())
                 setOnClickListener {
                     performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     onClick()
@@ -4388,6 +4462,16 @@ class OnniVideoPlayerOverlay(
             delayStepperPill.visibility = View.VISIBLE
         }
         tvAudio3dValue = addMenuRow(R.drawable.ic_player_audio3d, "3D Surround Sound", "OFF") { toggle3dSurroundSound() }
+        tv3dSettingsMenuValue = addMenuRow(
+            R.drawable.ic_player_audio3d,
+            "3D Sound Settings",
+            "${storage.getSettings().spatial3dWidth}% ›"
+        ) {
+            menuBackdrop.visibility = View.GONE
+            sync3dPopupSlidersFromStorage()
+            sound3dBackdrop.visibility = View.VISIBLE
+            handler.removeCallbacks(hideControlsRunnable)
+        }
         tvMirrorValue = addMenuRow(R.drawable.ic_player_mirror, "Mirror / Flip Video", "OFF") { toggleMirrorVideo() }
         tvAspectValue = addMenuRow(R.drawable.ic_player_pip, "Aspect Ratio / Fit", "Fit") { cycleAspectRatio() }
         tvResetZoomValue = addMenuRow(R.drawable.ic_player_rotate, "Reset Zoom", "100%") {
@@ -4422,6 +4506,162 @@ class OnniVideoPlayerOverlay(
         menuConstraint.addView(glassMenuCard)
         menuBackdrop.addView(menuConstraint)
         addView(menuBackdrop)
+
+        // Compact Live 3D Sound Settings Frosted Popup (295dp wide, ConstraintLayout + #FF6B9E SeekBars)
+        sound3dBackdrop = FrameLayout(activity).apply {
+            setBackgroundColor(Color.parseColor("#55000000"))
+            visibility = View.GONE
+            isClickable = true
+            isFocusable = true
+            elevation = 18f * density
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+            setOnClickListener {
+                visibility = View.GONE
+                scheduleHideControls()
+            }
+        }
+        val s3dContentId = View.generateViewId()
+        val s3dConstraint = ConstraintLayout(activity).apply {
+            layoutParams = LayoutParams((295 * density).toInt(), LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+            isClickable = true
+            isFocusable = true
+        }
+        val s3dFrosted = FrostedGlassView(activity).apply {
+            glassMode = FrostedGlassView.GlassMode.SHEET
+            cornerRadiusPx = 24f * density
+            refreshTheme()
+            layoutParams = ConstraintLayout.LayoutParams(0, 0).apply {
+                topToTop = s3dContentId
+                bottomToBottom = s3dContentId
+                startToStart = s3dContentId
+                endToEnd = s3dContentId
+            }
+        }
+        val s3dCard = LinearLayout(activity).apply {
+            id = s3dContentId
+            orientation = LinearLayout.VERTICAL
+            background = frostedGlassBg("#B3181B24", 24f, "#4DFFFFFF")
+            setPadding((18 * density).toInt(), (14 * density).toInt(), (18 * density).toInt(), (14 * density).toInt())
+            layoutParams = ConstraintLayout.LayoutParams(
+                ConstraintLayout.LayoutParams.MATCH_CONSTRAINT,
+                ConstraintLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topToTop = ConstraintLayout.LayoutParams.PARENT_ID
+                bottomToBottom = ConstraintLayout.LayoutParams.PARENT_ID
+                startToStart = ConstraintLayout.LayoutParams.PARENT_ID
+                endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
+            }
+        }
+        s3dCard.addView(TextView(activity).apply {
+            text = "3D Sound Settings"
+            textSize = 16f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER_HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = (10 * density).toInt()
+            }
+        })
+
+        // Preset pills: Cinema, Voice, 360°
+        val presetRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = (12 * density).toInt()
+            }
+        }
+        fun makePresetPill(label: String, w: Int, v: Int, b: Int) = TextView(activity).apply {
+            text = label
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = frostedGlassBg("#33FFFFFF", 16f, "#66FFFFFF")
+            setPadding((6 * density).toInt(), (7 * density).toInt(), (6 * density).toInt(), (7 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                setMargins((3 * density).toInt(), 0, (3 * density).toInt(), 0)
+            }
+            setOnClickListener {
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                seek3dWidth.progress = w
+                seek3dVoice.progress = v
+                seek3dBass.progress = b
+                saveAndApply3dLive(w, v, b)
+            }
+        }
+        presetRow.addView(makePresetPill("Cinema", 85, 65, 80))
+        presetRow.addView(makePresetPill("Voice", 55, 95, 35))
+        presetRow.addView(makePresetPill("360°", 100, 70, 75))
+        s3dCard.addView(presetRow)
+
+        fun buildPinkSlider(title: String, initialVal: Int, onChange: (Int) -> Unit): Pair<TextView, SeekBar> {
+            val label = TextView(activity).apply {
+                text = "$title: $initialVal%"
+                textSize = 12f
+                setTextColor(Color.parseColor("#E6FFFFFF"))
+            }
+            val sb = SeekBar(activity).apply {
+                max = 100
+                progress = initialVal.coerceIn(0, 100)
+                progressDrawable = ContextCompat.getDrawable(activity, R.drawable.bg_seekbar_track_pink)
+                thumb = ContextCompat.getDrawable(activity, R.drawable.bg_seekbar_thumb_pink)
+                splitTrack = false
+                layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = (8 * density).toInt()
+                }
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                        label.text = "$title: $p%"
+                        if (fromUser) onChange(p)
+                    }
+                    override fun onStartTrackingTouch(s: SeekBar?) {}
+                    override fun onStopTrackingTouch(s: SeekBar?) {}
+                })
+            }
+            s3dCard.addView(label)
+            s3dCard.addView(sb)
+            return label to sb
+        }
+
+        val initS = storage.getSettings()
+        val (lw, sw) = buildPinkSlider("3D Width", initS.spatial3dWidth) {
+            saveAndApply3dLive(it, seek3dVoice.progress, seek3dBass.progress)
+        }
+        val (lv, sv) = buildPinkSlider("Voice Clarity", initS.spatial3dVoiceClarity) {
+            saveAndApply3dLive(seek3dWidth.progress, it, seek3dBass.progress)
+        }
+        val (lb, sb) = buildPinkSlider("Bass Punch", initS.spatial3dBass) {
+            saveAndApply3dLive(seek3dWidth.progress, seek3dVoice.progress, it)
+        }
+        tv3dWidthLabel = lw; seek3dWidth = sw
+        tv3dVoiceLabel = lv; seek3dVoice = sv
+        tv3dBassLabel = lb; seek3dBass = sb
+
+        s3dCard.addView(TextView(activity).apply {
+            text = "Done"
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.BLACK)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                cornerRadius = 18f * density
+                setColor(pinkAccent)
+            }
+            setPadding(0, (9 * density).toInt(), 0, (9 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = (6 * density).toInt()
+            }
+            setOnClickListener {
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                sound3dBackdrop.visibility = View.GONE
+                scheduleHideControls()
+            }
+        })
+
+        s3dConstraint.addView(s3dFrosted)
+        s3dConstraint.addView(s3dCard)
+        sound3dBackdrop.addView(s3dConstraint)
+        addView(sound3dBackdrop)
 
         // Restore RAM-cached subtitles for this tab (persists across fullscreen exit/re-entry until tab closes)
         restoreSubtitleCache()
@@ -4609,6 +4849,37 @@ class OnniVideoPlayerOverlay(
         scheduleHideControls()
     }
 
+    private fun sync3dPopupSlidersFromStorage() {
+        val s = storage.getSettings()
+        seek3dWidth.progress = s.spatial3dWidth
+        seek3dVoice.progress = s.spatial3dVoiceClarity
+        seek3dBass.progress = s.spatial3dBass
+        tv3dWidthLabel.text = "3D Width: ${s.spatial3dWidth}%"
+        tv3dVoiceLabel.text = "Voice Clarity: ${s.spatial3dVoiceClarity}%"
+        tv3dBassLabel.text = "Bass Punch: ${s.spatial3dBass}%"
+    }
+
+    private fun saveAndApply3dLive(widthPct: Int, voicePct: Int, bassPct: Int) {
+        val w = widthPct.coerceIn(0, 100)
+        val v = voicePct.coerceIn(0, 100)
+        val b = bassPct.coerceIn(0, 100)
+        storage.saveSettings(
+            storage.getSettings().copy(
+                spatial3dWidth = w,
+                spatial3dVoiceClarity = v,
+                spatial3dBass = b
+            )
+        )
+        tv3dWidthLabel.text = "3D Width: $w%"
+        tv3dVoiceLabel.text = "Voice Clarity: $v%"
+        tv3dBassLabel.text = "Bass Punch: $b%"
+        tv3dSettingsMenuValue.text = "$w% ›"
+
+        is3dSurroundOn = true
+        tvAudio3dValue.text = "ON"
+        apply3dSpatialDsp(resolveActiveAudioSessionId())
+    }
+
     // --- Largest-Visible Video / Iframe Expansion (ignores 0x0 dummy tags) ---
     private fun expandLargestVideoOrIframeInWebView() {
         val js = "(function(){" +
@@ -4666,130 +4937,199 @@ class OnniVideoPlayerOverlay(
     private fun toggle3dSurroundSound() {
         is3dSurroundOn = !is3dSurroundOn
         if (is3dSurroundOn) {
-            val sessionId = resolveActiveAudioSessionId()
-
-            // 1. Stereo Stage Widener (100% spatial widening, binaural mode when supported)
-            try {
-                virtualizer = Virtualizer(0, sessionId).apply {
-                    setStrength(1000.toShort())
-                    try {
-                        if (!forceVirtualizationMode(Virtualizer.VIRTUALIZATION_MODE_BINAURAL)) {
-                            forceVirtualizationMode(Virtualizer.VIRTUALIZATION_MODE_AUTO)
-                        }
-                    } catch (_: Exception) {
-                        try {
-                            forceVirtualizationMode(Virtualizer.VIRTUALIZATION_MODE_AUTO)
-                        } catch (_: Exception) {
-                        }
-                    }
-                    enabled = true
-                }
-            } catch (_: Exception) {
-            }
-
-            // 2. Pro Cinema Spatial EQ + MBC + True-Peak Limiter (API 28+) with Equalizer/BassBoost fallback (API 24-27)
-            var appliedDynamics = false
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                try {
-                    val bandCutoffs = floatArrayOf(
-                        31f, 62f, 125f, 250f, 500f,
-                        1000f, 2000f, 4000f, 8000f, 16000f
-                    )
-                    val bandGainsDb = floatArrayOf(
-                        5.0f, 6.0f, 3.0f, -1.5f, -1.0f,
-                        1.5f, 2.5f, 3.0f, 5.0f, 6.5f
-                    )
-                    val config = DynamicsProcessing.Config.Builder(
-                        DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
-                        2,
-                        true, 10,
-                        true, 4,
-                        true, 10,
-                        true
-                    ).build()
-
-                    val dp = DynamicsProcessing(0, sessionId, config)
-                    val preEq = dp.getPreEqByChannelIndex(0)
-                    val postEq = dp.getPostEqByChannelIndex(0)
-                    for (i in bandCutoffs.indices) {
-                        preEq.getBand(i).apply {
-                            isEnabled = true
-                            cutoffFrequency = bandCutoffs[i]
-                            gain = bandGainsDb[i] * 0.45f
-                        }
-                        postEq.getBand(i).apply {
-                            isEnabled = true
-                            cutoffFrequency = bandCutoffs[i]
-                            gain = bandGainsDb[i] * 0.55f
-                        }
-                    }
-                    dp.setPreEqAllChannelsTo(preEq)
-                    dp.setPostEqAllChannelsTo(postEq)
-
-                    val limiter = DynamicsProcessing.Limiter(
-                        true,
-                        true,
-                        0,
-                        1f,
-                        60f,
-                        10f,
-                        -1.5f,
-                        3.0f
-                    )
-                    dp.setLimiterAllChannelsTo(limiter)
-                    dp.enabled = true
-                    dynamicsProcessing = dp
-                    appliedDynamics = true
-                } catch (_: Exception) {
-                    appliedDynamics = false
-                }
-            }
-
-            if (!appliedDynamics) {
-                try {
-                    equalizer = Equalizer(0, sessionId).apply {
-                        val bands = numberOfBands.toInt()
-                        val minLevel = bandLevelRange[0].toInt()
-                        val maxLevel = bandLevelRange[1].toInt()
-                        for (b in 0 until bands) {
-                            val ratio = if (bands > 1) b.toFloat() / (bands - 1) else 0.5f
-                            val targetMb = when {
-                                ratio <= 0.25f -> (maxLevel * 0.60f).roundToInt()
-                                ratio <= 0.50f -> (minLevel * 0.15f).roundToInt()
-                                ratio <= 0.75f -> (maxLevel * 0.30f).roundToInt()
-                                else -> (maxLevel * 0.70f).roundToInt()
-                            }.coerceIn(minLevel, maxLevel)
-                            setBandLevel(b.toShort(), targetMb.toShort())
-                        }
-                        enabled = true
-                    }
-                } catch (_: Exception) {
-                }
-                try {
-                    bassBoost = BassBoost(0, sessionId).apply {
-                        setStrength(750.toShort())
-                        enabled = true
-                    }
-                } catch (_: Exception) {
-                }
-            }
-
+            apply3dSpatialDsp(resolveActiveAudioSessionId())
             Toast.makeText(activity, "3D Spatial Surround ON", Toast.LENGTH_SHORT).show()
         } else {
             releaseAudioEffects()
+            disconnectSameOriginHaasWidener()
             Toast.makeText(activity, "3D Spatial Surround OFF", Toast.LENGTH_SHORT).show()
         }
         tvAudio3dValue.text = if (is3dSurroundOn) "ON" else "OFF"
     }
 
+    private fun apply3dSpatialDsp(sessionId: Int) {
+        releaseAudioEffects()
+        val s = storage.getSettings()
+        val widthFactor = (s.spatial3dWidth / 100f).coerceIn(0f, 1f)
+        val voiceFactor = (s.spatial3dVoiceClarity / 100f).coerceIn(0f, 1f)
+        val bassFactor = (s.spatial3dBass / 100f).coerceIn(0f, 1f)
+
+        // 1. Virtualizer stereo stage widener (binaural HRTF mode when supported)
+        try {
+            virtualizer = Virtualizer(0, sessionId).apply {
+                setStrength((s.spatial3dWidth * 10).coerceIn(0, 1000).toShort())
+                try {
+                    if (!forceVirtualizationMode(Virtualizer.VIRTUALIZATION_MODE_BINAURAL)) {
+                        forceVirtualizationMode(Virtualizer.VIRTUALIZATION_MODE_AUTO)
+                    }
+                } catch (_: Exception) {
+                    try {
+                        forceVirtualizationMode(Virtualizer.VIRTUALIZATION_MODE_AUTO)
+                    } catch (_: Exception) {
+                    }
+                }
+                enabled = true
+            }
+        } catch (_: Exception) {
+        }
+
+        // 2. Subtle spatial room cue (SMALLROOM only when spatial3dWidth >= 30, never LARGEHALL)
+        if (s.spatial3dWidth >= 30) {
+            try {
+                presetReverb = PresetReverb(0, sessionId).apply {
+                    preset = PresetReverb.PRESET_SMALLROOM
+                    enabled = true
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        // 3. DynamicsProcessing (API 28+, postGain = 0.0f so it's true spatial EQ, not fake volume boost)
+        var appliedDynamics = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                val bandCutoffs = floatArrayOf(
+                    31f, 62f, 125f, 250f, 500f,
+                    1000f, 2000f, 4000f, 8000f, 16000f
+                )
+                val bandGainsDb = floatArrayOf(
+                    6.5f * bassFactor,
+                    6.0f * bassFactor,
+                    4.0f * bassFactor,
+                    -2.5f,
+                    -2.0f,
+                    4.5f * voiceFactor,
+                    5.5f * voiceFactor,
+                    5.0f * voiceFactor,
+                    6.8f * widthFactor,
+                    7.5f * widthFactor
+                )
+                val config = DynamicsProcessing.Config.Builder(
+                    DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
+                    2,
+                    true, 10,
+                    true, 4,
+                    true, 10,
+                    true
+                ).build()
+
+                val dp = DynamicsProcessing(0, sessionId, config)
+                val preEq = dp.getPreEqByChannelIndex(0)
+                val postEq = dp.getPostEqByChannelIndex(0)
+                for (i in bandCutoffs.indices) {
+                    preEq.getBand(i).apply {
+                        isEnabled = true
+                        cutoffFrequency = bandCutoffs[i]
+                        gain = bandGainsDb[i] * 0.45f
+                    }
+                    postEq.getBand(i).apply {
+                        isEnabled = true
+                        cutoffFrequency = bandCutoffs[i]
+                        gain = bandGainsDb[i] * 0.55f
+                    }
+                }
+                dp.setPreEqAllChannelsTo(preEq)
+                dp.setPostEqAllChannelsTo(postEq)
+
+                val limiter = DynamicsProcessing.Limiter(
+                    true,
+                    true,
+                    0,
+                    1f,
+                    60f,
+                    8f,
+                    -1.0f,
+                    0.0f
+                )
+                dp.setLimiterAllChannelsTo(limiter)
+                dp.enabled = true
+                dynamicsProcessing = dp
+                appliedDynamics = true
+            } catch (_: Exception) {
+                appliedDynamics = false
+            }
+        }
+
+        // Fallback Equalizer + BassBoost on API 24-27 or devices lacking DynamicsProcessing
+        if (!appliedDynamics) {
+            try {
+                equalizer = Equalizer(0, sessionId).apply {
+                    val bands = numberOfBands.toInt()
+                    val minLevel = bandLevelRange[0].toInt()
+                    val maxLevel = bandLevelRange[1].toInt()
+                    for (b in 0 until bands) {
+                        val ratio = if (bands > 1) b.toFloat() / (bands - 1) else 0.5f
+                        val targetMb = when {
+                            ratio <= 0.20f -> (maxLevel * 0.65f * bassFactor).roundToInt()
+                            ratio <= 0.45f -> (minLevel * 0.20f).roundToInt()
+                            ratio <= 0.72f -> (maxLevel * 0.50f * voiceFactor).roundToInt()
+                            else -> (maxLevel * 0.75f * widthFactor).roundToInt()
+                        }.coerceIn(minLevel, maxLevel)
+                        setBandLevel(b.toShort(), targetMb.toShort())
+                    }
+                    enabled = true
+                }
+            } catch (_: Exception) {
+            }
+            try {
+                bassBoost = BassBoost(0, sessionId).apply {
+                    setStrength((s.spatial3dBass * 10).coerceIn(0, 1000).toShort())
+                    enabled = true
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        // 4. Safe same-origin Haas stereo widener (0.015s delay, auto-disconnects if suspended/CORS)
+        attachSafeSameOriginHaasWidener()
+    }
+
+    private fun attachSafeSameOriginHaasWidener() {
+        val js = "(function(){" +
+            "try{" +
+            "var v=window.__onniActiveVideo||document.querySelector('video');" +
+            "if(!v||v.__onniHaasAttached)return;" +
+            "var AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;" +
+            "var ctx=window.__onniAudioCtx||new AC();" +
+            "window.__onniAudioCtx=ctx;" +
+            "var src=ctx.createMediaElementSource(v);" +
+            "var split=ctx.createChannelSplitter(2);" +
+            "var merge=ctx.createChannelMerger(2);" +
+            "var delay=ctx.createDelay(0.05);delay.delayTime.value=0.015;" +
+            "src.connect(split);" +
+            "split.connect(merge,0,0);" +
+            "split.connect(delay,1);delay.connect(merge,0,1);" +
+            "merge.connect(ctx.destination);" +
+            "v.__onniHaasAttached=true;" +
+            "setTimeout(function(){" +
+            "try{if(ctx.state!=='running'){merge.disconnect();src.connect(ctx.destination);}}catch(e){}" +
+            "},250);" +
+            "}catch(e){}" +
+            "})();"
+        safeEvalJs(js)
+    }
+
+    private fun disconnectSameOriginHaasWidener() {
+        val js = "(function(){" +
+            "try{" +
+            "if(window.__onniAudioCtx&&window.__onniAudioCtx.state==='running'){" +
+            "window.__onniAudioCtx.suspend();" +
+            "}" +
+            "}catch(e){}" +
+            "})();"
+        safeEvalJs(js)
+    }
+
     private fun releaseAudioEffects() {
         try { virtualizer?.enabled = false; virtualizer?.release() } catch (_: Exception) {}
+        try { presetReverb?.enabled = false; presetReverb?.release() } catch (_: Exception) {}
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             try { dynamicsProcessing?.enabled = false; dynamicsProcessing?.release() } catch (_: Exception) {}
         }
         try { equalizer?.enabled = false; equalizer?.release() } catch (_: Exception) {}
         try { bassBoost?.enabled = false; bassBoost?.release() } catch (_: Exception) {}
         virtualizer = null
+        presetReverb = null
         dynamicsProcessing = null
         equalizer = null
         bassBoost = null
@@ -4949,13 +5289,20 @@ class OnniVideoPlayerOverlay(
         isFetchingSubtitles = true
         tvSubtitleValue.text = "Searching..."
         val cleanQuery = extractCleanMovieQuery(videoTitle, webView?.url ?: "")
-        val googleSearchUrl = "https://www.google.com/search?q=" + URLEncoder.encode("$cleanQuery subtitlecat", "UTF-8")
+        val encQuery = URLEncoder.encode("$cleanQuery subtitlecat", "UTF-8")
+        val searchUrls = listOf(
+            "https://duckduckgo.com/html/?q=$encQuery",
+            "https://www.bing.com/search?q=$encQuery",
+            "https://www.google.com/search?q=$encQuery"
+        )
 
         handler.post {
             destroyHiddenSubtitleWebView()
-            var stage = 0
+            var stage = 0 // 0=search, 1=subtitlecat page, 2=fetching srt/vtt
+            var engineIndex = 0
             var resolvedSubPageUrl = ""
-            var googleRetryCount = 0
+            var translatePollCount = 0
+            var translateClicked = false
             var srtPollCount = 0
 
             val wv = WebView(activity).apply {
@@ -4973,70 +5320,137 @@ class OnniVideoPlayerOverlay(
                 userAgentString = "Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
             }
 
-            fun checkGoogleLinks() {
+            fun startSrtFetch(engUrl: String) {
+                stage = 2
+                srtPollCount = 0
+                val safeUrl = engUrl.replace("'", "\\'")
+                val fetchJs = "(function(){" +
+                    "window.__onniSrtResult='';" +
+                    "fetch('$safeUrl',{credentials:'include'})" +
+                    ".then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text();})" +
+                    ".then(function(t){window.__onniSrtResult=t||'__ERROR__';})" +
+                    ".catch(function(){window.__onniSrtResult='__ERROR__';});" +
+                    "})();"
+                wv.evaluateJavascript(fetchJs, null)
+
+                fun pollSrt() {
+                    if (!isFetchingSubtitles || hiddenSubtitleWebView !== wv || stage != 2) return
+                    wv.evaluateJavascript("(function(){return window.__onniSrtResult || '';})();") { raw ->
+                        val unescaped = try {
+                            if (raw != null && raw.startsWith("\"") && raw.endsWith("\"")) {
+                                org.json.JSONTokener(raw).nextValue().toString()
+                            } else {
+                                raw ?: ""
+                            }
+                        } catch (_: Exception) {
+                            ""
+                        }
+
+                        if (unescaped == "__ERROR__") {
+                            finishSubtitleSearchFailed("Subtitle download failed")
+                            return@evaluateJavascript
+                        }
+                        if (unescaped.isNotBlank()) {
+                            val parsed = parseSrtOrVtt(unescaped)
+                            val hasNonEnglish = parsed.take(30).any { nonEnglishUnicodeRegex.containsMatchIn(it.text) }
+                            destroyHiddenSubtitleWebView()
+                            isFetchingSubtitles = false
+                            if (parsed.isNotEmpty() && !hasNonEnglish) {
+                                subtitleCues = parsed
+                                subtitlesEnabled = true
+                                tvSubtitleValue.text = "ON"
+                                applySubtitleStyleFromSettings()
+                                persistSubtitleCache()
+                                Toast.makeText(activity, "English subtitles loaded (${parsed.size} lines)", Toast.LENGTH_SHORT).show()
+                            } else {
+                                tvSubtitleValue.text = "OFF"
+                                Toast.makeText(activity, "No English subtitle found", Toast.LENGTH_SHORT).show()
+                            }
+                            return@evaluateJavascript
+                        }
+
+                        srtPollCount++
+                        if (srtPollCount <= 34) {
+                            handler.postDelayed({ pollSrt() }, 300L)
+                        } else {
+                            finishSubtitleSearchFailed("Subtitle download timed out")
+                        }
+                    }
+                }
+                handler.postDelayed({ pollSrt() }, 300L)
+            }
+
+            fun inspectSubtitleCatPage() {
+                if (!isFetchingSubtitles || hiddenSubtitleWebView !== wv || stage != 1) return
+                val extractEnglishJs = "(function(){" +
+                    "var out=[];" +
+                    "var links=document.querySelectorAll('a[href]');" +
+                    "for(var i=0;i<links.length;i++){" +
+                    "var a=links[i];" +
+                    "var href=a.getAttribute('href')||'';" +
+                    "var txt=(a.innerText||a.textContent||'')+' '+((a.parentElement&&a.parentElement.innerText)||'');" +
+                    "if(href.indexOf('.srt')>=0||href.indexOf('.vtt')>=0){" +
+                    "out.push({h:href,t:txt.trim()});" +
+                    "}" +
+                    "}" +
+                    "return JSON.stringify(out);" +
+                    "})();"
+                wv.evaluateJavascript(extractEnglishJs) { raw ->
+                    val engUrl = extractEnglishDownloadUrlFromJson(raw ?: "[]", resolvedSubPageUrl)
+                    if (!engUrl.isNullOrBlank()) {
+                        startSrtFetch(engUrl)
+                        return@evaluateJavascript
+                    }
+                    if (!translateClicked) {
+                        translateClicked = true
+                        val clickTranslateJs = "(function(){" +
+                            "var els=document.querySelectorAll('button,a,input[type=\"button\"],input[type=\"submit\"]');" +
+                            "for(var i=0;i<els.length;i++){" +
+                            "var el=els[i];" +
+                            "var t=(el.innerText||el.value||'').toLowerCase();" +
+                            "var row=(el.parentElement&&el.parentElement.parentElement&&el.parentElement.parentElement.innerText||'').toLowerCase();" +
+                            "if(t.indexOf('translate')>=0 && (row.indexOf('english')>=0 || t.indexOf('english')>=0)){" +
+                            "el.click();return 'CLICKED';" +
+                            "}" +
+                            "}" +
+                            "return 'NONE';" +
+                            "})();"
+                        wv.evaluateJavascript(clickTranslateJs) { res ->
+                            val clean = res?.trim('"') ?: "NONE"
+                            if (clean == "CLICKED") {
+                                handler.postDelayed({ inspectSubtitleCatPage() }, 500L)
+                            } else {
+                                finishSubtitleSearchFailed("No English subtitle found")
+                            }
+                        }
+                    } else if (translatePollCount < 16) {
+                        translatePollCount++
+                        handler.postDelayed({ inspectSubtitleCatPage() }, 500L)
+                    } else {
+                        finishSubtitleSearchFailed("English translation timed out")
+                    }
+                }
+            }
+
+            fun checkSearchLinks() {
                 if (!isFetchingSubtitles || hiddenSubtitleWebView !== wv || stage != 0) return
-                val extractGoogleLinksJs = "(function(){" +
+                val extractLinksJs = "(function(){" +
                     "var out=[];" +
                     "var links=document.querySelectorAll('a[href]');" +
                     "for(var i=0;i<links.length;i++){out.push(links[i].getAttribute('href')||'');}" +
                     "return JSON.stringify(out);" +
                     "})();"
-                wv.evaluateJavascript(extractGoogleLinksJs) { raw ->
-                    val subUrl = extractSubtitleCatUrlFromGoogleLinks(raw ?: "[]")
+                wv.evaluateJavascript(extractLinksJs) { raw ->
+                    val subUrl = extractSubtitleCatUrlFromSearchLinks(raw ?: "[]")
                     if (!subUrl.isNullOrBlank()) {
                         stage = 1
                         resolvedSubPageUrl = subUrl
                         wv.loadUrl(subUrl)
-                    } else if (googleRetryCount < 2) {
-                        googleRetryCount++
-                        handler.postDelayed({ checkGoogleLinks() }, 700L)
+                    } else if (engineIndex + 1 < searchUrls.size) {
+                        engineIndex++
+                        wv.loadUrl(searchUrls[engineIndex])
                     } else {
                         finishSubtitleSearchFailed("No English subtitle found for \"$cleanQuery\"")
-                    }
-                }
-            }
-
-            fun pollSrtFetchResult() {
-                if (!isFetchingSubtitles || hiddenSubtitleWebView !== wv || stage != 2) return
-                wv.evaluateJavascript("(function(){return window.__onniSrtResult || '';})();") { raw ->
-                    val unescaped = try {
-                        if (raw != null && raw.startsWith("\"") && raw.endsWith("\"")) {
-                            org.json.JSONTokener(raw).nextValue().toString()
-                        } else {
-                            raw ?: ""
-                        }
-                    } catch (_: Exception) {
-                        ""
-                    }
-
-                    if (unescaped == "__ERROR__") {
-                        finishSubtitleSearchFailed("Subtitle download failed")
-                        return@evaluateJavascript
-                    }
-                    if (unescaped.isNotBlank()) {
-                        val parsed = parseSrtOrVtt(unescaped)
-                        val hasNonEnglish = parsed.take(30).any { nonEnglishUnicodeRegex.containsMatchIn(it.text) }
-                        destroyHiddenSubtitleWebView()
-                        isFetchingSubtitles = false
-                        if (parsed.isNotEmpty() && !hasNonEnglish) {
-                            subtitleCues = parsed
-                            subtitlesEnabled = true
-                            tvSubtitleValue.text = "ON"
-                            applySubtitleStyleFromSettings()
-                            persistSubtitleCache()
-                            Toast.makeText(activity, "English subtitles loaded (${parsed.size} lines)", Toast.LENGTH_SHORT).show()
-                        } else {
-                            tvSubtitleValue.text = "OFF"
-                            Toast.makeText(activity, "No English subtitle found", Toast.LENGTH_SHORT).show()
-                        }
-                        return@evaluateJavascript
-                    }
-
-                    srtPollCount++
-                    if (srtPollCount <= 34) {
-                        handler.postDelayed({ pollSrtFetchResult() }, 300L)
-                    } else {
-                        finishSubtitleSearchFailed("Subtitle download timed out")
                     }
                 }
             }
@@ -5046,49 +5460,18 @@ class OnniVideoPlayerOverlay(
                     if (!isFetchingSubtitles || hiddenSubtitleWebView !== wv) return
                     val currentUrl = url ?: ""
                     if (stage == 0) {
-                        handler.postDelayed({ checkGoogleLinks() }, 650L)
+                        handler.postDelayed({ checkSearchLinks() }, 600L)
                     } else if (stage == 1 && currentUrl.contains("subtitlecat.com", ignoreCase = true)) {
-                        val extractEnglishJs = "(function(){" +
-                            "var out=[];" +
-                            "var links=document.querySelectorAll('a[href]');" +
-                            "for(var i=0;i<links.length;i++){" +
-                            "var a=links[i];" +
-                            "var href=a.getAttribute('href')||'';" +
-                            "var txt=(a.innerText||a.textContent||'')+' '+((a.parentElement&&a.parentElement.innerText)||'');" +
-                            "if(href.indexOf('.srt')>=0||href.indexOf('.vtt')>=0){" +
-                            "out.push({h:href,t:txt.trim()});" +
-                            "}" +
-                            "}" +
-                            "return JSON.stringify(out);" +
-                            "})();"
-                        view?.evaluateJavascript(extractEnglishJs) { raw ->
-                            val engUrl = extractEnglishDownloadUrlFromJson(raw ?: "[]", resolvedSubPageUrl)
-                            if (engUrl.isNullOrBlank()) {
-                                finishSubtitleSearchFailed("No English subtitle found")
-                                return@evaluateJavascript
-                            }
-                            stage = 2
-                            srtPollCount = 0
-                            val safeUrl = engUrl.replace("'", "\\'")
-                            val fetchJs = "(function(){" +
-                                "window.__onniSrtResult='';" +
-                                "fetch('$safeUrl',{credentials:'include'})" +
-                                ".then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text();})" +
-                                ".then(function(t){window.__onniSrtResult=t||'__ERROR__';})" +
-                                ".catch(function(){window.__onniSrtResult='__ERROR__';});" +
-                                "})();"
-                            view.evaluateJavascript(fetchJs, null)
-                            handler.postDelayed({ pollSrtFetchResult() }, 300L)
-                        }
+                        handler.postDelayed({ inspectSubtitleCatPage() }, 400L)
                     }
                 }
             }
 
-            wv.loadUrl(googleSearchUrl)
+            wv.loadUrl(searchUrls[0])
         }
     }
 
-    private fun extractSubtitleCatUrlFromGoogleLinks(rawJson: String): String? {
+    private fun extractSubtitleCatUrlFromSearchLinks(rawJson: String): String? {
         return try {
             val unescaped = if (rawJson.startsWith("\"") && rawJson.endsWith("\"")) {
                 org.json.JSONTokener(rawJson).nextValue().toString()
@@ -5099,7 +5482,12 @@ class OnniVideoPlayerOverlay(
             for (i in 0 until arr.length()) {
                 var href = arr.optString(i, "")
                 if (href.isBlank()) continue
-                if (href.startsWith("/url?")) {
+                if (href.contains("uddg=")) {
+                    val m = Pattern.compile("[?&]uddg=([^&]+)").matcher(href)
+                    if (m.find()) {
+                        href = URLDecoder.decode(m.group(1) ?: "", "UTF-8")
+                    }
+                } else if (href.startsWith("/url?")) {
                     val m = Pattern.compile("[?&]q=([^&]+)").matcher(href)
                     if (m.find()) {
                         href = URLDecoder.decode(m.group(1) ?: "", "UTF-8")
@@ -5376,6 +5764,7 @@ class OnniVideoPlayerOverlay(
             bottomHudContainer.visibility = View.VISIBLE
         } else {
             menuBackdrop.visibility = View.GONE
+            sound3dBackdrop.visibility = View.GONE
         }
         topPill.animate().alpha(targetAlpha).setDuration(180L).withEndAction {
             if (!controlsVisible) topPill.visibility = View.GONE
@@ -5530,6 +5919,7 @@ class OnniVideoPlayerOverlay(
         handler.removeCallbacksAndMessages(null)
         destroyHiddenSubtitleWebView()
         releaseAudioEffects()
+        disconnectSameOriginHaasWidener()
         if (videoContainerView == null) {
             restoreExpandedIframeInWebView()
         }
@@ -5581,6 +5971,7 @@ class SettingsActivity : AppCompatActivity() {
 
         binding.switchDesktopDefault.setCheckedImmediate(storage.getSettings().desktopModeDefault)
         updateSubtitleSummary()
+        update3dSoundSummary()
         applyBentoCardsAndAnimate()
 
         val openUrlAndFinish: (String) -> Unit = { url ->
@@ -5622,6 +6013,9 @@ class SettingsActivity : AppCompatActivity() {
         binding.rowSubtitleStyle.setOnClickListener {
             showSubtitleStyleDialog()
         }
+        binding.row3dSoundSettings.setOnClickListener {
+            show3dSoundSettingsDialog()
+        }
         binding.rowSearchHistory.setOnClickListener {
             DialogsAndScreens.showDualHistoryDialog(this, storage, startOnVideos = false, onOpenUrl = openUrlAndFinish)
         }
@@ -5652,6 +6046,11 @@ class SettingsActivity : AppCompatActivity() {
         binding.tvSubtitleStyleValue.text = "${s.subtitleSizeSp}sp • $weight • $colorLabel"
     }
 
+    private fun update3dSoundSummary() {
+        val s = storage.getSettings()
+        binding.tv3dSoundSummary.text = "Width ${s.spatial3dWidth}% • Voice ${s.spatial3dVoiceClarity}% • Bass ${s.spatial3dBass}%"
+    }
+
     private fun applyBentoCardsAndAnimate() {
         val t = storage.getThemeConfig()
         binding.tvThemeModeValue.text = t.name
@@ -5670,6 +6069,7 @@ class SettingsActivity : AppCompatActivity() {
             binding.rowThemePreset to lavender,
             binding.rowCustomTheme to lavender,
             binding.rowSubtitleStyle to rose,
+            binding.row3dSoundSettings to cyan,
             binding.rowSearchHistory to amber,
             binding.rowVideoHistory to rose,
             binding.rowBookmarks to amber,
@@ -5684,6 +6084,137 @@ class SettingsActivity : AppCompatActivity() {
             view.background = LayerDrawable(arrayOf(bento, press))
             GlassBlurHelper.animateBentoEntrance(view, idx)
         }
+    }
+
+    private fun show3dSoundSettingsDialog() {
+        val current = storage.getSettings()
+        var widthVal = current.spatial3dWidth.coerceIn(0, 100)
+        var voiceVal = current.spatial3dVoiceClarity.coerceIn(0, 100)
+        var bassVal = current.spatial3dBass.coerceIn(0, 100)
+        val density = resources.displayMetrics.density
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((20 * density).toInt(), (16 * density).toInt(), (20 * density).toInt(), (8 * density).toInt())
+        }
+
+        val widthLabel = TextView(this).apply {
+            text = "3D Spatial Width: $widthVal%"
+            setTextColor(Color.parseColor("#F5F7FA"))
+            textSize = 14f
+        }
+        val voiceLabel = TextView(this).apply {
+            text = "Voice Clarity: $voiceVal%"
+            setTextColor(Color.parseColor("#F5F7FA"))
+            textSize = 14f
+            setPadding(0, (10 * density).toInt(), 0, 0)
+        }
+        val bassLabel = TextView(this).apply {
+            text = "Cinema Bass: $bassVal%"
+            setTextColor(Color.parseColor("#F5F7FA"))
+            textSize = 14f
+            setPadding(0, (10 * density).toInt(), 0, 0)
+        }
+
+        val seekWidth = SeekBar(this).apply {
+            max = 100
+            progress = widthVal
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                    widthVal = p
+                    widthLabel.text = "3D Spatial Width: $p%"
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+        }
+        val seekVoice = SeekBar(this).apply {
+            max = 100
+            progress = voiceVal
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                    voiceVal = p
+                    voiceLabel.text = "Voice Clarity: $p%"
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+        }
+        val seekBass = SeekBar(this).apply {
+            max = 100
+            progress = bassVal
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                    bassVal = p
+                    bassLabel.text = "Cinema Bass: $p%"
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+        }
+
+        // Preset Chips: Cinema, Voice Focus, 360° Spatial
+        val presetRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = (14 * density).toInt()
+            }
+        }
+        fun addPresetChip(label: String, w: Int, v: Int, b: Int) {
+            presetRow.addView(TextView(this).apply {
+                text = label
+                textSize = 12f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                setPadding((6 * density).toInt(), (9 * density).toInt(), (6 * density).toInt(), (9 * density).toInt())
+                background = GradientDrawable().apply {
+                    cornerRadius = 16f * density
+                    setColor(Color.parseColor("#334DD0E1"))
+                    setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor("#804DD0E1"))
+                }
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    setMargins((3 * density).toInt(), 0, (3 * density).toInt(), 0)
+                }
+                setOnClickListener {
+                    widthVal = w; voiceVal = v; bassVal = b
+                    seekWidth.progress = w
+                    seekVoice.progress = v
+                    seekBass.progress = b
+                    widthLabel.text = "3D Spatial Width: $w%"
+                    voiceLabel.text = "Voice Clarity: $v%"
+                    bassLabel.text = "Cinema Bass: $b%"
+                }
+            })
+        }
+        addPresetChip("Cinema", 85, 65, 80)
+        addPresetChip("Voice Focus", 55, 95, 35)
+        addPresetChip("360° Spatial", 100, 70, 75)
+
+        container.addView(presetRow)
+        container.addView(widthLabel)
+        container.addView(seekWidth)
+        container.addView(voiceLabel)
+        container.addView(seekVoice)
+        container.addView(bassLabel)
+        container.addView(seekBass)
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("3D Sound Settings")
+            .setView(container)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save") { _, _ ->
+                storage.saveSettings(
+                    storage.getSettings().copy(
+                        spatial3dWidth = widthVal,
+                        spatial3dVoiceClarity = voiceVal,
+                        spatial3dBass = bassVal
+                    )
+                )
+                update3dSoundSummary()
+                Toast.makeText(this, "3D Sound settings saved", Toast.LENGTH_SHORT).show()
+            }
+            .show()
     }
 
     private fun showSubtitleStyleDialog() {
