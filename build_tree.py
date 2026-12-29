@@ -12,9 +12,10 @@ Purpose: 100% self-contained generator creating a complete, zero-error Android
          All-In-One Aloha Pro Video Player (OnniVideoPlayerOverlay) with crisp
          vector HUD, Pro-Grade Real 3D Spatial Surround Sound (active
          audioSessionId + Virtualizer + PresetReverb + DynamicsProcessing/
-         Equalizer + BassBoost + live 3D Sound Settings popup), Auto English
-         Subtitles (invisible 1x1 WebView DuckDuckGo -> Bing -> Google +
-         subtitlecat auto-translate clicker strictly English-only, RAM-only
+         Equalizer + BassBoost + live 3D Sound Settings popup + dry/wet Haas
+         gain crossfade), Auto English Subtitles (invisible 1x1 WebView
+         DuckDuckGo -> Bing -> Google + subtitlecat auto-translate clicker
+         strictly English-only, exact code matching, full-file wait, RAM-only
          per-tab cache), largest-visible iframe expansion, MX-Player 40%-500%
          zoom, 50dp x 176dp vertical pink-fill sliders, and top-edge 2.0x ▸▸
          speed pill up to 10.0x.
@@ -36,9 +37,9 @@ FILES: dict[str, str] = {
 ## Architecture
 - `LiquidGlowSwitch`: Unified single-thumb dark-frosted pill toggle (`58dp x 32dp`, `16dp` radius) with a single rounded-square frosted glass thumb (`28dp x 28dp`, `9dp` radius) driven by `SpringAnimation`.
 - `SwipeableBottomBar`: Floating capsule with velocity-stretching `56dp x 44dp` frosted glass Liquid Lens.
-- `OnniVideoPlayerOverlay`: All-in-one Aloha Pro Video Player with crisp vector icons, largest-visible `<video>`/`<iframe>` expansion, 200ms `#onni-aloha-shield`, Pro-Grade Real 3D Spatial Surround Sound (active `audioSessionId` + `Virtualizer` + subtle `PresetReverb` + `DynamicsProcessing` 10-band EQ/Limiter on API 28+ with `Equalizer` + `BassBoost` fallback + live 3D Sound Settings popup with Cinema/Voice/360° presets), Auto English Subtitles via invisible 1x1 WebView DuckDuckGo/Bing/Google search + `subtitlecat.com` auto-translate clicker (strictly English-only with CJK/Arabic Unicode filter, RAM-only per-tab cache), subtitle delay stepper (`-0.5s` / `Reset` / `+0.5s`), user-customized subtitle styling (size, weight, White/Yellow/Cyan/Multicolor gradient), centered `295dp` `ConstraintLayout` frosted 3-dots menu, MX-Player `40%`-`500%` zoom, `50dp x 176dp` vertical `#FF6B9E` sliders, and top-edge `2.0x ▸▸` speed pill (`10.0x`).
+- `OnniVideoPlayerOverlay`: All-in-one Aloha Pro Video Player with crisp vector icons, largest-visible `<video>`/`<iframe>` expansion, 200ms `#onni-aloha-shield`, Pro-Grade Real 3D Spatial Surround Sound (active `audioSessionId` + `Virtualizer` + subtle `PresetReverb` + `DynamicsProcessing` 10-band EQ/Limiter on API 28+ with `Equalizer` + `BassBoost` fallback + live 3D Sound Settings popup with Cinema/Voice/360° presets + dry/wet Haas gain crossfade), Auto English Subtitles via invisible 1x1 WebView DuckDuckGo/Bing/Google search + `subtitlecat.com` auto-translate clicker (strictly English-only with exact code matching, full-file wait, and CJK/Arabic Unicode filter, RAM-only per-tab cache), compact subtitle delay stepper (`-0.5s` / `Reset` / `+0.5s` / `✕`), user-customized subtitle styling (size, bg opacity, weight, 8 colors including Multicolor gradient), centered `295dp` `ConstraintLayout` frosted 3-dots menu, MX-Player `40%`-`500%` zoom, `50dp x 176dp` vertical `#FF6B9E` sliders, and top-edge `2.0x ▸▸` speed pill (`10.0x`).
 - `SettingsActivity`: Milky translucent 2-column Bento Frosted Glass UI including **`Subtitle Style`** customizer with live preview and **`3D Sound Settings`** customizer with presets and sliders.
-- `MainActivity`: True 3D perspective card `PageTransformer`, `cachedHomeBitmap`, `PixelCopy` thumbnails, in-memory `tabSubtitleCache`, ad/VAST/popup blocker, Chrome 131 Mobile UA, and crash-proof fullscreen video host.
+- `MainActivity`: True 3D perspective card `PageTransformer`, `cachedHomeBitmap`, `PixelCopy` thumbnails, in-memory `tabSubtitleCache`, ad/VAST/popup blocker, Chrome 131 Mobile UA, WebView inset padding synced to floating bars, and crash-proof fullscreen video host.
 - `DialogsAndScreens`: In-window Tab Grid Overlay, milky Bento Frosted Glass History/Bookmarks/Downloads, Shield screen, Glass Menu, and Long-Press sheet.
 """,
 
@@ -268,7 +269,7 @@ jobs:
     <color name="onni_accent_cyan">#4DD0E1</color>
     <color name="onni_accent_pink">#FF4D7D</color>
     <color name="onni_glass_bottom_bar">#381A1D26</color>
-    <color name="onni_glass_omnibar">#8C161922</color>
+    <color name="onni_glass_omnibar">#CC141720</color>
     <color name="onni_glass_sheet">#661E222D</color>
     <color name="onni_glass_sheen">#28FFFFFF</color>
     <color name="onni_glass_pill">#33141720</color>
@@ -816,6 +817,7 @@ jobs:
         android:id="@+id/swipeRefreshLayout"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:clipToPadding="false"
         android:visibility="gone">
 
         <WebView
@@ -1779,7 +1781,7 @@ jobs:
                             android:id="@+id/tvSubtitleStyleValue"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Size, Weight &amp; Color"
+                            android:text="Size, Weight, Opacity &amp; Color"
                             android:textColor="#CCFFFFFF"
                             android:textSize="11sp" />
                     </LinearLayout>
@@ -2142,6 +2144,7 @@ data class BrowserSettings(
     val subtitleSizeSp: Int = 16,
     val subtitleBold: Boolean = true,
     val subtitleColorMode: String = "WHITE",
+    val subtitleBgOpacity: Int = 55,
     val spatial3dWidth: Int = 85,
     val spatial3dVoiceClarity: Int = 70,
     val spatial3dBass: Int = 65
@@ -2192,9 +2195,10 @@ class BrowserStorage(context: Context) {
         adsBlockedCount = prefs.getInt(KEY_ADS_COUNT, 0),
         cookiesBlockedCount = prefs.getInt(KEY_COOKIES_COUNT, 0),
         popupsBlockedCount = prefs.getInt(KEY_POPUPS_COUNT, 0),
-        subtitleSizeSp = prefs.getInt(KEY_SUBTITLE_SIZE_SP, 16).coerceIn(12, 28),
+        subtitleSizeSp = prefs.getInt(KEY_SUBTITLE_SIZE_SP, 16).coerceIn(12, 30),
         subtitleBold = prefs.getBoolean(KEY_SUBTITLE_BOLD, true),
         subtitleColorMode = prefs.getString(KEY_SUBTITLE_COLOR_MODE, "WHITE") ?: "WHITE",
+        subtitleBgOpacity = prefs.getInt(KEY_SUBTITLE_BG_OPACITY, 55).coerceIn(0, 100),
         spatial3dWidth = prefs.getInt(KEY_3D_WIDTH, 85).coerceIn(0, 100),
         spatial3dVoiceClarity = prefs.getInt(KEY_3D_VOICE, 70).coerceIn(0, 100),
         spatial3dBass = prefs.getInt(KEY_3D_BASS, 65).coerceIn(0, 100)
@@ -2211,9 +2215,10 @@ class BrowserStorage(context: Context) {
             .putInt(KEY_ADS_COUNT, s.adsBlockedCount)
             .putInt(KEY_COOKIES_COUNT, s.cookiesBlockedCount)
             .putInt(KEY_POPUPS_COUNT, s.popupsBlockedCount)
-            .putInt(KEY_SUBTITLE_SIZE_SP, s.subtitleSizeSp.coerceIn(12, 28))
+            .putInt(KEY_SUBTITLE_SIZE_SP, s.subtitleSizeSp.coerceIn(12, 30))
             .putBoolean(KEY_SUBTITLE_BOLD, s.subtitleBold)
             .putString(KEY_SUBTITLE_COLOR_MODE, s.subtitleColorMode)
+            .putInt(KEY_SUBTITLE_BG_OPACITY, s.subtitleBgOpacity.coerceIn(0, 100))
             .putInt(KEY_3D_WIDTH, s.spatial3dWidth.coerceIn(0, 100))
             .putInt(KEY_3D_VOICE, s.spatial3dVoiceClarity.coerceIn(0, 100))
             .putInt(KEY_3D_BASS, s.spatial3dBass.coerceIn(0, 100))
@@ -2366,6 +2371,7 @@ class BrowserStorage(context: Context) {
         private const val KEY_SUBTITLE_SIZE_SP = "subtitle_size_sp"
         private const val KEY_SUBTITLE_BOLD = "subtitle_bold"
         private const val KEY_SUBTITLE_COLOR_MODE = "subtitle_color_mode"
+        private const val KEY_SUBTITLE_BG_OPACITY = "subtitle_bg_opacity"
         private const val KEY_3D_WIDTH = "spatial_3d_width"
         private const val KEY_3D_VOICE = "spatial_3d_voice_clarity"
         private const val KEY_3D_BASS = "spatial_3d_bass"
@@ -3006,7 +3012,7 @@ class FrostedGlassView @JvmOverloads constructor(
     fun refreshTheme() {
         basePaint.color = when (glassMode) {
             GlassMode.CAPSULE -> Color.parseColor("#381A1D26")
-            GlassMode.OMNIBAR -> Color.parseColor("#8C161922")
+            GlassMode.OMNIBAR -> Color.parseColor("#CC141720")
             GlassMode.SHEET -> Color.parseColor("#661E222D")
         }
         updateShaders(width.toFloat(), height.toFloat())
@@ -3017,7 +3023,7 @@ class FrostedGlassView @JvmOverloads constructor(
         if (w <= 0f || h <= 0f) return
         val strokeW = when (glassMode) {
             GlassMode.SHEET -> 1.5f * density
-            GlassMode.OMNIBAR -> 1.4f * density
+            GlassMode.OMNIBAR -> 1.0f * density
             GlassMode.CAPSULE -> 1.3f * density
         }
         rimPaint.strokeWidth = strokeW
@@ -3040,18 +3046,10 @@ class FrostedGlassView @JvmOverloads constructor(
                 )
             }
             GlassMode.OMNIBAR -> {
-                sheenPaint.shader = LinearGradient(
-                    0f, 0f, 0f, h,
-                    Color.parseColor("#20FFFFFF"),
-                    Color.parseColor("#10000000"),
-                    Shader.TileMode.CLAMP
-                )
-                rimPaint.shader = LinearGradient(
-                    0f, 0f, 0f, h,
-                    Color.parseColor("#99FFFFFF"),
-                    Color.parseColor("#1AFFFFFF"),
-                    Shader.TileMode.CLAMP
-                )
+                sheenPaint.shader = null
+                sheenPaint.color = Color.TRANSPARENT
+                rimPaint.shader = null
+                rimPaint.color = Color.parseColor("#33FFFFFF")
             }
             GlassMode.CAPSULE -> {
                 sheenPaint.shader = LinearGradient(
@@ -3092,24 +3090,28 @@ class FrostedGlassView @JvmOverloads constructor(
         canvas.save()
         canvas.clipPath(clipPath)
 
-        val backdrop = customBackdrop ?: GlassBlurHelper.getBlurredWallpaper(context)
-        if (backdrop != null && !backdrop.isRecycled) {
-            getLocationOnScreen(screenLoc)
-            val dm = resources.displayMetrics
-            val screenW = dm.widthPixels.toFloat().coerceAtLeast(1f)
-            val screenH = dm.heightPixels.toFloat().coerceAtLeast(1f)
-            val scaleX = backdrop.width / screenW
-            val scaleY = backdrop.height / screenH
-            val cropLeft = (screenLoc[0] * scaleX).toInt().coerceIn(0, backdrop.width - 1)
-            val cropTop = (screenLoc[1] * scaleY).toInt().coerceIn(0, backdrop.height - 1)
-            val cropRight = ((screenLoc[0] + w) * scaleX).toInt().coerceIn(cropLeft + 1, backdrop.width)
-            val cropBottom = ((screenLoc[1] + h) * scaleY).toInt().coerceIn(cropTop + 1, backdrop.height)
-            srcRect.set(cropLeft, cropTop, cropRight, cropBottom)
-            canvas.drawBitmap(backdrop, srcRect, boundsRect, bmpPaint)
+        if (glassMode != GlassMode.OMNIBAR) {
+            val backdrop = customBackdrop ?: GlassBlurHelper.getBlurredWallpaper(context)
+            if (backdrop != null && !backdrop.isRecycled) {
+                getLocationOnScreen(screenLoc)
+                val dm = resources.displayMetrics
+                val screenW = dm.widthPixels.toFloat().coerceAtLeast(1f)
+                val screenH = dm.heightPixels.toFloat().coerceAtLeast(1f)
+                val scaleX = backdrop.width / screenW
+                val scaleY = backdrop.height / screenH
+                val cropLeft = (screenLoc[0] * scaleX).toInt().coerceIn(0, backdrop.width - 1)
+                val cropTop = (screenLoc[1] * scaleY).toInt().coerceIn(0, backdrop.height - 1)
+                val cropRight = ((screenLoc[0] + w) * scaleX).toInt().coerceIn(cropLeft + 1, backdrop.width)
+                val cropBottom = ((screenLoc[1] + h) * scaleY).toInt().coerceIn(cropTop + 1, backdrop.height)
+                srcRect.set(cropLeft, cropTop, cropRight, cropBottom)
+                canvas.drawBitmap(backdrop, srcRect, boundsRect, bmpPaint)
+            }
         }
 
         canvas.drawRect(boundsRect, basePaint)
-        canvas.drawRect(boundsRect, sheenPaint)
+        if (glassMode != GlassMode.OMNIBAR) {
+            canvas.drawRect(boundsRect, sheenPaint)
+        }
         canvas.restore()
 
         canvas.drawRoundRect(boundsRect, r, r, rimPaint)
@@ -3610,26 +3612,13 @@ class SwipeableBottomBar @JvmOverloads constructor(
     "app/src/main/java/com/onni/browser/OnniVideoPlayerOverlay.kt": r'''/**
  * File: app/src/main/java/com/onni/browser/OnniVideoPlayerOverlay.kt
  * Project: Onni Browser (com.onni.browser)
- * Purpose: All-in-one Aloha Pro Video Player overlay:
- *          1. Crisp 22dp white vector icons across top bar, center Play/Pause,
- *             4-icon bottom capsule, and 3-dots menu.
- *          2. Largest-visible <video>/<iframe> expansion (ignores 0x0 dummy tags)
- *             with zero black screen & crash-proof zoomContainer.
- *          3. Pro-Grade Real 3D Spatial Surround Sound (active audioSessionId +
- *             Virtualizer + PresetReverb SMALLROOM + API 28+ 10-band
- *             DynamicsProcessing EQ/MBC/Limiter postGain=0 + Equalizer/BassBoost
- *             fallback + safe same-origin Haas stereo widener + live 3D Sound
- *             Settings popup with Cinema/Voice/360° presets).
- *          4. In-Memory (RAM-Only) Tab-Persistent Auto English Subtitles via
- *             invisible 1x1 WebView DuckDuckGo -> Bing -> Google search +
- *             subtitlecat.com auto-translate clicker (strictly English-only
- *             filter with CJK/Arabic Unicode validation), live delay stepper
- *             (-0.5s / Reset / +0.5s), and user-customized size, weight & color.
- *          5. Centered 295dp ConstraintLayout frosted 3-dots menu with zero
- *             empty bottom box.
- *          6. 50dp x 176dp vertical #FF6B9E Brightness/Volume sliders (0% empty
- *             state + muted icon), top-edge 2.0x ▸▸ up to 10.0x, MX-Player
- *             40%-500% strict 2-finger zoom/pan & YouTube ±10s double-tap.
+ * Purpose: All-in-one Aloha Pro Video Player overlay with crisp vector HUD,
+ *          Pro-Grade Real 3D Spatial Surround Sound (active audioSessionId +
+ *          Virtualizer + PresetReverb + DynamicsProcessing/Equalizer + BassBoost
+ *          + parallel dry/wet Haas stereo widener), Auto English Subtitles
+ *          (exact code matching + full-file translate wait + RAM-only per-tab
+ *          cache), compact Subtitle Delay Stepper with circular close button,
+ *          and 8-color Subtitle Style + dynamic background opacity.
  */
 package com.onni.browser
 
@@ -3908,10 +3897,6 @@ class OnniVideoPlayerOverlay(
             visibility = View.GONE
             setShadowLayer(8f, 0f, 2f, Color.BLACK)
             setPadding((14 * density).toInt(), (5 * density).toInt(), (14 * density).toInt(), (5 * density).toInt())
-            background = GradientDrawable().apply {
-                cornerRadius = 8f * density
-                setColor(Color.parseColor("#80000000"))
-            }
             layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
                 bottomMargin = (108 * density).toInt()
                 marginStart = (24 * density).toInt()
@@ -4081,13 +4066,14 @@ class OnniVideoPlayerOverlay(
         }
         addView(tvSpeedPill)
 
-        // Compact floating Subtitle Delay Stepper (-0.5s / Reset / +0.5s)
+        // Compact floating Subtitle Delay Stepper (−0.5s / 0.0s / Reset / +0.5s / circular 32dp ✕)
         tvDelayStepperValue = TextView(activity).apply {
             text = "0.0s"
-            textSize = 13f
+            textSize = 12f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
-            setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
+            gravity = Gravity.CENTER
+            setPadding((6 * density).toInt(), (4 * density).toInt(), (6 * density).toInt(), (4 * density).toInt())
         }
         delayStepperPill = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -4095,16 +4081,17 @@ class OnniVideoPlayerOverlay(
             background = frostedGlassBg("#D914161D", 20f, "#4DFFFFFF")
             elevation = 14f * density
             visibility = View.GONE
-            setPadding((10 * density).toInt(), (6 * density).toInt(), (10 * density).toInt(), (6 * density).toInt())
+            setPadding((6 * density).toInt(), (4 * density).toInt(), (6 * density).toInt(), (4 * density).toInt())
             layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
                 topMargin = (68 * density).toInt()
             }
             addView(TextView(activity).apply {
                 text = "−0.5s"
-                textSize = 13f
+                textSize = 12f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(pinkAccent)
-                setPadding((10 * density).toInt(), (6 * density).toInt(), (10 * density).toInt(), (6 * density).toInt())
+                gravity = Gravity.CENTER
+                setPadding((8 * density).toInt(), (6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt())
                 setOnClickListener { adjustSubtitleDelay(-0.5) }
             })
             addView(tvDelayStepperValue)
@@ -4112,7 +4099,8 @@ class OnniVideoPlayerOverlay(
                 text = "Reset"
                 textSize = 12f
                 setTextColor(Color.parseColor("#CCFFFFFF"))
-                setPadding((8 * density).toInt(), (6 * density).toInt(), (8 * density).toInt(), (6 * density).toInt())
+                gravity = Gravity.CENTER
+                setPadding((6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt())
                 setOnClickListener {
                     subtitleDelaySec = 0.0
                     updateDelayLabels()
@@ -4121,18 +4109,27 @@ class OnniVideoPlayerOverlay(
             })
             addView(TextView(activity).apply {
                 text = "+0.5s"
-                textSize = 13f
+                textSize = 12f
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(pinkAccent)
-                setPadding((10 * density).toInt(), (6 * density).toInt(), (10 * density).toInt(), (6 * density).toInt())
+                gravity = Gravity.CENTER
+                setPadding((6 * density).toInt(), (6 * density).toInt(), (8 * density).toInt(), (6 * density).toInt())
                 setOnClickListener { adjustSubtitleDelay(0.5) }
             })
             addView(TextView(activity).apply {
                 text = "✕"
                 textSize = 13f
+                setTypeface(null, Typeface.BOLD)
                 setTextColor(Color.WHITE)
-                setPadding((10 * density).toInt(), (6 * density).toInt(), (8 * density).toInt(), (6 * density).toInt())
-                setOnClickListener { visibility = View.GONE }
+                gravity = Gravity.CENTER
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(pinkAccent)
+                }
+                layoutParams = LinearLayout.LayoutParams((32 * density).toInt(), (32 * density).toInt()).apply {
+                    marginStart = (4 * density).toInt()
+                }
+                setOnClickListener { delayStepperPill.visibility = View.GONE }
             })
         }
         addView(delayStepperPill)
@@ -5080,7 +5077,7 @@ class OnniVideoPlayerOverlay(
             }
         }
 
-        // 4. Safe same-origin Haas stereo widener (0.015s delay, auto-disconnects if suspended/CORS)
+        // 4. Safe same-origin parallel dry/wet Haas stereo widener (NEVER suspends AudioContext)
         attachSafeSameOriginHaasWidener()
     }
 
@@ -5088,22 +5085,30 @@ class OnniVideoPlayerOverlay(
         val js = "(function(){" +
             "try{" +
             "var v=window.__onniActiveVideo||document.querySelector('video');" +
-            "if(!v||v.__onniHaasAttached)return;" +
+            "if(!v)return;" +
+            "if(v.__onniHaasAttached){" +
+            "if(window.__onniDryGain)window.__onniDryGain.gain.value=0;" +
+            "if(window.__onniWetGain)window.__onniWetGain.gain.value=1;" +
+            "return;" +
+            "}" +
             "var AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;" +
             "var ctx=window.__onniAudioCtx||new AC();" +
             "window.__onniAudioCtx=ctx;" +
             "var src=ctx.createMediaElementSource(v);" +
+            "var dryGain=ctx.createGain();dryGain.gain.value=0;" +
+            "var wetGain=ctx.createGain();wetGain.gain.value=1;" +
+            "window.__onniDryGain=dryGain;" +
+            "window.__onniWetGain=wetGain;" +
             "var split=ctx.createChannelSplitter(2);" +
             "var merge=ctx.createChannelMerger(2);" +
             "var delay=ctx.createDelay(0.05);delay.delayTime.value=0.015;" +
+            "src.connect(dryGain);dryGain.connect(ctx.destination);" +
             "src.connect(split);" +
             "split.connect(merge,0,0);" +
             "split.connect(delay,1);delay.connect(merge,0,1);" +
-            "merge.connect(ctx.destination);" +
+            "merge.connect(wetGain);wetGain.connect(ctx.destination);" +
             "v.__onniHaasAttached=true;" +
-            "setTimeout(function(){" +
-            "try{if(ctx.state!=='running'){merge.disconnect();src.connect(ctx.destination);}}catch(e){}" +
-            "},250);" +
+            "if(ctx.state==='suspended'&&ctx.resume){try{ctx.resume();}catch(e){}}" +
             "}catch(e){}" +
             "})();"
         safeEvalJs(js)
@@ -5112,9 +5117,8 @@ class OnniVideoPlayerOverlay(
     private fun disconnectSameOriginHaasWidener() {
         val js = "(function(){" +
             "try{" +
-            "if(window.__onniAudioCtx&&window.__onniAudioCtx.state==='running'){" +
-            "window.__onniAudioCtx.suspend();" +
-            "}" +
+            "if(window.__onniWetGain)window.__onniWetGain.gain.value=0;" +
+            "if(window.__onniDryGain)window.__onniDryGain.gain.value=1;" +
             "}catch(e){}" +
             "})();"
         safeEvalJs(js)
@@ -5164,6 +5168,11 @@ class OnniVideoPlayerOverlay(
         val s = storage.getSettings()
         tvSubtitleCaption.textSize = s.subtitleSizeSp.toFloat()
         tvSubtitleCaption.typeface = if (s.subtitleBold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        val bgAlpha = (s.subtitleBgOpacity.coerceIn(0, 100) * 255) / 100
+        tvSubtitleCaption.background = GradientDrawable().apply {
+            cornerRadius = 8f * density
+            setColor(Color.argb(bgAlpha, 0, 0, 0))
+        }
         when (s.subtitleColorMode) {
             "YELLOW" -> {
                 tvSubtitleCaption.paint.shader = null
@@ -5173,6 +5182,22 @@ class OnniVideoPlayerOverlay(
                 tvSubtitleCaption.paint.shader = null
                 tvSubtitleCaption.setTextColor(Color.parseColor("#4DD0E1"))
             }
+            "PINK" -> {
+                tvSubtitleCaption.paint.shader = null
+                tvSubtitleCaption.setTextColor(Color.parseColor("#FF6B9E"))
+            }
+            "GREEN" -> {
+                tvSubtitleCaption.paint.shader = null
+                tvSubtitleCaption.setTextColor(Color.parseColor("#69F0AE"))
+            }
+            "LAVENDER" -> {
+                tvSubtitleCaption.paint.shader = null
+                tvSubtitleCaption.setTextColor(Color.parseColor("#B388FF"))
+            }
+            "GOLD" -> {
+                tvSubtitleCaption.paint.shader = null
+                tvSubtitleCaption.setTextColor(Color.parseColor("#FFD54F"))
+            }
             "MULTICOLOR" -> {
                 tvSubtitleCaption.post {
                     val w = tvSubtitleCaption.width.toFloat().coerceAtLeast(180f)
@@ -5180,7 +5205,7 @@ class OnniVideoPlayerOverlay(
                         0f, 0f, w, 0f,
                         intArrayOf(
                             Color.parseColor("#FF6B9E"),
-                            Color.parseColor("#FFE082"),
+                            Color.parseColor("#FFD54F"),
                             Color.parseColor("#4DD0E1"),
                             Color.parseColor("#B388FF")
                         ),
@@ -5398,7 +5423,16 @@ class OnniVideoPlayerOverlay(
                 wv.evaluateJavascript(extractEnglishJs) { raw ->
                     val engUrl = extractEnglishDownloadUrlFromJson(raw ?: "[]", resolvedSubPageUrl)
                     if (!engUrl.isNullOrBlank()) {
-                        startSrtFetch(engUrl)
+                        if (translateClicked) {
+                            // Wait an extra 800ms after translation link appears so full .srt is written on server
+                            handler.postDelayed({
+                                if (isFetchingSubtitles && hiddenSubtitleWebView === wv && stage == 1) {
+                                    startSrtFetch(engUrl)
+                                }
+                            }, 800L)
+                        } else {
+                            startSrtFetch(engUrl)
+                        }
                         return@evaluateJavascript
                     }
                     if (!translateClicked) {
@@ -5418,14 +5452,15 @@ class OnniVideoPlayerOverlay(
                         wv.evaluateJavascript(clickTranslateJs) { res ->
                             val clean = res?.trim('"') ?: "NONE"
                             if (clean == "CLICKED") {
-                                handler.postDelayed({ inspectSubtitleCatPage() }, 500L)
+                                // Wait 1800ms first after clicking Translate so full translation starts writing
+                                handler.postDelayed({ inspectSubtitleCatPage() }, 1800L)
                             } else {
                                 finishSubtitleSearchFailed("No English subtitle found")
                             }
                         }
-                    } else if (translatePollCount < 16) {
+                    } else if (translatePollCount < 22) {
                         translatePollCount++
-                        handler.postDelayed({ inspectSubtitleCatPage() }, 500L)
+                        handler.postDelayed({ inspectSubtitleCatPage() }, 700L)
                     } else {
                         finishSubtitleSearchFailed("English translation timed out")
                     }
@@ -5441,7 +5476,7 @@ class OnniVideoPlayerOverlay(
                     "return JSON.stringify(out);" +
                     "})();"
                 wv.evaluateJavascript(extractLinksJs) { raw ->
-                    val subUrl = extractSubtitleCatUrlFromSearchLinks(raw ?: "[]")
+                    val subUrl = extractSubtitleCatUrlFromSearchLinks(raw ?: "[]", cleanQuery)
                     if (!subUrl.isNullOrBlank()) {
                         stage = 1
                         resolvedSubPageUrl = subUrl
@@ -5471,7 +5506,7 @@ class OnniVideoPlayerOverlay(
         }
     }
 
-    private fun extractSubtitleCatUrlFromSearchLinks(rawJson: String): String? {
+    private fun extractSubtitleCatUrlFromSearchLinks(rawJson: String, cleanQuery: String): String? {
         return try {
             val unescaped = if (rawJson.startsWith("\"") && rawJson.endsWith("\"")) {
                 org.json.JSONTokener(rawJson).nextValue().toString()
@@ -5479,6 +5514,15 @@ class OnniVideoPlayerOverlay(
                 rawJson
             }
             val arr = org.json.JSONArray(unescaped)
+            val normQuery = cleanQuery.lowercase(Locale.US).replace(Regex("[^a-z0-9]"), "")
+            val keywords = cleanQuery.lowercase(Locale.US)
+                .split(Regex("[^a-z0-9]+"))
+                .filter { it.length >= 2 }
+
+            var firstFallback: String? = null
+            var bestMatch: String? = null
+            var bestScore = 0
+
             for (i in 0 until arr.length()) {
                 var href = arr.optString(i, "")
                 if (href.isBlank()) continue
@@ -5494,10 +5538,22 @@ class OnniVideoPlayerOverlay(
                     }
                 }
                 if (href.contains("subtitlecat.com/subs/", ignoreCase = true) && href.startsWith("http")) {
-                    return href
+                    if (firstFallback == null) firstFallback = href
+                    val normHref = href.lowercase(Locale.US).replace(Regex("[^a-z0-9]"), "")
+                    var score = 0
+                    if (normQuery.isNotEmpty() && normHref.contains(normQuery)) {
+                        score += 100
+                    }
+                    for (kw in keywords) {
+                        if (normHref.contains(kw)) score += 10
+                    }
+                    if (score > bestScore) {
+                        bestScore = score
+                        bestMatch = href
+                    }
                 }
             }
-            null
+            bestMatch ?: firstFallback
         } catch (_: Exception) {
             null
         }
@@ -6043,7 +6099,7 @@ class SettingsActivity : AppCompatActivity() {
         val s = storage.getSettings()
         val weight = if (s.subtitleBold) "Bold" else "Regular"
         val colorLabel = s.subtitleColorMode.lowercase().replaceFirstChar { it.uppercase() }
-        binding.tvSubtitleStyleValue.text = "${s.subtitleSizeSp}sp • $weight • $colorLabel"
+        binding.tvSubtitleStyleValue.text = "${s.subtitleSizeSp}sp • $weight • BG ${s.subtitleBgOpacity}% • $colorLabel"
     }
 
     private fun update3dSoundSummary() {
@@ -6219,8 +6275,9 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun showSubtitleStyleDialog() {
         val current = storage.getSettings()
-        var sizeSp = current.subtitleSizeSp.coerceIn(12, 28)
+        var sizeSp = current.subtitleSizeSp.coerceIn(12, 30)
         var isBold = current.subtitleBold
+        var bgOpacity = current.subtitleBgOpacity.coerceIn(0, 100)
         var colorMode = current.subtitleColorMode
         val density = resources.displayMetrics.density
 
@@ -6233,11 +6290,6 @@ class SettingsActivity : AppCompatActivity() {
             text = "Sample English Subtitle • HERO-678"
             gravity = Gravity.CENTER
             setPadding((14 * density).toInt(), (12 * density).toInt(), (14 * density).toInt(), (12 * density).toInt())
-            background = GradientDrawable().apply {
-                cornerRadius = 14f * density
-                setColor(Color.parseColor("#B3101218"))
-                setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor("#33FFFFFF"))
-            }
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = (16 * density).toInt()
             }
@@ -6246,6 +6298,12 @@ class SettingsActivity : AppCompatActivity() {
         fun refreshPreview() {
             previewTv.textSize = sizeSp.toFloat()
             previewTv.typeface = if (isBold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            val bgAlpha = (bgOpacity.coerceIn(0, 100) * 255) / 100
+            previewTv.background = GradientDrawable().apply {
+                cornerRadius = 14f * density
+                setColor(Color.argb(bgAlpha, 0, 0, 0))
+                setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor("#33FFFFFF"))
+            }
             when (colorMode) {
                 "YELLOW" -> {
                     previewTv.paint.shader = null
@@ -6255,6 +6313,22 @@ class SettingsActivity : AppCompatActivity() {
                     previewTv.paint.shader = null
                     previewTv.setTextColor(Color.parseColor("#4DD0E1"))
                 }
+                "PINK" -> {
+                    previewTv.paint.shader = null
+                    previewTv.setTextColor(Color.parseColor("#FF6B9E"))
+                }
+                "GREEN" -> {
+                    previewTv.paint.shader = null
+                    previewTv.setTextColor(Color.parseColor("#69F0AE"))
+                }
+                "LAVENDER" -> {
+                    previewTv.paint.shader = null
+                    previewTv.setTextColor(Color.parseColor("#B388FF"))
+                }
+                "GOLD" -> {
+                    previewTv.paint.shader = null
+                    previewTv.setTextColor(Color.parseColor("#FFD54F"))
+                }
                 "MULTICOLOR" -> {
                     previewTv.post {
                         val w = previewTv.width.toFloat().coerceAtLeast(240f)
@@ -6262,7 +6336,7 @@ class SettingsActivity : AppCompatActivity() {
                             0f, 0f, w, 0f,
                             intArrayOf(
                                 Color.parseColor("#FF6B9E"),
-                                Color.parseColor("#FFE082"),
+                                Color.parseColor("#FFD54F"),
                                 Color.parseColor("#4DD0E1"),
                                 Color.parseColor("#B388FF")
                             ),
@@ -6287,8 +6361,8 @@ class SettingsActivity : AppCompatActivity() {
         }
         container.addView(sizeLabel)
         val seekSize = SeekBar(this).apply {
-            max = 16
-            progress = (sizeSp - 12).coerceIn(0, 16)
+            max = 18
+            progress = (sizeSp - 12).coerceIn(0, 18)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, p: Int, fromUser: Boolean) {
                     sizeSp = p + 12
@@ -6301,16 +6375,38 @@ class SettingsActivity : AppCompatActivity() {
         }
         container.addView(seekSize)
 
+        val opacityLabel = TextView(this).apply {
+            text = "Background Opacity: $bgOpacity%"
+            setTextColor(Color.parseColor("#F5F7FA"))
+            textSize = 14f
+            setPadding(0, (12 * density).toInt(), 0, 0)
+        }
+        container.addView(opacityLabel)
+        val seekOpacity = SeekBar(this).apply {
+            max = 100
+            progress = bgOpacity
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, p: Int, fromUser: Boolean) {
+                    bgOpacity = p
+                    opacityLabel.text = "Background Opacity: $bgOpacity%"
+                    refreshPreview()
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+        container.addView(seekOpacity)
+
         container.addView(TextView(this).apply {
             text = "Thickness (Weight)"
             setTextColor(Color.parseColor("#F5F7FA"))
             textSize = 14f
-            setPadding(0, (14 * density).toInt(), 0, (6 * density).toInt())
+            setPadding(0, (12 * density).toInt(), 0, (6 * density).toInt())
         })
         val weightRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = (14 * density).toInt()
+                bottomMargin = (12 * density).toInt()
             }
         }
         lateinit var btnRegular: TextView
@@ -6352,29 +6448,23 @@ class SettingsActivity : AppCompatActivity() {
             textSize = 14f
             setPadding(0, 0, 0, (6 * density).toInt())
         })
-        val colorRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val colorOptions = listOf(
-            "WHITE" to ("White" to Color.WHITE),
-            "YELLOW" to ("Yellow" to Color.parseColor("#FFE066")),
-            "CYAN" to ("Cyan" to Color.parseColor("#4DD0E1")),
-            "MULTICOLOR" to ("Multi" to Color.parseColor("#FF6B9E"))
-        )
-        colorOptions.forEach { (mode, pair) ->
-            val (label, col) = pair
-            colorRow.addView(TextView(this).apply {
+
+        fun buildColorChip(mode: String, label: String, col: Int): TextView {
+            return TextView(this).apply {
                 text = label
-                textSize = 12f
+                textSize = 11f
                 setTypeface(null, Typeface.BOLD)
                 gravity = Gravity.CENTER
                 setTextColor(if (mode == "MULTICOLOR") Color.WHITE else Color.BLACK)
-                setPadding(6, (10 * density).toInt(), 6, (10 * density).toInt())
+                setPadding(4, (10 * density).toInt(), 4, (10 * density).toInt())
                 background = GradientDrawable().apply {
-                    cornerRadius = 16f * density
+                    cornerRadius = 14f * density
                     if (mode == "MULTICOLOR") {
                         colors = intArrayOf(
                             Color.parseColor("#FF6B9E"),
-                            Color.parseColor("#FFE082"),
-                            Color.parseColor("#4DD0E1")
+                            Color.parseColor("#FFD54F"),
+                            Color.parseColor("#4DD0E1"),
+                            Color.parseColor("#B388FF")
                         )
                         orientation = GradientDrawable.Orientation.LEFT_RIGHT
                     } else {
@@ -6382,15 +6472,28 @@ class SettingsActivity : AppCompatActivity() {
                     }
                 }
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    setMargins((3 * density).toInt(), 0, (3 * density).toInt(), 0)
+                    setMargins((3 * density).toInt(), (3 * density).toInt(), (3 * density).toInt(), (3 * density).toInt())
                 }
                 setOnClickListener {
                     colorMode = mode
                     refreshPreview()
                 }
-            })
+            }
         }
-        container.addView(colorRow)
+
+        val colorRow1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        colorRow1.addView(buildColorChip("WHITE", "White", Color.WHITE))
+        colorRow1.addView(buildColorChip("YELLOW", "Yellow", Color.parseColor("#FFE066")))
+        colorRow1.addView(buildColorChip("CYAN", "Cyan", Color.parseColor("#4DD0E1")))
+        colorRow1.addView(buildColorChip("PINK", "Pink", Color.parseColor("#FF6B9E")))
+        container.addView(colorRow1)
+
+        val colorRow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        colorRow2.addView(buildColorChip("GREEN", "Green", Color.parseColor("#69F0AE")))
+        colorRow2.addView(buildColorChip("LAVENDER", "Lavender", Color.parseColor("#B388FF")))
+        colorRow2.addView(buildColorChip("GOLD", "Gold", Color.parseColor("#FFD54F")))
+        colorRow2.addView(buildColorChip("MULTICOLOR", "Multi", Color.parseColor("#FF6B9E")))
+        container.addView(colorRow2)
 
         refreshWeightButtons()
         refreshPreview()
@@ -6404,6 +6507,7 @@ class SettingsActivity : AppCompatActivity() {
                     storage.getSettings().copy(
                         subtitleSizeSp = sizeSp,
                         subtitleBold = isBold,
+                        subtitleBgOpacity = bgOpacity,
                         subtitleColorMode = colorMode
                     )
                 )
@@ -6540,6 +6644,7 @@ class SettingsActivity : AppCompatActivity() {
 package com.onni.browser
 
 import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.app.PictureInPictureParams
@@ -6554,8 +6659,6 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
-import android.graphics.RenderEffect
-import android.graphics.Shader
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -6635,6 +6738,7 @@ class MainActivity : AppCompatActivity() {
     private val videoFallbackHandler = Handler(Looper.getMainLooper())
     private var isOmnibarEditing = false
     private var barsHidden = false
+    private var paddingAnimator: ValueAnimator? = null
     private var reloadSpinAnimator: ObjectAnimator? = null
     private var activeOverlayCard: View? = null
     private var isOverlayDismissing = false
@@ -6763,6 +6867,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        paddingAnimator?.cancel()
         tabSubtitleCache.clear()
         super.onDestroy()
     }
@@ -6786,10 +6891,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * Instant (<0.5s) Hybrid Zero-Delay Video Player launcher with 350ms
-     * cross-origin iframe fallback (guarantees zero black screen).
-     */
     private fun triggerInstantVideoPlayer() {
         val wv = currentWebView() ?: return
         val checkJs = "(function(){var v=window.__onniActiveVideo||document.querySelector('video');if(v){window.__onniActiveVideo=v;if(v.requestFullscreen){v.requestFullscreen();}else if(v.webkitRequestFullscreen){v.webkitRequestFullscreen();}else if(v.webkitEnterFullscreen){v.webkitEnterFullscreen();}}})();"
@@ -6957,12 +7058,6 @@ class MainActivity : AppCompatActivity() {
         binding.bottomCapsuleGlassBg.glassMode = FrostedGlassView.GlassMode.CAPSULE
         binding.bottomCapsuleGlassBg.cornerRadiusPx = 31f * resources.displayMetrics.density
         binding.bottomCapsuleGlassBg.refreshTheme()
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            binding.topOmnibarGlassBg.setRenderEffect(
-                RenderEffect.createBlurEffect(18f, 18f, Shader.TileMode.CLAMP)
-            )
-        }
     }
 
     private fun extractCleanDomain(url: String): String {
@@ -7013,6 +7108,33 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun animateCurrentSwipeRefreshPadding(hide: Boolean) {
+        val density = resources.displayMetrics.density
+        val rv = binding.tabViewPager.getChildAt(0) as? RecyclerView ?: return
+        val vh = rv.findViewHolderForAdapterPosition(binding.tabViewPager.currentItem) as? TabPagerAdapter.TabViewHolder ?: return
+        val srl = vh.itemBinding.swipeRefreshLayout
+        if (srl.visibility != View.VISIBLE) return
+
+        val startTop = srl.paddingTop
+        val startBottom = srl.paddingBottom
+        val endTop = if (hide) 0 else (64f * density).toInt()
+        val endBottom = if (hide) 0 else (84f * density).toInt()
+        if (startTop == endTop && startBottom == endBottom) return
+
+        paddingAnimator?.cancel()
+        paddingAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 200L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { va ->
+                val f = va.animatedValue as Float
+                val t = (startTop + (endTop - startTop) * f).toInt()
+                val b = (startBottom + (endBottom - startBottom) * f).toInt()
+                srl.setPadding(0, t, 0, b)
+            }
+            start()
+        }
+    }
+
     private fun animateBarsVisibility(hide: Boolean) {
         if (barsHidden == hide || isOmnibarEditing) return
         barsHidden = hide
@@ -7028,6 +7150,7 @@ class MainActivity : AppCompatActivity() {
             spring = SpringForce(bottomTarget).apply { dampingRatio = 0.85f; stiffness = 360f }
             start()
         }
+        animateCurrentSwipeRefreshPadding(hide)
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
@@ -7639,6 +7762,7 @@ class MainActivity : AppCompatActivity() {
             val tab = activeTabs[position]
             val b = holder.itemBinding
             val theme = storage.getThemeConfig()
+            val density = resources.displayMetrics.density
             b.prismSearchContainer.applyGlassInterior(Color.argb(150, 18, 20, 28))
 
             cachedHomeBitmap?.let { bmp ->
@@ -7648,6 +7772,7 @@ class MainActivity : AppCompatActivity() {
             if (tab.isStartPage) {
                 b.startPageContainer.visibility = View.VISIBLE
                 b.swipeRefreshLayout.visibility = View.GONE
+                b.swipeRefreshLayout.setPadding(0, 0, 0, 0)
                 b.etStartSearch.setText("")
                 b.etStartSearch.clearFocus()
                 b.etStartSearch.setOnEditorActionListener { v, actionId, _ ->
@@ -7665,6 +7790,12 @@ class MainActivity : AppCompatActivity() {
             } else {
                 b.startPageContainer.visibility = View.GONE
                 b.swipeRefreshLayout.visibility = View.VISIBLE
+                b.swipeRefreshLayout.clipToPadding = false
+                if (barsHidden) {
+                    b.swipeRefreshLayout.setPadding(0, 0, 0, 0)
+                } else {
+                    b.swipeRefreshLayout.setPadding(0, (64 * density).toInt(), 0, (84 * density).toInt())
+                }
                 b.swipeRefreshLayout.setColorSchemeColors(theme.accentGlowColor)
                 b.swipeRefreshLayout.setProgressBackgroundColorSchemeColor(Color.parseColor("#E6181B24"))
 
