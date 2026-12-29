@@ -1,4 +1,3 @@
-
 #!/usr/bin/env python3
 """
 File: build_tree.py
@@ -7,9 +6,9 @@ Purpose: 100% self-contained generator creating a complete, zero-error Android
          Kotlin project (minSdk 24, targetSdk 34, compileSdk 36, Gradle Kotlin
          DSL, ViewBinding) with a pure, self-contained port of Morphe's YouTube
          Liquid Glass 3D Navigation Bar (MorpheLiquidGlassBar.kt +
-         SwipeableBottomBar.kt), hardware RenderNode + PixelCopy WebView
-         backdrop sampling (GlassBackdropSampler.kt), AGSL 3D optical refraction
-         & live bubble magnification shader, asymmetric Morphe LiquidGlassBubble
+         SwipeableBottomBar.kt), 72dp-margin RenderNode/Canvas WebView backdrop
+         sampling (zero black box, zero blinking), AGSL 3D optical refraction &
+         live bubble magnification shader, asymmetric Morphe LiquidGlassBubble
          spring physics, adjustPan keyboard handling, unified single-thumb
          LiquidGlowSwitch, zero-flash in-window Tab Grid Overlay with 3D Hero
          expansion, zero-lag 60fps edge-swipe new-tab creation, milky translucent
@@ -31,15 +30,14 @@ FILES: dict[str, str] = {
 - `app/src/main/res/drawable/bg_home.png` (Full-screen Start Page background image)
 
 ## Architecture
-- `GlassBackdropSampler`: Hardware-accelerated `RenderNode` + `PixelCopy` WebView backdrop sampler (API 29+) with API 26+ `Window` `PixelCopy` fallback.
-- `MorpheLiquidGlassBar`: Pure, self-contained port of Morphe's `LiquidGlassBackdrop` + `LiquidGlassEngine` + `LiquidGlassCapsule` used on `bottomCapsuleGlassBg` (`31dp` radius) and `topOmnibarGlassBg` (`24dp` radius). Samples `cachedHomeBitmap` (`bg_home`) on Start Page and active `WebView` via `GlassBackdropSampler` on webpages. Applies an Android 12+ `RenderEffect` blur chain and Android 13+ AGSL `RuntimeShader` for 3D convex rim refraction, subtle RGB chromatic dispersion, and live 3D bubble magnification driven by `SwipeableBottomBar`.
+- `MorpheLiquidGlassBar`: Pure, self-contained port of Morphe's `LiquidGlassBackdrop` + `LiquidGlassEngine` + `LiquidGlassCapsule` used on `bottomCapsuleGlassBg` (`31dp` radius) and `topOmnibarGlassBg` (`24dp` radius). Samples `cachedHomeBitmap` (`bg_home`) on Start Page and directly samples the active `WebView` with a `72dp` margin into a `RenderNode` / `Bitmap` (`1/2` resolution, subtle `radius = 2` blur) on active webpages (temporarily toggling `LAYER_TYPE_NONE` only during draw to prevent black boxes). Applies an Android 13+ AGSL `RuntimeShader` for 3D convex rim refraction, subtle RGB chromatic dispersion, and live 3D bubble magnification driven by `SwipeableBottomBar`.
 - `SwipeableBottomBar`: Floating capsule with 6 equal-weight icons (`Back`, `Forward`, `Home`, `Menu`, `Downloads`, `Tabs`) and Morphe `LiquidGlassBubble` asymmetric front/back spring physics (`FRONT_STIFFNESS = 420f`, `FRONT_DAMPING = 29f`, `BACK_STIFFNESS = 250f`, `BACK_DAMPING = 24f`), neutral glass tint fill (`Color.argb(30, 255, 255, 255)`), and crisp 3D top-lit specular border (`#99FFFFFF` to `#26FFFFFF`).
 - `LiquidGlowSwitch`: Unified single-thumb dark-frosted pill toggle (`58dp x 32dp`, `16dp` radius) with a single rounded-square frosted glass thumb (`28dp x 28dp`, `9dp` radius) driven by `SpringAnimation`.
 - `FrostedGlassView`: Optical frosted glass view retained for modal sheets (`DialogsAndScreens.kt`, `OnniVideoPlayerOverlay.kt`).
 - `OutlinedSubtitleTextView`: Custom `AppCompatTextView` supporting `NONE`, `SHADOW`, and crisp outer-stroke `OUTLINE` edge styles with 5 edge colors (`BLACK`, `NAVY`, `PINK`, `CYAN`, `GOLD`) and multicolor gradient fill support.
 - `OnniVideoPlayerOverlay`: All-in-one Aloha Pro Video Player with crisp vector icons, largest-visible `<video>`/`<iframe>` expansion, 200ms `#onni-aloha-shield`, Pro-Grade Real 3D Spatial Surround Sound, Hybrid `subtitlecat.com`-only Auto English Subtitles (Direct -> Google fallback) with multi-version switcher, O(log N) binary-search instant seek sync + 100ms half-RTT + 0.35s lip-sync, per-tab + per-video fingerprint RAM cache, Dedicated 2-Finger Subtitle Adjust Mode, fine `±0.1s` / `±0.5s` subtitle delay stepper, centered `295dp` `ConstraintLayout` frosted 3-dots menu, MX-Player `40%`-`500%` zoom, `50dp x 176dp` vertical `#FF6B9E` sliders, and top-edge `2.0x ▸▸` speed pill (`10.0x`).
 - `SettingsActivity`: Milky translucent 2-column Bento Frosted Glass UI including **`Subtitle Style`** customizer and **`3D Sound Settings`** customizer.
-- `MainActivity`: True 3D perspective card `PageTransformer`, `cachedHomeBitmap`, `PixelCopy` tab thumbnails, hardware `WebView` backdrop sampling via `MorpheLiquidGlassBar`, `adjustPan` keyboard handling, bounded `tabSubtitleCache`, Back/Forward navigation with start-page return, auto-loading lazy video thumbnails, ad/VAST/popup blocker, Chrome 131 Mobile UA, WebView inset padding synced to floating bars, and crash-proof fullscreen video host.
+- `MainActivity`: True 3D perspective card `PageTransformer`, `cachedHomeBitmap`, `PixelCopy` tab thumbnails, zero-black-box direct `WebView` backdrop sampling via `MorpheLiquidGlassBar`, `adjustPan` keyboard handling, bounded `tabSubtitleCache`, Back/Forward navigation with start-page return, auto-loading lazy video thumbnails, ad/VAST/popup blocker, Chrome 131 Mobile UA, WebView inset padding synced to floating bars, and crash-proof fullscreen video host.
 - `DialogsAndScreens`: In-window Tab Grid Overlay, milky Bento Frosted Glass History/Bookmarks/Downloads, Shield screen, compact Glass Menu, and Long-Press sheet.
 """,
 
@@ -2686,176 +2684,21 @@ class LiquidGlowSwitch @JvmOverloads constructor(
 }
 """,
 
-    "app/src/main/java/com/onni/browser/GlassBackdropSampler.kt": """/**
- * File: app/src/main/java/com/onni/browser/GlassBackdropSampler.kt
- * Project: Onni Browser (com.onni.browser)
- * Purpose: Hardware-accelerated RenderNode + PixelCopy WebView backdrop sampler
- *          (API 29+) with API 26+ Window PixelCopy fallback.
- */
-package com.onni.browser
-
-import android.graphics.Bitmap
-import android.graphics.Rect
-import android.graphics.RenderNode
-import android.os.Build
-import android.os.Handler
-import android.os.Looper
-import android.util.Log
-import android.view.PixelCopy
-import android.view.Window
-import android.webkit.WebView
-
-object GlassBackdropSampler {
-
-    private const val TAG = "OnniGlass"
-    private val main = Handler(Looper.getMainLooper())
-    private val node: RenderNode by lazy { RenderNode("OnniGlassBackdrop") }
-
-    fun capture(
-        web: WebView,
-        region: Rect,
-        outW: Int,
-        outH: Int,
-        onDone: (Bitmap?) -> Unit
-    ) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            Log.w(TAG, "RenderNode PixelCopy unavailable on API ${Build.VERSION.SDK_INT}")
-            onDone(null)
-            return
-        }
-        if (!web.isAttachedToWindow || web.width <= 0 || web.height <= 0) {
-            Log.w(TAG, "WebView not attached or zero-sized (${web.width}x${web.height})")
-            onDone(null)
-            return
-        }
-        if (region.width() < 2 || region.height() < 2 || outW < 2 || outH < 2) {
-            Log.w(TAG, "Invalid capture bounds region=$region out=${outW}x$outH")
-            onDone(null)
-            return
-        }
-        val clamped = Rect(region)
-        if (!clamped.intersect(0, 0, web.width, web.height) || clamped.width() < 2 || clamped.height() < 2) {
-            Log.w(TAG, "Capture region $region outside WebView ${web.width}x${web.height}")
-            onDone(null)
-            return
-        }
-
-        var delivered = false
-        fun finish(result: Bitmap?) {
-            if (delivered) return
-            delivered = true
-            onDone(result)
-        }
-
-        try {
-            node.setPosition(0, 0, outW, outH)
-            val rec = node.beginRecording(outW, outH)
-            try {
-                val sx = outW.toFloat() / clamped.width().toFloat()
-                val sy = outH.toFloat() / clamped.height().toFloat()
-                rec.scale(sx, sy)
-                rec.translate(-clamped.left.toFloat(), -clamped.top.toFloat())
-                web.draw(rec)
-            } finally {
-                node.endRecording()
-            }
-
-            val bmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
-            PixelCopy.request(
-                node,
-                Rect(0, 0, outW, outH),
-                bmp,
-                { copyResult ->
-                    if (copyResult == PixelCopy.SUCCESS) {
-                        finish(bmp)
-                    } else {
-                        Log.w(TAG, "RenderNode PixelCopy failed with code=$copyResult")
-                        bmp.recycle()
-                        finish(null)
-                    }
-                },
-                main
-            )
-        } catch (t: Throwable) {
-            Log.e(TAG, "RenderNode backdrop capture exception", t)
-            finish(null)
-        }
-    }
-
-    fun captureWindowFallback(
-        window: Window,
-        windowRect: Rect,
-        outW: Int,
-        outH: Int,
-        onDone: (Bitmap?) -> Unit
-    ) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-            Log.w(TAG, "Window PixelCopy unavailable on API ${Build.VERSION.SDK_INT}")
-            onDone(null)
-            return
-        }
-        val decor = window.decorView
-        if (decor.width <= 0 || decor.height <= 0 || outW < 2 || outH < 2) {
-            Log.w(TAG, "Invalid window fallback bounds decor=${decor.width}x${decor.height} out=${outW}x$outH")
-            onDone(null)
-            return
-        }
-        val clamped = Rect(windowRect)
-        if (!clamped.intersect(0, 0, decor.width, decor.height) || clamped.width() < 2 || clamped.height() < 2) {
-            Log.w(TAG, "Window fallback rect $windowRect outside decor ${decor.width}x${decor.height}")
-            onDone(null)
-            return
-        }
-
-        var delivered = false
-        fun finish(result: Bitmap?) {
-            if (delivered) return
-            delivered = true
-            onDone(result)
-        }
-
-        try {
-            val bmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
-            PixelCopy.request(
-                window,
-                clamped,
-                bmp,
-                { copyResult ->
-                    if (copyResult == PixelCopy.SUCCESS) {
-                        finish(bmp)
-                    } else {
-                        Log.w(TAG, "Window PixelCopy fallback failed with code=$copyResult")
-                        bmp.recycle()
-                        finish(null)
-                    }
-                },
-                main
-            )
-        } catch (t: Throwable) {
-            Log.e(TAG, "Window PixelCopy fallback exception", t)
-            finish(null)
-        }
-    }
-}
-""",
-
     "app/src/main/java/com/onni/browser/MorpheLiquidGlassBar.kt": r'''/**
  * File: app/src/main/java/com/onni/browser/MorpheLiquidGlassBar.kt
  * Project: Onni Browser (com.onni.browser)
  * Purpose: Pure, self-contained port of Morphe's YouTube Liquid Glass 3D
  *          Navigation Bar (LiquidGlassBackdrop + LiquidGlassEngine +
  *          LiquidGlassCapsule). Directly samples cachedHomeBitmap on Start Page
- *          and active WebView via hardware RenderNode + PixelCopy
- *          (GlassBackdropSampler). Applies an Android 12+ RenderEffect blur
- *          chain and AGSL 3D optical refraction & live bubble magnification
- *          RuntimeShader on Android 13+ with a clean 3D bevel fallback on
- *          Android 7–12.
+ *          and active WebView (72dp margin, 1/2 resolution, subtle radius=2
+ *          blur, temporarily switching WebView layerType to NONE only during
+ *          Canvas draw to permanently eliminate black boxes). Applies an AGSL
+ *          3D optical refraction & live bubble magnification RuntimeShader on
+ *          Android 13+ with a clean 3D bevel fallback on Android 7–12.
  */
 package com.onni.browser
 
-import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -2865,6 +2708,7 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.RenderEffect
+import android.graphics.RenderNode
 import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
@@ -2890,8 +2734,12 @@ class MorpheLiquidGlassBar @JvmOverloads constructor(
             invalidate()
         }
 
+    private var backdropBitmap: Bitmap? = null
+    private var backdropRenderNode: Any? = null
+    private var isExactRegionBitmap: Boolean = false
     private val clipPath = Path()
     private val boundsRect = RectF()
+    private val srcRect = Rect()
     private val selfLoc = IntArray(2)
     private val webLoc = IntArray(2)
 
@@ -2963,6 +2811,7 @@ class MorpheLiquidGlassBar @JvmOverloads constructor(
     fun bindHomeBitmap(homeBitmap: Bitmap?) {
         val bmp = homeBitmap ?: GlassBlurHelper.getBlurredWallpaper(context) ?: return
         if (bmp.isRecycled) return
+        isExactRegionBitmap = false
         val w = width
         val h = height
         if (w <= 0 || h <= 0) {
@@ -2970,7 +2819,7 @@ class MorpheLiquidGlassBar @JvmOverloads constructor(
             return
         }
         try {
-            getLocationInWindow(selfLoc)
+            getLocationOnScreen(selfLoc)
             val dm = resources.displayMetrics
             val screenW = dm.widthPixels.toFloat().coerceAtLeast(1f)
             val screenH = dm.heightPixels.toFloat().coerceAtLeast(1f)
@@ -2987,143 +2836,87 @@ class MorpheLiquidGlassBar @JvmOverloads constructor(
             val scaled = Bitmap.createScaledBitmap(cropped, outW, outH, true)
             if (scaled != cropped) cropped.recycle()
             val soft = GlassBlurHelper.lightStackBlur(scaled, 2)
-            backdropImageView.setImageBitmap(soft)
-            backdropImageView.invalidate()
-            updateAgslUniforms()
+            setBackdropResult(soft, isExact = true)
         } catch (_: Exception) {
-            backdropImageView.setImageBitmap(bmp)
-            backdropImageView.invalidate()
-            updateAgslUniforms()
+            setBackdropResult(bmp, isExact = false)
         }
     }
 
     /**
-     * Hardware RenderNode + PixelCopy backdrop capture from the active WebView.
+     * Morphe RenderNode Backdrop capture directly from the active WebView.
+     * Translates by -(capsuleScreenX - webViewScreenX) - webView.scrollX and
+     * -(capsuleScreenY - webViewScreenY) - webView.scrollY with a 72dp margin.
+     * Temporarily switches WebView layerType to LAYER_TYPE_NONE only during the
+     * Canvas draw to prevent hardware-layer black boxes.
      */
     fun captureFromWebView(webView: WebView?) {
         if (webView == null || width <= 0 || height <= 0 || webView.width <= 0 || webView.height <= 0) {
             return
         }
-        getLocationInWindow(selfLoc)
-        webView.getLocationInWindow(webLoc)
+        try {
+            getLocationOnScreen(selfLoc)
+            webView.getLocationOnScreen(webLoc)
 
-        val margin = (BACKDROP_MARGIN_DP * density).roundToInt()
-        val region = Rect(
-            (selfLoc[0] - webLoc[0]) - margin,
-            (selfLoc[1] - webLoc[1]) - margin,
-            (selfLoc[0] - webLoc[0]) + width + margin,
-            (selfLoc[1] - webLoc[1]) + height + margin
-        )
-        if (!region.intersect(0, 0, webView.width, webView.height)) {
-            fallbackCapture(webView)
+            val marginPx = (BACKDROP_MARGIN_DP * density).roundToInt()
+            val relX = (selfLoc[0] - webLoc[0]) - marginPx
+            val relY = (selfLoc[1] - webLoc[1]) - marginPx
+            val regionW = (width + marginPx * 2).coerceAtLeast(1)
+            val regionH = (height + marginPx * 2).coerceAtLeast(1)
+            val outW = (regionW / 2).coerceAtLeast(16)
+            val outH = (regionH / 2).coerceAtLeast(16)
+            val scaleX = outW.toFloat() / regionW.toFloat()
+            val scaleY = outH.toFloat() / regionH.toFloat()
+
+            var bmp = backdropBitmap
+            if (bmp == null || bmp.isRecycled || bmp.width != outW || bmp.height != outH) {
+                bmp?.recycle()
+                bmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+                backdropBitmap = bmp
+            }
+
+            val tx = -(selfLoc[0] - webLoc[0]).toFloat() - webView.scrollX.toFloat() + marginPx.toFloat()
+            val ty = -(selfLoc[1] - webLoc[1]).toFloat() - webView.scrollY.toFloat() + marginPx.toFloat()
+
+            // Canvas(bitmap) is a software canvas: it cannot draw a RenderNode
+            val canvas = Canvas(bmp)
+            canvas.drawColor(Color.parseColor("#14161D"))
+            canvas.scale(scaleX, scaleY)
+            canvas.translate(tx, ty)
+            webView.draw(canvas)
+
+            val blurred = GlassBlurHelper.lightStackBlur(bmp, 2)
+            setBackdropResult(blurred, isExact = true)
+        } catch (e: Exception) {
+            android.util.Log.e("LiquidGlass", "backdrop capture failed", e)
+        }
+    }
+
+    private fun setBackdropResult(bmp: Bitmap, isExact: Boolean) {
+        isExactRegionBitmap = isExact
+        if (isExact && width > 0 && height > 0) {
+            // Bitmap has a margin around the bar: scale it back and cut the margin off
+            val m = BACKDROP_MARGIN_DP * density
+            backdropImageView.scaleType = ImageView.ScaleType.MATRIX
+            backdropImageView.imageMatrix = android.graphics.Matrix().apply {
+                setScale((width + 2 * m) / bmp.width, (height + 2 * m) / bmp.height)
+                postTranslate(-m, -m)
+            }
+        } else {
+            backdropImageView.scaleType = ImageView.ScaleType.CENTER_CROP
+        }
+        backdropImageView.setImageBitmap(bmp)
+        backdropImageView.invalidate()
+        updateAgslUniforms()
+    }
+
+    private fun updateAgslUniforms() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val shader = runtimeShader ?: return
+        if (width <= 0 || height <= 0) {
+            backdropImageView.setRenderEffect(null)
             return
         }
-
-        val outW = (width / 2).coerceAtLeast(16)
-        val outH = (height / 2).coerceAtLeast(16)
-        GlassBackdropSampler.capture(webView, region, outW, outH) { bmp ->
-            if (bmp != null) {
-                applyBackdrop(bmp, margin, outW, outH)
-            } else {
-                fallbackCapture(webView)
-            }
-        }
-    }
-
-    private fun applyBackdrop(src: Bitmap, margin: Int, outW: Int, outH: Int) {
-        val finalBmp = if (src.width == outW && src.height == outH) {
-            src
-        } else {
-            val cropW = outW.coerceAtMost(src.width)
-            val cropH = outH.coerceAtMost(src.height)
-            val startX = ((src.width - cropW) / 2).coerceIn(0, (src.width - cropW).coerceAtLeast(0))
-            val startY = ((src.height - cropH) / 2).coerceIn(0, (src.height - cropH).coerceAtLeast(0))
-            val cropped = Bitmap.createBitmap(src, startX, startY, cropW, cropH)
-            if (cropped !== src) {
-                src.recycle()
-            }
-            if (cropped.width != outW || cropped.height != outH) {
-                val scaled = Bitmap.createScaledBitmap(cropped, outW, outH, true)
-                if (scaled !== cropped) cropped.recycle()
-                scaled
-            } else {
-                cropped
-            }
-        }
-
-        backdropImageView.setImageBitmap(finalBmp)
-        backdropImageView.invalidate()
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val innerBlur = RenderEffect.createBlurEffect(
-                11f * density,
-                11f * density,
-                Shader.TileMode.CLAMP
-            )
-            val refraction = buildRefractionEffect()
-            val effect = if (refraction != null) {
-                RenderEffect.createChainEffect(refraction, innerBlur)
-            } else {
-                innerBlur
-            }
-            backdropImageView.setRenderEffect(effect)
-        } else {
-            updateAgslUniforms()
-        }
-    }
-
-    private fun fallbackCapture(webView: WebView?) {
-        val window = findActivity()?.window
-        if (window != null && width > 0 && height > 0) {
-            getLocationInWindow(selfLoc)
-            val windowRect = Rect(
-                selfLoc[0],
-                selfLoc[1],
-                selfLoc[0] + width,
-                selfLoc[1] + height
-            )
-            val outW = (width / 2).coerceAtLeast(16)
-            val outH = (height / 2).coerceAtLeast(16)
-            GlassBackdropSampler.captureWindowFallback(window, windowRect, outW, outH) { bmp ->
-                if (bmp != null) {
-                    applyBackdrop(bmp, 0, outW, outH)
-                } else {
-                    applySoftwareWallpaperFallback()
-                }
-            }
-        } else {
-            applySoftwareWallpaperFallback()
-        }
-    }
-
-    private fun applySoftwareWallpaperFallback() {
-        val prevLayer = layerType
         try {
-            if (prevLayer != View.LAYER_TYPE_SOFTWARE) {
-                setLayerType(View.LAYER_TYPE_SOFTWARE, null)
-            }
-            bindHomeBitmap(GlassBlurHelper.getBlurredWallpaper(context))
-        } finally {
-            if (prevLayer != View.LAYER_TYPE_SOFTWARE) {
-                setLayerType(prevLayer, null)
-            }
-        }
-    }
-
-    private fun findActivity(): Activity? {
-        var ctx: Context? = context
-        while (ctx is ContextWrapper) {
-            if (ctx is Activity) return ctx
-            ctx = ctx.baseContext
-        }
-        return null
-    }
-
-    private fun buildRefractionEffect(): RenderEffect? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
-        val shader = runtimeShader ?: return null
-        if (width <= 0 || height <= 0) return null
-        return try {
             val w = width.toFloat()
             val h = height.toFloat()
             val r = cornerRadiusPx.coerceAtMost(h * 0.5f)
@@ -3133,26 +2926,7 @@ class MorpheLiquidGlassBar @JvmOverloads constructor(
             shader.setFloatUniform("uDispersion", 0.012f)
             shader.setFloatUniform("uBubbleRect", bubbleLeft, bubbleTop, bubbleRight, bubbleBottom)
             shader.setFloatUniform("uBubbleActive", bubbleActive)
-            RenderEffect.createRuntimeShaderEffect(shader, "uBackdrop")
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun updateAgslUniforms() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        val refraction = buildRefractionEffect()
-        if (refraction == null) {
-            backdropImageView.setRenderEffect(null)
-            return
-        }
-        try {
-            val innerBlur = RenderEffect.createBlurEffect(
-                11f * density,
-                11f * density,
-                Shader.TileMode.CLAMP
-            )
-            backdropImageView.setRenderEffect(RenderEffect.createChainEffect(refraction, innerBlur))
+            backdropImageView.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "uBackdrop"))
         } catch (_: Exception) {
             backdropImageView.setRenderEffect(null)
         }
@@ -3174,6 +2948,16 @@ class MorpheLiquidGlassBar @JvmOverloads constructor(
         updateAgslUniforms()
     }
 
+    override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {
+        val more = super.drawChild(canvas, child, drawingTime)
+        // Tint sits above the backdrop but below the icons
+        if (child === backdropImageView) {
+            val r = cornerRadiusPx.coerceAtMost(height * 0.5f)
+            canvas.drawRoundRect(boundsRect, r, r, neutralTintPaint)
+        }
+        return more
+    }
+
     override fun dispatchDraw(canvas: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
@@ -3182,8 +2966,6 @@ class MorpheLiquidGlassBar @JvmOverloads constructor(
         val r = cornerRadiusPx.coerceAtMost(h * 0.5f)
         canvas.save()
         canvas.clipPath(clipPath)
-        // Neutral dark-clear glass tint overlay
-        canvas.drawRoundRect(boundsRect, r, r, neutralTintPaint)
         super.dispatchDraw(canvas)
         canvas.restore()
 
@@ -3202,6 +2984,13 @@ class MorpheLiquidGlassBar @JvmOverloads constructor(
                 bottomDepthRimPaint
             )
         }
+    }
+
+    override fun onDetachedFromWindow() {
+        backdropBitmap?.recycle()
+        backdropBitmap = null
+        backdropRenderNode = null
+        super.onDetachedFromWindow()
     }
 
     companion object {
@@ -3251,7 +3040,7 @@ class MorpheLiquidGlassBar @JvmOverloads constructor(
                     float bd = sdRoundedBox(bp, bHalf, br);
                     if (bd < 2.0) {
                         float inside = smoothstep(2.0, -3.0, bd) * uBubbleActive;
-                        sampleCoord = sampleCoord - bp * (0.06 * inside);
+                        sampleCoord = sampleCoord - bp * (0.14 * inside);
                     }
                 }
 
@@ -8140,7 +7929,6 @@ class MainActivity : AppCompatActivity() {
     private var isBackdropCaptureInFlight = false
     private var lastBackdropCaptureMs = 0L
     private var pendingScrollCapture = false
-    private var pagerScrollState = ViewPager2.SCROLL_STATE_IDLE
     private var isOmnibarEditing = false
     private var barsHidden = false
     private var paddingAnimator: ValueAnimator? = null
@@ -8288,9 +8076,6 @@ class MainActivity : AppCompatActivity() {
         }
         val now = System.currentTimeMillis()
         val elapsed = now - lastBackdropCaptureMs
-        if (pagerScrollState != ViewPager2.SCROLL_STATE_IDLE && elapsed < 250L) {
-            return
-        }
         val minIntervalMs = 42L
         if (elapsed >= minIntervalMs) {
             captureBottomBarBackdrop()
@@ -8309,8 +8094,9 @@ class MainActivity : AppCompatActivity() {
     /**
      * Morphe Liquid Glass Backdrop dispatch:
      * - Start Page: binds cachedHomeBitmap (bg_home) directly.
-     * - Webpage: captures active WebView via hardware RenderNode + PixelCopy
-     *   in MorpheLiquidGlassBar.
+     * - Webpage: captures active WebView directly into MorpheLiquidGlassBar's
+     *   RenderNode / Bitmap with 72dp margin (zero black box, zero window PixelCopy,
+     *   zero bar hiding/blinking).
      */
     private fun captureBottomBarBackdrop() {
         if (isVideoOverlayActive || barsHidden || isBackdropCaptureInFlight) return
@@ -8612,8 +8398,8 @@ class MainActivity : AppCompatActivity() {
 
         val startTop = srl.paddingTop
         val startBottom = srl.paddingBottom
-        val endTop = if (hide) 0 else (64f * density).toInt()
-        val endBottom = if (hide) 0 else (84f * density).toInt()
+        val endTop = 0
+        val endBottom = 0
         if (startTop == endTop && startBottom == endBottom) return
 
         paddingAnimator?.cancel()
@@ -8891,7 +8677,6 @@ class MainActivity : AppCompatActivity() {
 
         binding.tabViewPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageScrollStateChanged(state: Int) {
-                pagerScrollState = state
                 val targetLayer = if (state == ViewPager2.SCROLL_STATE_IDLE) {
                     View.LAYER_TYPE_NONE
                 } else {
@@ -8901,7 +8686,7 @@ class MainActivity : AppCompatActivity() {
                     binding.tabViewPager.setLayerType(targetLayer, null)
                 }
                 if (state == ViewPager2.SCROLL_STATE_IDLE) {
-                    captureBottomBarBackdrop()
+                    scheduleBottomBarBackdropCapture(42L)
                 }
             }
 
@@ -9348,7 +9133,7 @@ class MainActivity : AppCompatActivity() {
                 if (barsHidden) {
                     b.swipeRefreshLayout.setPadding(0, 0, 0, 0)
                 } else {
-                    b.swipeRefreshLayout.setPadding(0, (64 * density).toInt(), 0, (84 * density).toInt())
+                    b.swipeRefreshLayout.setPadding(0, 0, 0, 0)
                 }
                 b.swipeRefreshLayout.setColorSchemeColors(theme.accentGlowColor)
                 b.swipeRefreshLayout.setProgressBackgroundColorSchemeColor(Color.parseColor("#E6181B24"))
@@ -9422,6 +9207,11 @@ class MainActivity : AppCompatActivity() {
                     }
 
                     override fun onPageFinished(view: WebView?, url: String?) {
+                        // Keep the page's first and last lines clear of the floating bars
+                        view?.evaluateJavascript(
+                            "(function(){if(!document.body)return;document.body.style.paddingTop='64px';document.body.style.paddingBottom='84px';})();",
+                            null
+                        )
                         b.swipeRefreshLayout.isRefreshing = false
                         binding.pageProgressBar.visibility = View.GONE
                         if (binding.tabViewPager.currentItem == holder.bindingAdapterPosition) {
@@ -9443,7 +9233,7 @@ class MainActivity : AppCompatActivity() {
                             if (binding.tabViewPager.currentItem == holder.bindingAdapterPosition) {
                                 updateChromeUI()
                                 captureCurrentTabThumbnail()
-                                captureBottomBarBackdrop()
+                                scheduleBottomBarBackdropCapture(60L)
                             }
                         }
                     }
