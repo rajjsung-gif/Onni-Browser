@@ -3,15 +3,17 @@
 File: build_tree.py
 Project: Onni Browser (com.onni.browser)
 Purpose: 100% self-contained generator creating a complete, zero-error Android
-         Kotlin project (minSdk 24, targetSdk 34, Gradle Kotlin DSL, ViewBinding)
-         with iOS 26 Liquid Glass Bottom Navigation Bar (frame-paced 1/4th-res
-         PixelCopy live backdrop with radius=2 blur, AGSL SDF optical refraction
-         with live interactive droplet magnification & chromatic dispersion on
-         Android 13+, persistent squash-and-stretch Liquid Glass Droplet),
-         unified single-thumb LiquidGlowSwitch, zero-flash in-window Tab Grid
-         Overlay with 3D Hero expansion, zero-lag 60fps edge-swipe new-tab
-         creation, milky translucent 2-column Bento Frosted Glass UI for
-         Settings (with Subtitle Style & 3D Sound Settings Customizers),
+         Kotlin project (minSdk 24, targetSdk 34, compileSdk 36, Gradle Kotlin
+         DSL, ViewBinding) integrating QWEA0/Liquid-Glass-Android (v2.0.11) via
+         JitPack with a flicker-free 1/4th-res PixelCopy live backdrop bridge
+         (ivBottomLiveBackdrop — never hides the capsule during capture, zero
+         blinking glitches, ~24fps frame-paced updates), AGSL SDF optical
+         refraction with live interactive droplet magnification & chromatic
+         dispersion on Android 13+, persistent squash-and-stretch Liquid Glass
+         Droplet, unified single-thumb LiquidGlowSwitch, zero-flash in-window
+         Tab Grid Overlay with 3D Hero expansion, zero-lag 60fps edge-swipe
+         new-tab creation, milky translucent 2-column Bento Frosted Glass UI
+         for Settings (with Subtitle Style & 3D Sound Settings Customizers),
          History, Bookmarks & Downloads, and All-In-One Aloha Pro Video Player
          (OnniVideoPlayerOverlay).
 """
@@ -22,7 +24,7 @@ FILES: dict[str, str] = {
     "PROJECT_BLUEPRINT.md": """# Onni Browser — Project Blueprint
 **Package:** `com.onni.browser`
 **Language:** Kotlin
-**Min SDK:** 24 (Android 7.0) | **Target SDK:** 34 (Android 14)
+**Min SDK:** 24 (Android 7.0) | **Target SDK:** 34 (Android 14) | **Compile SDK:** 36
 
 ## Required Binary Assets
 - `app/src/main/res/drawable/ic_onni_logo.png` (App launcher icon)
@@ -30,13 +32,15 @@ FILES: dict[str, str] = {
 - `app/src/main/res/drawable/bg_home.png` (Full-screen Start Page background image)
 
 ## Architecture
+- `QWEA0/Liquid-Glass-Android` (`v2.0.11` via JitPack) integrated into Gradle (`compileSdk = 36`).
+- `ivBottomLiveBackdrop`: Clipped rounded-capsule `ImageView` inside `bottomCapsuleWrapper` fed by flicker-free 1/4th-res `PixelCopy` (~24fps) without ever setting `alpha = 0f` on the bottom bar.
 - `LiquidGlowSwitch`: Unified single-thumb dark-frosted pill toggle (`58dp x 32dp`, `16dp` radius) with a single rounded-square frosted glass thumb (`28dp x 28dp`, `9dp` radius) driven by `SpringAnimation`.
 - `FrostedGlassView`: Optical frosted glass view with iOS 26 AGSL `RuntimeShader` (outer capsule SDF edge refraction, live interactive droplet convex magnification & RGB chromatic dispersion via `uLensCenter`, `uLensHalfSize`, `uLensActive`, specular rim) on Android 13+ and clean blurred-backdrop fallback on Android 7–12.
 - `SwipeableBottomBar`: Floating capsule with 6 equal-weight icons (`Back`, `Forward`, `Home`, `Menu`, `Downloads`, `Tabs`) and persistent velocity squash-and-stretch iOS 26 Liquid Glass Droplet forwarding real-time uniforms to `FrostedGlassView`.
 - `OutlinedSubtitleTextView`: Custom `AppCompatTextView` supporting `NONE`, `SHADOW`, and crisp outer-stroke `OUTLINE` edge styles with 5 edge colors (`BLACK`, `NAVY`, `PINK`, `CYAN`, `GOLD`) and multicolor gradient fill support.
 - `OnniVideoPlayerOverlay`: All-in-one Aloha Pro Video Player with crisp vector icons, largest-visible `<video>`/`<iframe>` expansion, 200ms `#onni-aloha-shield`, Pro-Grade Real 3D Spatial Surround Sound, Hybrid `subtitlecat.com`-only Auto English Subtitles (Direct -> Google fallback) with multi-version switcher, O(log N) binary-search instant seek sync + 100ms half-RTT + 0.35s lip-sync, per-tab + per-video fingerprint RAM cache, Dedicated 2-Finger Subtitle Adjust Mode, fine `±0.1s` / `±0.5s` subtitle delay stepper, centered `295dp` `ConstraintLayout` frosted 3-dots menu, MX-Player `40%`-`500%` zoom, `50dp x 176dp` vertical `#FF6B9E` sliders, and top-edge `2.0x ▸▸` speed pill (`10.0x`).
 - `SettingsActivity`: Milky translucent 2-column Bento Frosted Glass UI including **`Subtitle Style`** customizer and **`3D Sound Settings`** customizer.
-- `MainActivity`: True 3D perspective card `PageTransformer`, `cachedHomeBitmap`, `PixelCopy` thumbnails & frame-paced ~30fps 1/4th-res live bottom-bar backdrop sampling, bounded `tabSubtitleCache`, Back/Forward navigation with start-page return, auto-loading lazy video thumbnails, ad/VAST/popup blocker, Chrome 131 Mobile UA, WebView inset padding synced to floating bars, and crash-proof fullscreen video host.
+- `MainActivity`: True 3D perspective card `PageTransformer`, `cachedHomeBitmap`, `PixelCopy` thumbnails & flicker-free frame-paced ~24fps 1/4th-res live bottom-bar backdrop sampling, bounded `tabSubtitleCache`, Back/Forward navigation with start-page return, auto-loading lazy video thumbnails, ad/VAST/popup blocker, Chrome 131 Mobile UA, WebView inset padding synced to floating bars, and crash-proof fullscreen video host.
 - `DialogsAndScreens`: In-window Tab Grid Overlay, milky Bento Frosted Glass History/Bookmarks/Downloads, Shield screen, compact Glass Menu, and Long-Press sheet.
 """,
 
@@ -64,6 +68,7 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        maven { url = uri("https://jitpack.io") }
     }
 }
 
@@ -92,7 +97,7 @@ plugins {
 
 android {
     namespace = "com.onni.browser"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.onni.browser"
@@ -142,6 +147,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
     implementation("androidx.webkit:webkit:1.11.0")
     implementation("androidx.dynamicanimation:dynamicanimation:1.0.0")
+    implementation("com.github.QWEA0:Liquid-Glass-Android:v2.0.11")
 }
 """,
 
@@ -1038,10 +1044,20 @@ jobs:
             android:layout_height="62dp"
             android:layout_marginHorizontal="16dp"
             android:layout_marginBottom="14dp"
+            android:background="@drawable/bg_glass_pill"
+            android:clipToOutline="true"
             android:elevation="12dp"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent">
+
+            <ImageView
+                android:id="@+id/ivBottomLiveBackdrop"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="@null"
+                android:importantForAccessibility="no"
+                android:scaleType="centerCrop" />
 
             <com.onni.browser.FrostedGlassView
                 android:id="@+id/bottomCapsuleGlassBg"
@@ -3398,12 +3414,10 @@ class FrostedGlassView @JvmOverloads constructor(
                     if (ld < 2.0) {
                         float inside = smoothstep(2.0, -4.0, ld) * uLensActive;
                         float edgeBand = smoothstep(-lr * 0.65, 0.0, ld) * smoothstep(2.0, -0.5, ld) * uLensActive;
-                        // Convex magnification bends UVs outward from droplet center
                         float2 magOffset = lp * (0.20 * inside);
                         sampleCoord = sampleCoord - magOffset;
                         float2 ln = normalize(lp + float2(0.0001, 0.0001));
                         dispVec = dispVec + ln * edgeBand * (uSize.y * 0.032);
-                        // Subtle cyan/amber/rose edge caustic
                         lensFringe = half3(0.14, 0.22, 0.26) * edgeBand + half3(0.10) * inside;
                     }
                 }
@@ -3417,7 +3431,6 @@ class FrostedGlassView @JvmOverloads constructor(
                 half4 colB = uContent.eval(coordB);
                 half3 refracted = half3(colR.r, colG.g, colB.b);
 
-                // Specular top Fresnel & soft bottom rim reflection
                 float topGlow = clamp(1.0 - (fragCoord.y / max(1.0, uSize.y * 0.25)), 0.0, 1.0) * 0.22;
                 float botGlow = clamp((fragCoord.y - uSize.y * 0.78) / max(1.0, uSize.y * 0.22), 0.0, 1.0) * 0.11;
                 float rim = smoothstep(bandWidth * 0.45, 0.0, -d) * 0.20;
@@ -3661,9 +3674,9 @@ class SwipeableBottomBar @JvmOverloads constructor(
     private var lastX = 0f
     private var lastTimeMs = 0L
     private var activeIndex = -1
-    private var selectedIndex = 2 // Default resting droplet behind Home icon
+    private var selectedIndex = 2
     private var lensCenterX = 0f
-    private var lensActive = 0f // 0.0 at rest -> 1.0 when touched/dragged
+    private var lensActive = 0f
     private var lensScaleX = 1f
     private var lensScaleY = 1f
     private var menuSwipeTriggered = false
@@ -4077,10 +4090,8 @@ class OnniVideoPlayerOverlay(
     private val aspectModes = arrayOf("Fit" to "contain", "Fill" to "cover", "Stretch" to "fill")
     private var aspectIndex = 0
 
-    // Dedicated wrapper for hardware <video> view (NEVER mutate WebView directly)
     private var zoomContainer: FrameLayout? = null
 
-    // Synced playback state
     private var videoDurationSec = 0.0
     private var videoCurrentSec = 0.0
     private var isPaused = false
@@ -4093,7 +4104,6 @@ class OnniVideoPlayerOverlay(
     private var isBackgroundPlay = false
     private var isScreenLocked = false
 
-    // Pro-Grade Real 3D Spatial Surround Sound state (initialized once, updated in-place)
     private var is3dSurroundOn = false
     private var dspInitialized = false
     private var virtualizer: Virtualizer? = null
@@ -4102,7 +4112,6 @@ class OnniVideoPlayerOverlay(
     private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null
 
-    // Auto English Subtitles state (RAM-only, per-tab + per-video fingerprint)
     private var subtitlesEnabled = false
     private var isFetchingSubtitles = false
     private var retryAttempt = 0
@@ -4117,10 +4126,8 @@ class OnniVideoPlayerOverlay(
     private val triedSubtitleCatUrls = mutableSetOf<String>()
     private var candidateSubCatUrls = mutableListOf<String>()
 
-    // Dedicated 2-Finger Subtitle Adjust Mode
     private var isSubtitleAdjustMode = false
 
-    // MX-Player pinch zoom (40%..500%) & strict 2-finger pan
     private var zoomScale = 1.0f
     private var panX = 0f
     private var panY = 0f
@@ -4128,7 +4135,6 @@ class OnniVideoPlayerOverlay(
     private var lastTwoFingerMidY = 0f
     private var wasTwoFingerGesture = false
 
-    // Single-finger drag mode
     private enum class DragMode { NONE, BRIGHTNESS, VOLUME, SEEK, LONG_PRESS_SPEED }
     private var dragMode = DragMode.NONE
     private var downX = 0f
@@ -4139,7 +4145,6 @@ class OnniVideoPlayerOverlay(
     private var pendingSeekSec = 0.0
     private var speedDragStartX = 0f
 
-    // Double-tap skip accumulator
     private var skipAccumSeconds = 0
     private var skipLastSideRight = true
     private val resetSkipRunnable = Runnable {
@@ -4158,7 +4163,6 @@ class OnniVideoPlayerOverlay(
         seekPreviewPill.animate().alpha(0f).setDuration(200L).withEndAction { seekPreviewPill.visibility = View.GONE }.start()
     }
 
-    // HUD views
     private val topPill: LinearLayout
     private val btnCenterPlayPause: FrameLayout
     private val ivCenterPlayPause: ImageView
@@ -4175,7 +4179,6 @@ class OnniVideoPlayerOverlay(
     private val tvDelayStepperValue: TextView
     private val subtitleAdjustBanner: LinearLayout
 
-    // Centered frosted glass 3-dots menu card
     private val menuBackdrop: FrameLayout
     private val tvSubtitleValue: TextView
     private val tvNextSubtitleValue: TextView
@@ -4188,7 +4191,6 @@ class OnniVideoPlayerOverlay(
     private val tvSpeedValue: TextView
     private val tvBgPlayValue: TextView
 
-    // Live 3D Sound Settings frosted popup card
     private val sound3dBackdrop: FrameLayout
     private val tv3dWidthLabel: TextView
     private val tv3dVoiceLabel: TextView
@@ -4197,14 +4199,12 @@ class OnniVideoPlayerOverlay(
     private val seek3dVoice: SeekBar
     private val seek3dBass: SeekBar
 
-    // Thick vertical pink-fill pills (50dp x 176dp, 25dp radius, #D914161D)
     private val brightnessPill: FrameLayout
     private val brightnessFill: View
     private val volumePill: FrameLayout
     private val volumeFill: View
     private val tvVolumeIcon: TextView
 
-    // YouTube-style double-tap skip ripples
     private val leftRipple: LinearLayout
     private val rightRipple: LinearLayout
     private val tvLeftSkip: TextView
@@ -4214,7 +4214,6 @@ class OnniVideoPlayerOverlay(
 
     private val sliderTrackHeightPx = (118 * density).toInt()
 
-    // 100ms lip-sync loop
     private val syncRunnable = object : Runnable {
         override fun run() {
             pollVideoState()
@@ -4239,7 +4238,6 @@ class OnniVideoPlayerOverlay(
         try {
             webView?.evaluateJavascript(js, callback)
         } catch (_: Exception) {
-            // ignore
         }
     }
 
@@ -4285,7 +4283,6 @@ class OnniVideoPlayerOverlay(
         }
         addView(gestureLayer)
 
-        // Live Outlined Subtitle Caption TextView (bottomMargin driven by subtitleBottomMarginDp)
         tvSubtitleCaption = OutlinedSubtitleTextView(activity).apply {
             gravity = Gravity.CENTER
             visibility = View.GONE
@@ -4299,7 +4296,6 @@ class OnniVideoPlayerOverlay(
         addView(tvSubtitleCaption)
         applySubtitleStyleFromSettings()
 
-        // Left & Right YouTube-style double-tap skip ripples
         tvLeftSkip = TextView(activity).apply {
             text = "-10 seconds"
             textSize = 13f
@@ -4358,7 +4354,6 @@ class OnniVideoPlayerOverlay(
         }
         addView(rightRipple)
 
-        // Top Bar: Floating frosted glass pill (48dp)
         topPill = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -4421,7 +4416,6 @@ class OnniVideoPlayerOverlay(
         topPill.addView(btnPip)
         addView(topPill)
 
-        // Dedicated 2-Finger Subtitle Adjust Mode top frosted banner
         subtitleAdjustBanner = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -4460,7 +4454,6 @@ class OnniVideoPlayerOverlay(
         }
         addView(subtitleAdjustBanner)
 
-        // Dead-center circular translucent frosted Play/Pause button (68dp)
         ivCenterPlayPause = ImageView(activity).apply {
             setImageResource(R.drawable.ic_player_pause)
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -4482,7 +4475,6 @@ class OnniVideoPlayerOverlay(
         }
         addView(btnCenterPlayPause)
 
-        // Top-Edge 2.0x ▸▸ speed pill (pinned at 12dp top margin)
         tvSpeedPill = TextView(activity).apply {
             text = "2.0x ▸▸"
             textSize = 14f
@@ -4498,7 +4490,6 @@ class OnniVideoPlayerOverlay(
         }
         addView(tvSpeedPill)
 
-        // Compact floating Subtitle Delay Stepper (−0.5s, −0.1s, 0.0s Reset, +0.1s, +0.5s, Next ↻, ✕)
         tvDelayStepperValue = TextView(activity).apply {
             text = "0.0s"
             textSize = 12f
@@ -4589,7 +4580,6 @@ class OnniVideoPlayerOverlay(
         }
         addView(delayStepperPill)
 
-        // Small unlock pill when Lock Screen is active
         btnUnlockPill = TextView(activity).apply {
             text = "Unlock"
             textSize = 13f
@@ -4611,7 +4601,6 @@ class OnniVideoPlayerOverlay(
         }
         addView(btnUnlockPill)
 
-        // Bold white centered MX-Player zoom / subtitle position readout
         tvZoomReadout = TextView(activity).apply {
             text = "100%"
             textSize = 26f
@@ -4624,7 +4613,6 @@ class OnniVideoPlayerOverlay(
         }
         addView(tvZoomReadout)
 
-        // Seek preview pill
         seekPreviewPill = TextView(activity).apply {
             text = "+00:00  [00:00 / 00:00]"
             textSize = 14f
@@ -4639,7 +4627,6 @@ class OnniVideoPlayerOverlay(
         }
         addView(seekPreviewPill)
 
-        // Thick Vertical Pink Brightness Pill (Left Edge: 50dp x 176dp)
         brightnessFill = View(activity).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
@@ -4677,7 +4664,6 @@ class OnniVideoPlayerOverlay(
         }
         addView(brightnessPill)
 
-        // Thick Vertical Pink Volume Pill (Right Edge: 50dp x 176dp)
         volumeFill = View(activity).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
@@ -4716,7 +4702,6 @@ class OnniVideoPlayerOverlay(
         }
         addView(volumePill)
 
-        // Bottom HUD
         bottomHudContainer = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -4821,7 +4806,6 @@ class OnniVideoPlayerOverlay(
         bottomHudContainer.addView(actionCapsule)
         addView(bottomHudContainer)
 
-        // Centered Frosted Glass 3-Dots Menu Card
         menuBackdrop = FrameLayout(activity).apply {
             setBackgroundColor(Color.parseColor("#55000000"))
             visibility = View.GONE
@@ -4967,7 +4951,6 @@ class OnniVideoPlayerOverlay(
         menuBackdrop.addView(menuConstraint)
         addView(menuBackdrop)
 
-        // Compact Live 3D Sound Settings Frosted Popup
         sound3dBackdrop = FrameLayout(activity).apply {
             setBackgroundColor(Color.parseColor("#55000000"))
             visibility = View.GONE
@@ -5714,7 +5697,6 @@ class OnniVideoPlayerOverlay(
         bassBoost = null
     }
 
-    // Per-Tab + Per-Video Fingerprint RAM Cache
     private fun currentVideoFingerprint(): String {
         val title = webView?.title?.ifBlank { videoTitle } ?: videoTitle
         val url = webView?.url ?: ""
@@ -5759,7 +5741,6 @@ class OnniVideoPlayerOverlay(
         }
     }
 
-    // Multi-Version Switcher (exclusively subtitlecat.com)
     private fun tryNextSubtitleAlternative() {
         subtitleCues = emptyList()
         lastShownSubtitleText = ""
@@ -5962,7 +5943,6 @@ class OnniVideoPlayerOverlay(
         fetchEnglishSubtitlesFromSubtitleCatInternal(directSubPageUrl = null)
     }
 
-    // Hybrid subtitlecat.com-Only Discovery (Direct -> Google fallback alternating)
     @SuppressLint("SetJavaScriptEnabled")
     private fun fetchEnglishSubtitlesFromSubtitleCatInternal(directSubPageUrl: String?) {
         if (!isFetchingSubtitles) return
@@ -6301,7 +6281,6 @@ class OnniVideoPlayerOverlay(
         return cues.sortedBy { it.startSec }
     }
 
-    // O(log N) binary search for instant seek subtitle sync
     private fun findActiveCueBinary(timeSec: Double): SubtitleCue? {
         val list = subtitleCues
         if (list.isEmpty()) return null
@@ -7467,6 +7446,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
@@ -7483,6 +7463,7 @@ import android.view.PixelCopy
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
 import android.view.inputmethod.EditorInfo
@@ -7587,7 +7568,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // Explicit ad/pop domains only so legitimate video thumbnail CDNs are never blocked
     private val adPatterns = setOf(
         "doubleclick.net", "googlesyndication.com", "googleadservices.com",
         "adservice.google.com", "ads.youtube.com", "popads.net", "popcash.net",
@@ -7689,7 +7669,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         applyThemeLive()
-        scheduleBottomBarBackdropCapture(33L)
+        scheduleBottomBarBackdropCapture(42L)
     }
 
     override fun onDestroy() {
@@ -7700,7 +7680,7 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    // Frame-paced ~24–30fps non-overlapping PixelCopy scheduler during scrolling/dragging
+    // Frame-paced ~24fps non-overlapping PixelCopy scheduler during scrolling/dragging
     private fun requestFramePacedBackdropCapture() {
         if (currentTab()?.isStartPage == true) return
         if (isBackdropCaptureInFlight) {
@@ -7709,7 +7689,7 @@ class MainActivity : AppCompatActivity() {
         }
         val now = System.currentTimeMillis()
         val elapsed = now - lastBackdropCaptureMs
-        val minIntervalMs = 33L
+        val minIntervalMs = 42L
         if (elapsed >= minIntervalMs) {
             captureBottomBarBackdrop()
         } else {
@@ -7719,12 +7699,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun scheduleBottomBarBackdropCapture(delayMs: Long = 33L) {
+    private fun scheduleBottomBarBackdropCapture(delayMs: Long = 42L) {
         backdropHandler.removeCallbacks(backdropCaptureRunnable)
         backdropHandler.postDelayed(backdropCaptureRunnable, delayMs)
     }
 
-    // Smooth real-time 1/4th resolution PixelCopy live backdrop (radius = 2 crisp glass)
+    // Zero-Flicker 1/4th-res PixelCopy live backdrop bridge (NEVER hides bottomCapsuleWrapper)
     private fun captureBottomBarBackdrop() {
         if (isVideoOverlayActive || barsHidden || isBackdropCaptureInFlight) return
         val capsule = binding.bottomCapsuleWrapper
@@ -7751,6 +7731,7 @@ class MainActivity : AppCompatActivity() {
                     val scaled = Bitmap.createScaledBitmap(cropped, targetW, targetH, true)
                     if (scaled != cropped) cropped.recycle()
                     val blurred = GlassBlurHelper.lightStackBlur(scaled, 2)
+                    binding.ivBottomLiveBackdrop.setImageBitmap(blurred)
                     binding.bottomCapsuleGlassBg.setLiveBackdrop(blurred, isExactRegion = true)
                 } catch (_: Exception) {
                 }
@@ -7769,30 +7750,28 @@ class MainActivity : AppCompatActivity() {
                 val bmpH = (capsule.height / 4).coerceAtLeast(16)
                 val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
 
-                // Briefly hide capsule so we never recursively self-capture
-                capsule.alpha = 0f
+                // Zero-flicker: NEVER toggle capsule.alpha = 0f during PixelCopy
                 PixelCopy.request(
                     window,
                     rect,
                     bmp,
                     { copyResult ->
-                        capsule.alpha = 1f
                         isBackdropCaptureInFlight = false
                         if (copyResult == PixelCopy.SUCCESS) {
                             val blurred = GlassBlurHelper.lightStackBlur(bmp, 2)
+                            binding.ivBottomLiveBackdrop.setImageBitmap(blurred)
                             binding.bottomCapsuleGlassBg.setLiveBackdrop(blurred, isExactRegion = true)
                         } else {
                             bmp.recycle()
                         }
                         if (pendingScrollCapture) {
                             pendingScrollCapture = false
-                            scheduleBottomBarBackdropCapture(33L)
+                            scheduleBottomBarBackdropCapture(42L)
                         }
                     },
                     backdropHandler
                 )
             } catch (_: Exception) {
-                capsule.alpha = 1f
                 isBackdropCaptureInFlight = false
                 pendingScrollCapture = false
             }
@@ -7803,7 +7782,6 @@ class MainActivity : AppCompatActivity() {
     fun isGlassOverlayOpen(): Boolean = binding.glassOverlayContainer.visibility == View.VISIBLE
     fun isTabGridOpen(): Boolean = binding.tabGridOverlay.visibility == View.VISIBLE
 
-    // Back / Forward navigation with start-page return
     fun navigateBackCurrentTab() {
         val wv = currentWebView()
         if (wv != null && wv.canGoBack()) {
@@ -7994,16 +7972,24 @@ class MainActivity : AppCompatActivity() {
 
     fun applyThemeLive() {
         val t = storage.getThemeConfig()
+        val density = resources.displayMetrics.density
         binding.mainRoot.setBackgroundColor(t.backgroundColor)
         binding.tabViewPager.setBackgroundColor(t.backgroundColor)
         binding.pageProgressBar.progressTintList = ColorStateList.valueOf(t.accentGlowColor)
 
         binding.topOmnibarGlassBg.glassMode = FrostedGlassView.GlassMode.OMNIBAR
-        binding.topOmnibarGlassBg.cornerRadiusPx = 24f * resources.displayMetrics.density
+        binding.topOmnibarGlassBg.cornerRadiusPx = 24f * density
         binding.topOmnibarGlassBg.refreshTheme()
 
+        binding.bottomCapsuleWrapper.outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                outline.setRoundRect(0, 0, view.width, view.height, 31f * density)
+            }
+        }
+        binding.bottomCapsuleWrapper.clipToOutline = true
+
         binding.bottomCapsuleGlassBg.glassMode = FrostedGlassView.GlassMode.CAPSULE
-        binding.bottomCapsuleGlassBg.cornerRadiusPx = 31f * resources.displayMetrics.density
+        binding.bottomCapsuleGlassBg.cornerRadiusPx = 31f * density
         binding.bottomCapsuleGlassBg.refreshTheme()
     }
 
@@ -8251,7 +8237,6 @@ class MainActivity : AppCompatActivity() {
                 targetView.draw(canvas)
                 tabThumbnails[tab.id] = bmp
             } catch (_: Exception) {
-                // ignore
             }
             onComplete?.invoke()
         }
@@ -8353,7 +8338,7 @@ class MainActivity : AppCompatActivity() {
                     binding.tabViewPager.setLayerType(targetLayer, null)
                 }
                 if (state == ViewPager2.SCROLL_STATE_IDLE) {
-                    scheduleBottomBarBackdropCapture(33L)
+                    scheduleBottomBarBackdropCapture(42L)
                 }
             }
 
@@ -8363,7 +8348,7 @@ class MainActivity : AppCompatActivity() {
                 animateBarsVisibility(false)
                 binding.videoPlayingPill.visibility = View.GONE
                 updateChromeUI()
-                scheduleBottomBarBackdropCapture(33L)
+                scheduleBottomBarBackdropCapture(42L)
             }
         })
     }
@@ -8514,7 +8499,7 @@ class MainActivity : AppCompatActivity() {
             tabAdapter.notifyItemChanged(binding.tabViewPager.currentItem)
             binding.tabViewPager.post { binding.tabViewPager.requestTransform() }
             updateChromeUI()
-            scheduleBottomBarBackdropCapture(33L)
+            scheduleBottomBarBackdropCapture(42L)
         }
     }
 
@@ -8682,7 +8667,6 @@ class MainActivity : AppCompatActivity() {
             lower.contains("vimeo.com/")
     }
 
-    // Auto-load lazy video thumbnails below the player without manual refresh
     private fun forceLoadLazyImages(webView: WebView?) {
         val js = "(function(){" +
             "try{" +
