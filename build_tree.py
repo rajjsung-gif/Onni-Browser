@@ -1,4 +1,3 @@
-
 #!/usr/bin/env python3
 """
 File: build_tree.py
@@ -11,9 +10,10 @@ Purpose: 100% self-contained generator creating a complete, zero-error Android
          2-column Bento Frosted Glass UI for Settings (with Subtitle Style
          Customizer), History, Bookmarks & Downloads, and All-In-One Aloha Pro
          Video Player (OnniVideoPlayerOverlay) with crisp vector HUD, Pro-Grade
-         3D Spatial Surround Sound (Virtualizer + DynamicsProcessing/Equalizer +
-         BassBoost), Auto English Subtitles (hidden WebView Google + subtitlecat
-         strictly English-only), largest-visible iframe expansion, MX-Player
+         Real 3D Spatial Surround Sound (active audioSessionId + Virtualizer +
+         DynamicsProcessing/Equalizer + BassBoost), Auto English Subtitles
+         (invisible 1x1 WebView Google + subtitlecat strictly English-only,
+         RAM-only per-tab cache), largest-visible iframe expansion, MX-Player
          40%-500% zoom, 50dp x 176dp vertical pink-fill sliders, and top-edge
          2.0x ▸▸ speed pill up to 10.0x.
 """
@@ -34,9 +34,9 @@ FILES: dict[str, str] = {
 ## Architecture
 - `LiquidGlowSwitch`: Unified single-thumb dark-frosted pill toggle (`58dp x 32dp`, `16dp` radius) with a single rounded-square frosted glass thumb (`28dp x 28dp`, `9dp` radius) driven by `SpringAnimation`.
 - `SwipeableBottomBar`: Floating capsule with velocity-stretching `56dp x 44dp` frosted glass Liquid Lens.
-- `OnniVideoPlayerOverlay`: All-in-one Aloha Pro Video Player with crisp vector icons, largest-visible `<video>`/`<iframe>` expansion, 200ms `#onni-aloha-shield`, Pro-Grade 3D Spatial Surround Sound (`Virtualizer` + `DynamicsProcessing` 10-band EQ/Limiter on API 28+ with `Equalizer` + `BassBoost` fallback, zero Web Audio mute), Auto English Subtitles via hidden WebView Google search + `subtitlecat.com` (strictly English-only with CJK/Arabic Unicode filter), subtitle delay stepper (`-0.5s` / `Reset` / `+0.5s`), user-customized subtitle styling (size, weight, White/Yellow/Cyan/Multicolor gradient), centered `295dp` `ConstraintLayout` frosted 3-dots menu (zero empty bottom box), MX-Player `40%`-`500%` zoom, `50dp x 176dp` vertical `#FF6B9E` sliders, and top-edge `2.0x ▸▸` speed pill (`10.0x`).
+- `OnniVideoPlayerOverlay`: All-in-one Aloha Pro Video Player with crisp vector icons, largest-visible `<video>`/`<iframe>` expansion, 200ms `#onni-aloha-shield`, Pro-Grade Real 3D Spatial Surround Sound (active `audioSessionId` + `Virtualizer` + `DynamicsProcessing` 10-band EQ/Limiter on API 28+ with `Equalizer` + `BassBoost` fallback, zero Web Audio mute), Auto English Subtitles via invisible 1x1 WebView Google search + `subtitlecat.com` (strictly English-only with CJK/Arabic Unicode filter, RAM-only per-tab cache), subtitle delay stepper (`-0.5s` / `Reset` / `+0.5s`), user-customized subtitle styling (size, weight, White/Yellow/Cyan/Multicolor gradient), centered `295dp` `ConstraintLayout` frosted 3-dots menu (zero empty bottom box), MX-Player `40%`-`500%` zoom, `50dp x 176dp` vertical `#FF6B9E` sliders, and top-edge `2.0x ▸▸` speed pill (`10.0x`).
 - `SettingsActivity`: Milky translucent 2-column Bento Frosted Glass UI including **`Subtitle Style`** customizer with live preview.
-- `MainActivity`: True 3D perspective card `PageTransformer`, `cachedHomeBitmap`, `PixelCopy` thumbnails, ad/VAST/popup blocker, Chrome 131 Mobile UA, and crash-proof fullscreen video host.
+- `MainActivity`: True 3D perspective card `PageTransformer`, `cachedHomeBitmap`, `PixelCopy` thumbnails, in-memory `tabSubtitleCache`, ad/VAST/popup blocker, Chrome 131 Mobile UA, and crash-proof fullscreen video host.
 - `DialogsAndScreens`: In-window Tab Grid Overlay, milky Bento Frosted Glass History/Bookmarks/Downloads, Shield screen, Glass Menu, and Long-Press sheet.
 """,
 
@@ -3556,14 +3556,14 @@ class SwipeableBottomBar @JvmOverloads constructor(
  *             4-icon bottom capsule, and 3-dots menu.
  *          2. Largest-visible <video>/<iframe> expansion (ignores 0x0 dummy tags)
  *             with zero black screen & crash-proof zoomContainer.
- *          3. Pro-Grade 3D Spatial Surround Sound (Virtualizer + API 28+ 10-band
- *             DynamicsProcessing EQ/MBC/Limiter + Equalizer/BassBoost fallback,
- *             zero Web Audio mute, zero cheap PresetReverb).
- *          4. Auto English Subtitles via hidden background WebView Google search
- *             + subtitlecat.com (strictly English-only filter with CJK/Arabic
- *             Unicode validation), live delay stepper (-0.5s / Reset / +0.5s),
- *             and user-customized size, weight & color (White/Yellow/Cyan/
- *             Multicolor LinearGradient shader).
+ *          3. Pro-Grade Real 3D Spatial Surround Sound (active audioSessionId +
+ *             Virtualizer + API 28+ 10-band DynamicsProcessing EQ/MBC/Limiter
+ *             + Equalizer/BassBoost fallback, zero Web Audio mute, zero Reverb).
+ *          4. In-Memory (RAM-Only) Tab-Persistent Auto English Subtitles via
+ *             invisible 1x1 WebView Google search + subtitlecat.com (strictly
+ *             English-only filter with CJK/Arabic Unicode validation), live
+ *             delay stepper (-0.5s / Reset / +0.5s), and user-customized size,
+ *             weight & color (White/Yellow/Cyan/Multicolor gradient).
  *          5. Centered 295dp ConstraintLayout frosted 3-dots menu with zero
  *             empty bottom box.
  *          6. 50dp x 176dp vertical #FF6B9E Brightness/Volume sliders (0% empty
@@ -3610,10 +3610,6 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.content.ContextCompat
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.util.Locale
@@ -3627,6 +3623,7 @@ class OnniVideoPlayerOverlay(
     private val activity: Activity,
     private val videoContainerView: View?,
     private val webView: WebView?,
+    private val tabId: String,
     private val videoTitle: String,
     private val onExitFullscreen: () -> Unit
 ) : FrameLayout(activity) {
@@ -3668,14 +3665,14 @@ class OnniVideoPlayerOverlay(
     private var isBackgroundPlay = false
     private var isScreenLocked = false
 
-    // Pro-Grade 3D Spatial Surround Sound state (no Web Audio JS, no cheap PresetReverb)
+    // Pro-Grade Real 3D Spatial Surround Sound state (no Web Audio JS, no cheap PresetReverb)
     private var is3dSurroundOn = false
     private var virtualizer: Virtualizer? = null
     private var dynamicsProcessing: DynamicsProcessing? = null
     private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null
 
-    // Auto English Subtitles state
+    // Auto English Subtitles state (RAM-only, persisted per tab until tab closes)
     private var subtitlesEnabled = false
     private var isFetchingSubtitles = false
     private var subtitleDelaySec = 0.0
@@ -4046,6 +4043,7 @@ class OnniVideoPlayerOverlay(
                 setOnClickListener {
                     subtitleDelaySec = 0.0
                     updateDelayLabels()
+                    persistSubtitleCache()
                 }
             })
             addView(TextView(activity).apply {
@@ -4425,6 +4423,9 @@ class OnniVideoPlayerOverlay(
         menuBackdrop.addView(menuConstraint)
         addView(menuBackdrop)
 
+        // Restore RAM-cached subtitles for this tab (persists across fullscreen exit/re-entry until tab closes)
+        restoreSubtitleCache()
+
         val scaleDetector = ScaleGestureDetector(activity, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
                 zoomScale = (zoomScale * detector.scaleFactor).coerceIn(0.40f, 5.0f)
@@ -4641,13 +4642,35 @@ class OnniVideoPlayerOverlay(
         safeEvalJs(js)
     }
 
-    // --- Pro-Grade 3D Spatial Surround Sound (Zero Mute + Cinema Spatial DSP) ---
+    // --- Pro-Grade Real 3D Spatial Surround Sound (active audioSessionId + Cinema DSP) ---
+    private fun resolveActiveAudioSessionId(): Int {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                val configs = audioManager?.activePlaybackConfigurations ?: emptyList()
+                for (cfg in configs) {
+                    val sid = try {
+                        cfg.javaClass.getMethod("getAudioSessionId").invoke(cfg) as? Int
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (sid != null && sid > 0) {
+                        return sid
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return 0
+    }
+
     private fun toggle3dSurroundSound() {
         is3dSurroundOn = !is3dSurroundOn
         if (is3dSurroundOn) {
+            val sessionId = resolveActiveAudioSessionId()
+
             // 1. Stereo Stage Widener (100% spatial widening, binaural mode when supported)
             try {
-                virtualizer = Virtualizer(0, 0).apply {
+                virtualizer = Virtualizer(0, sessionId).apply {
                     setStrength(1000.toShort())
                     try {
                         if (!forceVirtualizationMode(Virtualizer.VIRTUALIZATION_MODE_BINAURAL)) {
@@ -4673,8 +4696,8 @@ class OnniVideoPlayerOverlay(
                         1000f, 2000f, 4000f, 8000f, 16000f
                     )
                     val bandGainsDb = floatArrayOf(
-                        4.5f, 5.5f, 2.5f, -1.5f, -1.0f,
-                        1.5f, 2.5f, 3.0f, 4.5f, 6.0f
+                        5.0f, 6.0f, 3.0f, -1.5f, -1.0f,
+                        1.5f, 2.5f, 3.0f, 5.0f, 6.5f
                     )
                     val config = DynamicsProcessing.Config.Builder(
                         DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
@@ -4685,7 +4708,7 @@ class OnniVideoPlayerOverlay(
                         true
                     ).build()
 
-                    val dp = DynamicsProcessing(0, 0, config)
+                    val dp = DynamicsProcessing(0, sessionId, config)
                     val preEq = dp.getPreEqByChannelIndex(0)
                     val postEq = dp.getPostEqByChannelIndex(0)
                     for (i in bandCutoffs.indices) {
@@ -4711,7 +4734,7 @@ class OnniVideoPlayerOverlay(
                         60f,
                         10f,
                         -1.5f,
-                        2.5f
+                        3.0f
                     )
                     dp.setLimiterAllChannelsTo(limiter)
                     dp.enabled = true
@@ -4724,17 +4747,17 @@ class OnniVideoPlayerOverlay(
 
             if (!appliedDynamics) {
                 try {
-                    equalizer = Equalizer(0, 0).apply {
+                    equalizer = Equalizer(0, sessionId).apply {
                         val bands = numberOfBands.toInt()
                         val minLevel = bandLevelRange[0].toInt()
                         val maxLevel = bandLevelRange[1].toInt()
                         for (b in 0 until bands) {
                             val ratio = if (bands > 1) b.toFloat() / (bands - 1) else 0.5f
                             val targetMb = when {
-                                ratio <= 0.25f -> (maxLevel * 0.55f).roundToInt()
+                                ratio <= 0.25f -> (maxLevel * 0.60f).roundToInt()
                                 ratio <= 0.50f -> (minLevel * 0.15f).roundToInt()
                                 ratio <= 0.75f -> (maxLevel * 0.30f).roundToInt()
-                                else -> (maxLevel * 0.65f).roundToInt()
+                                else -> (maxLevel * 0.70f).roundToInt()
                             }.coerceIn(minLevel, maxLevel)
                             setBandLevel(b.toShort(), targetMb.toShort())
                         }
@@ -4743,8 +4766,8 @@ class OnniVideoPlayerOverlay(
                 } catch (_: Exception) {
                 }
                 try {
-                    bassBoost = BassBoost(0, 0).apply {
-                        setStrength(650.toShort())
+                    bassBoost = BassBoost(0, sessionId).apply {
+                        setStrength(750.toShort())
                         enabled = true
                     }
                 } catch (_: Exception) {
@@ -4772,7 +4795,31 @@ class OnniVideoPlayerOverlay(
         bassBoost = null
     }
 
-    // --- Subtitle Style & Delay ---
+    // --- Subtitle Style, RAM Cache & Delay ---
+    private fun persistSubtitleCache() {
+        if (tabId.isBlank()) return
+        val main = activity as? MainActivity ?: return
+        val packed = subtitleCues.map { it.startSec to (it.endSec to it.text) }
+        main.tabSubtitleCache[tabId] = MainActivity.CachedTabSubtitles(
+            enabled = subtitlesEnabled,
+            cues = packed,
+            delaySec = subtitleDelaySec
+        )
+    }
+
+    private fun restoreSubtitleCache() {
+        if (tabId.isBlank()) return
+        val main = activity as? MainActivity ?: return
+        val cached = main.tabSubtitleCache[tabId] ?: return
+        if (cached.cues.isEmpty()) return
+        subtitleCues = cached.cues.map { SubtitleCue(it.first, it.second.first, it.second.second) }
+        subtitleDelaySec = cached.delaySec
+        subtitlesEnabled = cached.enabled
+        tvSubtitleValue.text = if (subtitlesEnabled) "ON" else "OFF"
+        updateDelayLabels()
+        applySubtitleStyleFromSettings()
+    }
+
     private fun applySubtitleStyleFromSettings() {
         val s = storage.getSettings()
         tvSubtitleCaption.textSize = s.subtitleSizeSp.toFloat()
@@ -4813,6 +4860,7 @@ class OnniVideoPlayerOverlay(
     private fun adjustSubtitleDelay(delta: Double) {
         subtitleDelaySec = ((subtitleDelaySec + delta) * 2.0).roundToInt() / 2.0
         updateDelayLabels()
+        persistSubtitleCache()
     }
 
     private fun updateDelayLabels() {
@@ -4827,31 +4875,39 @@ class OnniVideoPlayerOverlay(
             subtitlesEnabled = false
             tvSubtitleValue.text = "OFF"
             tvSubtitleCaption.visibility = View.GONE
+            persistSubtitleCache()
             return
         }
         if (subtitleCues.isNotEmpty()) {
             subtitlesEnabled = true
             tvSubtitleValue.text = "ON"
             applySubtitleStyleFromSettings()
+            persistSubtitleCache()
             return
         }
         fetchEnglishSubtitlesFromSubtitleCat()
     }
 
     private fun extractCleanMovieQuery(rawTitle: String, pageUrl: String): String {
-        val codePattern = Pattern.compile("\\b([A-Za-z]{2,8}-?\\d{2,6})\\b")
         val combined = "$rawTitle $pageUrl"
+        val fc2Matcher = Pattern.compile("\\b(FC2-?PPV-?\\d{5,8})\\b", Pattern.CASE_INSENSITIVE).matcher(combined)
+        if (fc2Matcher.find()) {
+            return (fc2Matcher.group(1) ?: "").uppercase(Locale.US)
+                .replace(Regex("^FC2PPV"), "FC2-PPV-")
+                .replace(Regex("^FC2-PPV(\\d)"), "FC2-PPV-$1")
+        }
+
+        val codePattern = Pattern.compile("\\b([A-Za-z]{2,8}-?\\d{2,6})\\b")
         val matcher = codePattern.matcher(combined)
         while (matcher.find()) {
             val rawCode = matcher.group(1) ?: continue
             val lower = rawCode.lowercase(Locale.US)
             if (lower == "x264" || lower == "x265" || lower == "h264" || lower == "h265" || lower == "hevc" || lower == "utf8") continue
-            val normalized = if (rawCode.contains("-")) {
+            return if (rawCode.contains("-")) {
                 rawCode.uppercase(Locale.US)
             } else {
                 rawCode.replace(Regex("(?i)([A-Za-z]{2,8})(\\d{2,6})"), "$1-$2").uppercase(Locale.US)
             }
-            return normalized
         }
 
         val cleaned = rawTitle
@@ -4864,32 +4920,6 @@ class OnniVideoPlayerOverlay(
         return cleaned.ifBlank { rawTitle.trim() }
     }
 
-    private fun httpGetText(urlStr: String, referer: String? = null): String {
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 9000
-            readTimeout = 9000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36")
-            if (!referer.isNullOrBlank()) {
-                setRequestProperty("Referer", referer)
-            }
-        }
-        return try {
-            val sb = StringBuilder()
-            BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { br ->
-                var line = br.readLine()
-                while (line != null) {
-                    sb.append(line).append('\n')
-                    line = br.readLine()
-                }
-            }
-            sb.toString()
-        } finally {
-            conn.disconnect()
-        }
-    }
-
     private val rejectedLangRegex = Regex("(?i)(-zh|-chs|-cht|-ja|-jp|-ko|-kr|-ar|-es|-fr|-de|-ru|-hi|-id|-vi|-th|-pt|-tr|-it|chinese|japanese|korean|arabic|spanish|french|german|russian|hindi|indonesian|vietnamese|thai|portuguese|turkish|italian|translated\\s*from)")
     private val nonEnglishUnicodeRegex = Regex("[\\u4E00-\\u9FFF\\u3040-\\u30FF\\uAC00-\\uD7AF\\u0600-\\u06FF]")
 
@@ -4899,6 +4929,7 @@ class OnniVideoPlayerOverlay(
         try {
             wv.stopLoading()
             wv.loadUrl("about:blank")
+            (wv.parent as? ViewGroup)?.removeView(wv)
             wv.destroy()
         } catch (_: Exception) {
         }
@@ -4924,8 +4955,15 @@ class OnniVideoPlayerOverlay(
             destroyHiddenSubtitleWebView()
             var stage = 0
             var resolvedSubPageUrl = ""
-            val wv = WebView(activity)
+            var googleRetryCount = 0
+            var srtPollCount = 0
+
+            val wv = WebView(activity).apply {
+                alpha = 0f
+                layoutParams = LayoutParams(1, 1)
+            }
             hiddenSubtitleWebView = wv
+            addView(wv, 0)
 
             CookieManager.getInstance().setAcceptCookie(true)
             CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
@@ -4935,28 +4973,80 @@ class OnniVideoPlayerOverlay(
                 userAgentString = "Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
             }
 
+            fun checkGoogleLinks() {
+                if (!isFetchingSubtitles || hiddenSubtitleWebView !== wv || stage != 0) return
+                val extractGoogleLinksJs = "(function(){" +
+                    "var out=[];" +
+                    "var links=document.querySelectorAll('a[href]');" +
+                    "for(var i=0;i<links.length;i++){out.push(links[i].getAttribute('href')||'');}" +
+                    "return JSON.stringify(out);" +
+                    "})();"
+                wv.evaluateJavascript(extractGoogleLinksJs) { raw ->
+                    val subUrl = extractSubtitleCatUrlFromGoogleLinks(raw ?: "[]")
+                    if (!subUrl.isNullOrBlank()) {
+                        stage = 1
+                        resolvedSubPageUrl = subUrl
+                        wv.loadUrl(subUrl)
+                    } else if (googleRetryCount < 2) {
+                        googleRetryCount++
+                        handler.postDelayed({ checkGoogleLinks() }, 700L)
+                    } else {
+                        finishSubtitleSearchFailed("No English subtitle found for \"$cleanQuery\"")
+                    }
+                }
+            }
+
+            fun pollSrtFetchResult() {
+                if (!isFetchingSubtitles || hiddenSubtitleWebView !== wv || stage != 2) return
+                wv.evaluateJavascript("(function(){return window.__onniSrtResult || '';})();") { raw ->
+                    val unescaped = try {
+                        if (raw != null && raw.startsWith("\"") && raw.endsWith("\"")) {
+                            org.json.JSONTokener(raw).nextValue().toString()
+                        } else {
+                            raw ?: ""
+                        }
+                    } catch (_: Exception) {
+                        ""
+                    }
+
+                    if (unescaped == "__ERROR__") {
+                        finishSubtitleSearchFailed("Subtitle download failed")
+                        return@evaluateJavascript
+                    }
+                    if (unescaped.isNotBlank()) {
+                        val parsed = parseSrtOrVtt(unescaped)
+                        val hasNonEnglish = parsed.take(30).any { nonEnglishUnicodeRegex.containsMatchIn(it.text) }
+                        destroyHiddenSubtitleWebView()
+                        isFetchingSubtitles = false
+                        if (parsed.isNotEmpty() && !hasNonEnglish) {
+                            subtitleCues = parsed
+                            subtitlesEnabled = true
+                            tvSubtitleValue.text = "ON"
+                            applySubtitleStyleFromSettings()
+                            persistSubtitleCache()
+                            Toast.makeText(activity, "English subtitles loaded (${parsed.size} lines)", Toast.LENGTH_SHORT).show()
+                        } else {
+                            tvSubtitleValue.text = "OFF"
+                            Toast.makeText(activity, "No English subtitle found", Toast.LENGTH_SHORT).show()
+                        }
+                        return@evaluateJavascript
+                    }
+
+                    srtPollCount++
+                    if (srtPollCount <= 34) {
+                        handler.postDelayed({ pollSrtFetchResult() }, 300L)
+                    } else {
+                        finishSubtitleSearchFailed("Subtitle download timed out")
+                    }
+                }
+            }
+
             wv.webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
-                    if (!isFetchingSubtitles) return
+                    if (!isFetchingSubtitles || hiddenSubtitleWebView !== wv) return
                     val currentUrl = url ?: ""
                     if (stage == 0) {
-                        val extractGoogleLinksJs = "(function(){" +
-                            "var out=[];" +
-                            "var links=document.querySelectorAll('a[href]');" +
-                            "for(var i=0;i<links.length;i++){out.push(links[i].getAttribute('href')||'');}" +
-                            "return JSON.stringify(out);" +
-                            "})();"
-                        view?.evaluateJavascript(extractGoogleLinksJs) { raw ->
-                            val decoded = raw ?: "[]"
-                            val subUrl = extractSubtitleCatUrlFromGoogleLinks(decoded)
-                            if (subUrl.isNullOrBlank()) {
-                                finishSubtitleSearchFailed("No English subtitle found for \"$cleanQuery\"")
-                            } else {
-                                stage = 1
-                                resolvedSubPageUrl = subUrl
-                                view.loadUrl(subUrl)
-                            }
-                        }
+                        handler.postDelayed({ checkGoogleLinks() }, 650L)
                     } else if (stage == 1 && currentUrl.contains("subtitlecat.com", ignoreCase = true)) {
                         val extractEnglishJs = "(function(){" +
                             "var out=[];" +
@@ -4977,29 +5067,18 @@ class OnniVideoPlayerOverlay(
                                 finishSubtitleSearchFailed("No English subtitle found")
                                 return@evaluateJavascript
                             }
-                            destroyHiddenSubtitleWebView()
-                            Thread {
-                                try {
-                                    val srtText = httpGetText(engUrl, referer = "https://www.google.com/")
-                                    val parsed = parseSrtOrVtt(srtText)
-                                    val hasNonEnglish = parsed.take(30).any { nonEnglishUnicodeRegex.containsMatchIn(it.text) }
-                                    handler.post {
-                                        isFetchingSubtitles = false
-                                        if (parsed.isNotEmpty() && !hasNonEnglish) {
-                                            subtitleCues = parsed
-                                            subtitlesEnabled = true
-                                            tvSubtitleValue.text = "ON"
-                                            applySubtitleStyleFromSettings()
-                                            Toast.makeText(activity, "English subtitles loaded (${parsed.size} lines)", Toast.LENGTH_SHORT).show()
-                                        } else {
-                                            tvSubtitleValue.text = "OFF"
-                                            Toast.makeText(activity, "No English subtitle found", Toast.LENGTH_SHORT).show()
-                                        }
-                                    }
-                                } catch (_: Exception) {
-                                    finishSubtitleSearchFailed("Subtitle download failed")
-                                }
-                            }.start()
+                            stage = 2
+                            srtPollCount = 0
+                            val safeUrl = engUrl.replace("'", "\\'")
+                            val fetchJs = "(function(){" +
+                                "window.__onniSrtResult='';" +
+                                "fetch('$safeUrl',{credentials:'include'})" +
+                                ".then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text();})" +
+                                ".then(function(t){window.__onniSrtResult=t||'__ERROR__';})" +
+                                ".catch(function(){window.__onniSrtResult='__ERROR__';});" +
+                                "})();"
+                            view.evaluateJavascript(fetchJs, null)
+                            handler.postDelayed({ pollSrtFetchResult() }, 300L)
                         }
                     }
                 }
@@ -5993,6 +6072,12 @@ import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
 
+    data class CachedTabSubtitles(
+        val enabled: Boolean,
+        val cues: List<Pair<Double, Pair<Double, String>>>,
+        val delaySec: Double
+    )
+
     lateinit var storage: BrowserStorage
         private set
 
@@ -6009,6 +6094,7 @@ class MainActivity : AppCompatActivity() {
 
     private val webViewCache = mutableMapOf<String, WebView>()
     val tabThumbnails = mutableMapOf<String, Bitmap>()
+    val tabSubtitleCache = mutableMapOf<String, CachedTabSubtitles>()
     private var cachedHomeBitmap: Bitmap? = null
 
     private var customVideoView: View? = null
@@ -6145,6 +6231,11 @@ class MainActivity : AppCompatActivity() {
         applyThemeLive()
     }
 
+    override fun onDestroy() {
+        tabSubtitleCache.clear()
+        super.onDestroy()
+    }
+
     fun getMainRootView(): View = binding.mainRoot
     fun isGlassOverlayOpen(): Boolean = binding.glassOverlayContainer.visibility == View.VISIBLE
     fun isTabGridOpen(): Boolean = binding.tabGridOverlay.visibility == View.VISIBLE
@@ -6194,6 +6285,7 @@ class MainActivity : AppCompatActivity() {
             activity = this,
             videoContainerView = null,
             webView = currentWebView(),
+            tabId = currentTab()?.id ?: "",
             videoTitle = currentTab()?.title ?: "Onni Player",
             onExitFullscreen = { exitFullscreenVideo() }
         )
@@ -6591,6 +6683,7 @@ class MainActivity : AppCompatActivity() {
                 activity = this,
                 videoContainerView = view,
                 webView = currentWebView(),
+                tabId = currentTab()?.id ?: "",
                 videoTitle = currentTab()?.title ?: "Onni Player",
                 onExitFullscreen = { exitFullscreenVideo() }
             )
@@ -6872,6 +6965,7 @@ class MainActivity : AppCompatActivity() {
             val removed = list.removeAt(index)
             webViewCache.remove(removed.id)?.destroy()
             tabThumbnails.remove(removed.id)
+            tabSubtitleCache.remove(removed.id)
             if (list.isEmpty()) {
                 list.add(BrowserTab(isPrivate = privateList))
                 if (privateList == isPrivateMode) tabAdapter.notifyDataSetChanged()
@@ -6889,6 +6983,7 @@ class MainActivity : AppCompatActivity() {
             webViewCache.remove(it.id)?.destroy()
             tabThumbnails.remove(it.id)
         }
+        tabSubtitleCache.clear()
         list.clear()
         list.add(BrowserTab(isPrivate = privateList))
         if (privateList == isPrivateMode) tabAdapter.notifyDataSetChanged()
