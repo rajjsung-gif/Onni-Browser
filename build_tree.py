@@ -8006,7 +8006,6 @@ class MainActivity : AppCompatActivity() {
         binding.topOmnibarGlassBg.apply {
             material = GlassMaterial.CLEAR
             cornerRadius = 24f * density
-            tintColor = Color.argb(38, 16, 18, 24)
             useShaderPipeline = true
             enableDynamicBackground = true
             enableSensorHighlight = true
@@ -8026,7 +8025,6 @@ class MainActivity : AppCompatActivity() {
         binding.bottomCapsuleGlassBg.apply {
             material = GlassMaterial.CLEAR
             cornerRadius = 31f * density
-            tintColor = Color.argb(38, 16, 18, 24)
             useShaderPipeline = true
             enableDynamicBackground = true
             enableSensorHighlight = true
