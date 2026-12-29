@@ -1,4 +1,4 @@
-
+```python
 #!/usr/bin/env python3
 """
 File: build_tree.py
@@ -10,10 +10,12 @@ Purpose: 100% self-contained generator creating a complete, zero-error Android
          expansion, zero-lag 60fps edge-swipe new-tab creation, milky translucent
          2-column Bento Frosted Glass UI for Settings (with Subtitle Style
          Customizer), History, Bookmarks & Downloads, and All-In-One Aloha Pro
-         Video Player (OnniVideoPlayerOverlay) with crisp vector HUD, Theatre 3D
-         Surround Sound, Auto English Subtitles (subtitlecat), largest-visible
-         iframe expansion, MX-Player 40%-500% zoom, 50dp x 176dp vertical
-         pink-fill sliders, and top-edge 2.0x ▸▸ speed pill up to 10.0x.
+         Video Player (OnniVideoPlayerOverlay) with crisp vector HUD, Pro-Grade
+         3D Spatial Surround Sound (Virtualizer + DynamicsProcessing/Equalizer +
+         BassBoost), Auto English Subtitles (hidden WebView Google + subtitlecat
+         strictly English-only), largest-visible iframe expansion, MX-Player
+         40%-500% zoom, 50dp x 176dp vertical pink-fill sliders, and top-edge
+         2.0x ▸▸ speed pill up to 10.0x.
 """
 
 from pathlib import Path
@@ -31,10 +33,10 @@ FILES: dict[str, str] = {
 
 ## Architecture
 - `LiquidGlowSwitch`: Unified single-thumb dark-frosted pill toggle (`58dp x 32dp`, `16dp` radius) with a single rounded-square frosted glass thumb (`28dp x 28dp`, `9dp` radius) driven by `SpringAnimation`.
-- `SwipeableBottomBar`: Floating capsule with foreground `68dp x 48dp` `LiquidGlassView` droplet featuring AGSL barrel magnification & chromatic rim (API 33+), 1:1 zero-lag tracking, and `VelocityTracker` jelly squash-squish physics.
-- `OnniVideoPlayerOverlay`: All-in-one Aloha Pro Video Player with crisp vector icons, largest-visible `<video>`/`<iframe>` expansion, 200ms `#onni-aloha-shield`, Theatre 3D Surround Sound (`Virtualizer` + `PresetReverb` + `BassBoost`), Auto English Subtitles via Google + `subtitlecat.com` (strictly English-only), subtitle delay stepper (`-0.5s` / `Reset` / `+0.5s`), user-customized subtitle styling (size, weight, White/Yellow/Cyan/Multicolor gradient), centered `295dp` `ConstraintLayout` frosted 3-dots menu (zero empty bottom box), MX-Player `40%`-`500%` zoom, `50dp x 176dp` vertical `#FF6B9E` sliders, and top-edge `2.0x ▸▸` speed pill (`10.0x`).
+- `SwipeableBottomBar`: Floating capsule with velocity-stretching `56dp x 44dp` frosted glass Liquid Lens.
+- `OnniVideoPlayerOverlay`: All-in-one Aloha Pro Video Player with crisp vector icons, largest-visible `<video>`/`<iframe>` expansion, 200ms `#onni-aloha-shield`, Pro-Grade 3D Spatial Surround Sound (`Virtualizer` + `DynamicsProcessing` 10-band EQ/Limiter on API 28+ with `Equalizer` + `BassBoost` fallback, zero Web Audio mute), Auto English Subtitles via hidden WebView Google search + `subtitlecat.com` (strictly English-only with CJK/Arabic Unicode filter), subtitle delay stepper (`-0.5s` / `Reset` / `+0.5s`), user-customized subtitle styling (size, weight, White/Yellow/Cyan/Multicolor gradient), centered `295dp` `ConstraintLayout` frosted 3-dots menu (zero empty bottom box), MX-Player `40%`-`500%` zoom, `50dp x 176dp` vertical `#FF6B9E` sliders, and top-edge `2.0x ▸▸` speed pill (`10.0x`).
 - `SettingsActivity`: Milky translucent 2-column Bento Frosted Glass UI including **`Subtitle Style`** customizer with live preview.
-- `MainActivity`: True 3D perspective card `PageTransformer`, `cachedHomeBitmap`, `PixelCopy` thumbnails, zero-glitch 3D Apple Liquid Glass adaptive mode via page background luminance inspection, ad/VAST/popup blocker, Chrome 131 Mobile UA, and crash-proof fullscreen video host.
+- `MainActivity`: True 3D perspective card `PageTransformer`, `cachedHomeBitmap`, `PixelCopy` thumbnails, ad/VAST/popup blocker, Chrome 131 Mobile UA, and crash-proof fullscreen video host.
 - `DialogsAndScreens`: In-window Tab Grid Overlay, milky Bento Frosted Glass History/Bookmarks/Downloads, Shield screen, Glass Menu, and Long-Press sheet.
 """,
 
@@ -61,7 +63,6 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        maven("https://jitpack.io")
     }
 }
 
@@ -140,7 +141,6 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
     implementation("androidx.webkit:webkit:1.11.0")
     implementation("androidx.dynamicanimation:dynamicanimation:1.0.0")
-    implementation("com.github.QWEA0:liquidglass:v2.0.11")
 }
 """,
 
@@ -2865,7 +2865,7 @@ object GlassBlurHelper {
 }
 """,
 
-    "app/src/main/java/com/onni/browser/FrostedGlassView.kt": r'''/**
+    "app/src/main/java/com/onni/browser/FrostedGlassView.kt": """/**
  * File: app/src/main/java/com/onni/browser/FrostedGlassView.kt
  * Project: Onni Browser (com.onni.browser)
  */
@@ -2873,6 +2873,7 @@ package com.onni.browser
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -2883,14 +2884,12 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.util.AttributeSet
 import android.view.View
-import android.widget.FrameLayout
-import com.example.liquidglass.LiquidGlassView
 
 class FrostedGlassView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
-) : FrameLayout(context, attrs, defStyleAttr) {
+) : View(context, attrs, defStyleAttr) {
 
     enum class GlassMode { CAPSULE, OMNIBAR, SHEET }
 
@@ -2899,77 +2898,45 @@ class FrostedGlassView @JvmOverloads constructor(
     var cornerRadiusPx: Float = 31f * density
         set(value) {
             field = value
-            applyLiquidGlassConfig()
             invalidate()
         }
 
     var glassMode: GlassMode = GlassMode.CAPSULE
         set(value) {
             field = value
+            if (value == GlassMode.SHEET) {
+                setLayerType(LAYER_TYPE_SOFTWARE, null)
+            }
             refreshTheme()
         }
 
-    var isLightBackground: Boolean = false
-        set(value) {
-            if (field != value) {
-                field = value
-                refreshTheme()
-            }
-        }
-
-    private var liquidGlassView: LiquidGlassView? = null
     private var customBackdrop: Bitmap? = null
     private val clipPath = Path()
     private val boundsRect = RectF()
-    private val innerRimRect = RectF()
     private val srcRect = Rect()
-    private val zoomSrcRect = Rect()
     private val screenLoc = IntArray(2)
 
     private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val lightCrystalPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = Color.parseColor("#66FFFFFF")
-    }
     private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.15f * density
+        strokeWidth = 1.4f * density
     }
-    private val inner3dBevelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val outerGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.8f * density
+        strokeWidth = 3.5f * density
+        color = Color.parseColor("#44C8F4FF")
+        maskFilter = BlurMaskFilter(7f * density, BlurMaskFilter.Blur.OUTER)
+    }
+    private val bottomBevelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.2f * density
+        color = Color.parseColor("#66FFFFFF")
     }
 
     init {
-        setWillNotDraw(false)
-        outlineProvider = null
-        try {
-            val lgv = LiquidGlassView(context).apply {
-                layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
-                elevation = 0f
-                outlineProvider = null
-            }
-            liquidGlassView = lgv
-            addView(lgv)
-        } catch (_: Exception) {
-            liquidGlassView = null
-        }
         refreshTheme()
-    }
-
-    private fun applyLiquidGlassConfig() {
-        val lgv = liquidGlassView ?: return
-        val useLiquid = (glassMode == GlassMode.CAPSULE || glassMode == GlassMode.OMNIBAR)
-        lgv.visibility = if (useLiquid) View.VISIBLE else View.GONE
-        if (!useLiquid) return
-        lgv.enableDynamicBackground = true
-        lgv.cornerRadius = cornerRadiusPx
-    }
-
-    fun bindBackdropSource(@Suppress("UNUSED_PARAMETER") sourceView: View) {
-        liquidGlassView?.enableDynamicBackground = true
     }
 
     fun setLiveBackdrop(bitmap: Bitmap?) {
@@ -2978,11 +2945,9 @@ class FrostedGlassView @JvmOverloads constructor(
     }
 
     fun refreshTheme() {
-        applyLiquidGlassConfig()
         basePaint.color = when (glassMode) {
-            GlassMode.CAPSULE, GlassMode.OMNIBAR -> {
-                if (isLightBackground) Color.parseColor("#66FFFFFF") else Color.parseColor("#26141720")
-            }
+            GlassMode.CAPSULE -> Color.parseColor("#381A1D26")
+            GlassMode.OMNIBAR -> Color.parseColor("#8C161922")
             GlassMode.SHEET -> Color.parseColor("#661E222D")
         }
         updateShaders(width.toFloat(), height.toFloat())
@@ -2991,13 +2956,14 @@ class FrostedGlassView @JvmOverloads constructor(
 
     private fun updateShaders(w: Float, h: Float) {
         if (w <= 0f || h <= 0f) return
-        val strokeW = if (glassMode == GlassMode.SHEET) 1.5f * density else 1.15f * density
+        val strokeW = when (glassMode) {
+            GlassMode.SHEET -> 1.5f * density
+            GlassMode.OMNIBAR -> 1.4f * density
+            GlassMode.CAPSULE -> 1.3f * density
+        }
         rimPaint.strokeWidth = strokeW
         val half = strokeW / 2f
         boundsRect.set(half, half, w - half, h - half)
-
-        val inset = 1.8f * density
-        innerRimRect.set(inset, inset, w - inset, h - inset)
 
         when (glassMode) {
             GlassMode.SHEET -> {
@@ -3013,34 +2979,32 @@ class FrostedGlassView @JvmOverloads constructor(
                     Color.parseColor("#26FFFFFF"),
                     Shader.TileMode.CLAMP
                 )
-                inner3dBevelPaint.shader = null
             }
-            GlassMode.OMNIBAR, GlassMode.CAPSULE -> {
+            GlassMode.OMNIBAR -> {
                 sheenPaint.shader = LinearGradient(
                     0f, 0f, 0f, h,
-                    intArrayOf(
-                        if (isLightBackground) Color.parseColor("#73FFFFFF") else Color.parseColor("#47FFFFFF"),
-                        Color.TRANSPARENT,
-                        Color.TRANSPARENT,
-                        if (isLightBackground) Color.parseColor("#2EFFFFFF") else Color.parseColor("#22FFFFFF")
-                    ),
-                    floatArrayOf(0f, 0.36f, 0.70f, 1f),
+                    Color.parseColor("#20FFFFFF"),
+                    Color.parseColor("#10000000"),
                     Shader.TileMode.CLAMP
                 )
                 rimPaint.shader = LinearGradient(
                     0f, 0f, 0f, h,
-                    if (isLightBackground) Color.parseColor("#E6FFFFFF") else Color.parseColor("#A6FFFFFF"),
-                    if (isLightBackground) Color.parseColor("#40FFFFFF") else Color.parseColor("#33FFFFFF"),
+                    Color.parseColor("#99FFFFFF"),
+                    Color.parseColor("#1AFFFFFF"),
                     Shader.TileMode.CLAMP
                 )
-                inner3dBevelPaint.shader = LinearGradient(
-                    0f, inset, 0f, h - inset,
-                    intArrayOf(
-                        Color.parseColor("#4DFFFFFF"),
-                        Color.TRANSPARENT,
-                        Color.parseColor("#2B4DD0E1")
-                    ),
-                    floatArrayOf(0f, 0.45f, 1f),
+            }
+            GlassMode.CAPSULE -> {
+                sheenPaint.shader = LinearGradient(
+                    0f, 0f, 0f, h,
+                    Color.parseColor("#24FFFFFF"),
+                    Color.parseColor("#33000000"),
+                    Shader.TileMode.CLAMP
+                )
+                rimPaint.shader = LinearGradient(
+                    0f, 0f, 0f, h,
+                    Color.parseColor("#99FFFFFF"),
+                    Color.parseColor("#14FFFFFF"),
                     Shader.TileMode.CLAMP
                 )
             }
@@ -3052,86 +3016,55 @@ class FrostedGlassView @JvmOverloads constructor(
         updateShaders(w.toFloat(), h.toFloat())
     }
 
-    override fun dispatchDraw(canvas: Canvas) {
-        super.dispatchDraw(canvas)
-        val w = width.toFloat()
-        val h = height.toFloat()
-        if (w <= 0f || h <= 0f) return
-        if (glassMode != GlassMode.SHEET && liquidGlassView != null && liquidGlassView?.visibility == View.VISIBLE) {
-            val r = cornerRadiusPx.coerceAtMost(h / 2f)
-            clipPath.reset()
-            clipPath.addRoundRect(boundsRect, r, r, Path.Direction.CW)
-            canvas.save()
-            canvas.clipPath(clipPath)
-            if (isLightBackground) {
-                canvas.drawRect(boundsRect, lightCrystalPaint)
-            }
-            canvas.drawRect(boundsRect, sheenPaint)
-            val innerR = (r - 1.8f * density).coerceAtLeast(0f)
-            canvas.drawRoundRect(innerRimRect, innerR, innerR, inner3dBevelPaint)
-            canvas.restore()
-            canvas.drawRoundRect(boundsRect, r, r, rimPaint)
-        }
-    }
-
     override fun onDraw(canvas: Canvas) {
-        if (glassMode != GlassMode.SHEET && liquidGlassView != null && liquidGlassView?.visibility == View.VISIBLE) {
-            super.onDraw(canvas)
-            return
-        }
-
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
         val r = cornerRadiusPx.coerceAtMost(h / 2f)
+
+        if (glassMode == GlassMode.SHEET) {
+            canvas.drawRoundRect(boundsRect, r, r, outerGlowPaint)
+        }
+
         clipPath.reset()
         clipPath.addRoundRect(boundsRect, r, r, Path.Direction.CW)
 
         canvas.save()
         canvas.clipPath(clipPath)
 
-        if (glassMode == GlassMode.SHEET) {
-            val backdrop = customBackdrop ?: GlassBlurHelper.getBlurredWallpaper(context)
-            if (backdrop != null && !backdrop.isRecycled) {
-                getLocationOnScreen(screenLoc)
-                val dm = resources.displayMetrics
-                val screenW = dm.widthPixels.toFloat().coerceAtLeast(1f)
-                val screenH = dm.heightPixels.toFloat().coerceAtLeast(1f)
-                val scaleX = backdrop.width / screenW
-                val scaleY = backdrop.height / screenH
-                val cropLeft = (screenLoc[0] * scaleX).toInt().coerceIn(0, backdrop.width - 1)
-                val cropTop = (screenLoc[1] * scaleY).toInt().coerceIn(0, backdrop.height - 1)
-                val cropRight = ((screenLoc[0] + w) * scaleX).toInt().coerceIn(cropLeft + 1, backdrop.width)
-                val cropBottom = ((screenLoc[1] + h) * scaleY).toInt().coerceIn(cropTop + 1, backdrop.height)
-                srcRect.set(cropLeft, cropTop, cropRight, cropBottom)
-
-                val cx = srcRect.exactCenterX()
-                val cy = srcRect.exactCenterY()
-                val halfW = (srcRect.width() / 2f) / 1.06f
-                val halfH = (srcRect.height() / 2f) / 1.06f
-                zoomSrcRect.set(
-                    (cx - halfW).toInt().coerceIn(0, backdrop.width - 1),
-                    (cy - halfH).toInt().coerceIn(0, backdrop.height - 1),
-                    (cx + halfW).toInt().coerceIn(1, backdrop.width),
-                    (cy + halfH).toInt().coerceIn(1, backdrop.height)
-                )
-                canvas.drawBitmap(backdrop, zoomSrcRect, boundsRect, bmpPaint)
-            }
+        val backdrop = customBackdrop ?: GlassBlurHelper.getBlurredWallpaper(context)
+        if (backdrop != null && !backdrop.isRecycled) {
+            getLocationOnScreen(screenLoc)
+            val dm = resources.displayMetrics
+            val screenW = dm.widthPixels.toFloat().coerceAtLeast(1f)
+            val screenH = dm.heightPixels.toFloat().coerceAtLeast(1f)
+            val scaleX = backdrop.width / screenW
+            val scaleY = backdrop.height / screenH
+            val cropLeft = (screenLoc[0] * scaleX).toInt().coerceIn(0, backdrop.width - 1)
+            val cropTop = (screenLoc[1] * scaleY).toInt().coerceIn(0, backdrop.height - 1)
+            val cropRight = ((screenLoc[0] + w) * scaleX).toInt().coerceIn(cropLeft + 1, backdrop.width)
+            val cropBottom = ((screenLoc[1] + h) * scaleY).toInt().coerceIn(cropTop + 1, backdrop.height)
+            srcRect.set(cropLeft, cropTop, cropRight, cropBottom)
+            canvas.drawBitmap(backdrop, srcRect, boundsRect, bmpPaint)
         }
 
         canvas.drawRect(boundsRect, basePaint)
         canvas.drawRect(boundsRect, sheenPaint)
         canvas.restore()
 
-        if (glassMode != GlassMode.SHEET) {
-            val innerR = (r - 1.8f * density).coerceAtLeast(0f)
-            canvas.drawRoundRect(innerRimRect, innerR, innerR, inner3dBevelPaint)
-        }
         canvas.drawRoundRect(boundsRect, r, r, rimPaint)
+        if (glassMode == GlassMode.CAPSULE) {
+            val inset = 22f * density
+            canvas.drawLine(
+                boundsRect.left + inset, boundsRect.bottom - 1.2f * density,
+                boundsRect.right - inset, boundsRect.bottom - 1.2f * density,
+                bottomBevelPaint
+            )
+        }
     }
 }
-''',
+""",
 
     "app/src/main/java/com/onni/browser/PrismGlowSearchContainer.kt": """/**
  * File: app/src/main/java/com/onni/browser/PrismGlowSearchContainer.kt
@@ -3317,34 +3250,23 @@ class SplashActivity : AppCompatActivity() {
 }
 """,
 
-    "app/src/main/java/com/onni/browser/SwipeableBottomBar.kt": r'''/**
+    "app/src/main/java/com/onni/browser/SwipeableBottomBar.kt": """/**
  * File: app/src/main/java/com/onni/browser/SwipeableBottomBar.kt
  * Project: Onni Browser (com.onni.browser)
  */
 package com.onni.browser
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.RadialGradient
 import android.graphics.RectF
-import android.graphics.RenderEffect
-import android.graphics.RuntimeShader
 import android.graphics.Shader
-import android.graphics.SweepGradient
-import android.os.Build
 import android.util.AttributeSet
-import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
-import android.view.VelocityTracker
-import android.view.View
 import android.view.ViewConfiguration
-import android.view.ViewGroup
-import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -3352,64 +3274,39 @@ import android.widget.TextView
 import androidx.dynamicanimation.animation.FloatPropertyCompat
 import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
-import com.example.liquidglass.LiquidGlassView
 import kotlin.math.abs
 
 class SwipeableBottomBar @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
-) : FrameLayout(context, attrs, defStyleAttr) {
+) : LinearLayout(context, attrs, defStyleAttr) {
 
     var onMenuSwipeUp: (() -> Unit)? = null
 
-    var isLightBackground: Boolean = false
-        set(value) {
-            if (field != value) {
-                field = value
-                tintAllChildren()
-                invalidate()
-            }
-        }
-
-    private var liveBackdrop: Bitmap? = null
-
-    fun setLiveBackdrop(bmp: Bitmap?) {
-        liveBackdrop = bmp
-        invalidate()
-    }
-
     private val density = resources.displayMetrics.density
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
-    private val dropletBaseW = 68f * density
-    private val dropletBaseH = 48f * density
-
-    private lateinit var iconsContainer: LinearLayout
-    private var dropletGlass: LiquidGlassView? = null
-    private var velocityTracker: VelocityTracker? = null
 
     private var downX = 0f
     private var downY = 0f
+    private var lastX = 0f
+    private var lastTimeMs = 0L
     private var activeIndex = -1
     private var lensCenterX = 0f
     private var lensAlpha = 0f
     private var lensScaleX = 1f
-    private var lensScaleY = 1f
     private var menuSwipeTriggered = false
 
     private val lensRect = RectF()
+    private val lensFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val lensInnerGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val lensChromaticRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 1.6f * density
-    }
     private val lensRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.1f * density
+        strokeWidth = 1.3f * density
     }
 
+    private val hoverCyan = Color.parseColor("#4DD0E1")
     private val normalWhite = Color.parseColor("#F5F7FA")
-    private val normalDark = Color.parseColor("#1A1D26")
 
     private val fadeOutRunnable = Runnable {
         springAlpha.animateToFinalPosition(0f)
@@ -3420,7 +3317,6 @@ class SwipeableBottomBar @JvmOverloads constructor(
         override fun getValue(bar: SwipeableBottomBar): Float = bar.lensCenterX
         override fun setValue(bar: SwipeableBottomBar, value: Float) {
             bar.lensCenterX = value
-            bar.updateDropletTransform()
             bar.invalidate()
         }
     }
@@ -3428,8 +3324,7 @@ class SwipeableBottomBar @JvmOverloads constructor(
     private val lensAlphaProp = object : FloatPropertyCompat<SwipeableBottomBar>("lensAlpha") {
         override fun getValue(bar: SwipeableBottomBar): Float = bar.lensAlpha
         override fun setValue(bar: SwipeableBottomBar, value: Float) {
-            bar.lensAlpha = value.coerceIn(0f, 1f)
-            bar.dropletGlass?.alpha = bar.lensAlpha
+            bar.lensAlpha = value
             bar.invalidate()
         }
     }
@@ -3438,16 +3333,6 @@ class SwipeableBottomBar @JvmOverloads constructor(
         override fun getValue(bar: SwipeableBottomBar): Float = bar.lensScaleX
         override fun setValue(bar: SwipeableBottomBar, value: Float) {
             bar.lensScaleX = value
-            bar.updateDropletTransform()
-            bar.invalidate()
-        }
-    }
-
-    private val lensScaleYProp = object : FloatPropertyCompat<SwipeableBottomBar>("lensScaleY") {
-        override fun getValue(bar: SwipeableBottomBar): Float = bar.lensScaleY
-        override fun setValue(bar: SwipeableBottomBar, value: Float) {
-            bar.lensScaleY = value
-            bar.updateDropletTransform()
             bar.invalidate()
         }
     }
@@ -3455,163 +3340,46 @@ class SwipeableBottomBar @JvmOverloads constructor(
     private val springX = SpringAnimation(this, lensXProp).apply {
         spring = SpringForce().apply {
             dampingRatio = 0.72f
-            stiffness = 280f
+            stiffness = 360f
         }
     }
 
     private val springAlpha = SpringAnimation(this, lensAlphaProp).apply {
         spring = SpringForce().apply {
             dampingRatio = 0.85f
-            stiffness = 300f
+            stiffness = 380f
         }
     }
 
     private val springScaleX = SpringAnimation(this, lensScaleXProp).apply {
         spring = SpringForce().apply {
-            dampingRatio = 0.66f
-            stiffness = 240f
-        }
-    }
-
-    private val springScaleY = SpringAnimation(this, lensScaleYProp).apply {
-        spring = SpringForce().apply {
-            dampingRatio = 0.66f
-            stiffness = 240f
+            dampingRatio = 0.65f
+            stiffness = 420f
         }
     }
 
     init {
         setWillNotDraw(false)
-        clipChildren = false
-        clipToPadding = false
     }
-
-    override fun onFinishInflate() {
-        super.onFinishInflate()
-        val children = mutableListOf<View>()
-        for (i in 0 until childCount) {
-            children.add(getChildAt(i))
-        }
-        removeAllViews()
-
-        iconsContainer = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
-            setPadding(paddingLeft, paddingTop, paddingRight, paddingBottom)
-        }
-        setPadding(0, 0, 0, 0)
-
-        children.forEach { child ->
-            iconsContainer.addView(child)
-        }
-        addView(iconsContainer)
-
-        // Foreground Layer: 68dp x 48dp LiquidGlassView droplet ABOVE icons
-        try {
-            val lgv = LiquidGlassView(context).apply {
-                layoutParams = LayoutParams(
-                    dropletBaseW.toInt(),
-                    dropletBaseH.toInt(),
-                    Gravity.START or Gravity.CENTER_VERTICAL
-                )
-                enableDynamicBackground = true
-                cornerRadius = 24f * density
-                elevation = 0f
-                outlineProvider = null
-                isClickable = false
-                isFocusable = false
-                alpha = 0f
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                try {
-                    val agsl = "uniform shader uContent;" +
-                        "uniform float2 uSize;" +
-                        "half4 main(float2 fragCoord) {" +
-                        "float2 uv = fragCoord / max(uSize, float2(1.0, 1.0));" +
-                        "float2 p = uv - 0.5;" +
-                        "float r2 = dot(p, p);" +
-                        "float barrel = 1.0 - 0.16 * r2;" +
-                        "float2 refracted = 0.5 + p * barrel;" +
-                        "float edge = smoothstep(0.08, 0.25, r2);" +
-                        "float2 disp = (uv - 0.5) * (0.022 * edge);" +
-                        "half r = uContent.eval((refracted + disp) * uSize).r;" +
-                        "half g = uContent.eval(refracted * uSize).g;" +
-                        "half b = uContent.eval((refracted - disp) * uSize).b;" +
-                        "half a = uContent.eval(refracted * uSize).a;" +
-                        "return half4(r, g, b, a);" +
-                        "}"
-                    val shader = RuntimeShader(agsl)
-                    shader.setFloatUniform("uSize", dropletBaseW, dropletBaseH)
-                    lgv.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "uContent"))
-                } catch (_: Exception) {
-                }
-            }
-            dropletGlass = lgv
-            addView(lgv)
-            lgv.bringToFront()
-        } catch (_: Exception) {
-            dropletGlass = null
-        }
-
-        tintAllChildren()
-    }
-
-    private fun updateDropletTransform() {
-        val lgv = dropletGlass ?: return
-        val w = width.toFloat()
-        if (w <= 0f) return
-        val halfW = dropletBaseW / 2f
-        val clampedCenter = lensCenterX.coerceIn(halfW + 4f * density, (w - halfW - 4f * density).coerceAtLeast(halfW + 4f * density))
-        lgv.translationX = clampedCenter - halfW
-        lgv.scaleX = lensScaleX
-        lgv.scaleY = lensScaleY
-    }
-
-    private fun animateCapsuleSquish(squished: Boolean) {
-        val capsule = parent as? View ?: return
-        val targetX = if (squished) 1.022f else 1.0f
-        val targetY = if (squished) 0.945f else 1.0f
-        SpringAnimation(capsule, SpringAnimation.SCALE_X, targetX).apply {
-            spring = SpringForce(targetX).apply { dampingRatio = 0.72f; stiffness = 220f }
-            start()
-        }
-        SpringAnimation(capsule, SpringAnimation.SCALE_Y, targetY).apply {
-            spring = SpringForce(targetY).apply { dampingRatio = 0.72f; stiffness = 220f }
-            start()
-        }
-    }
-
-    private fun slotCount(): Int = if (::iconsContainer.isInitialized) iconsContainer.childCount else 0
 
     private fun indexForX(x: Float): Int {
-        val count = slotCount()
-        if (count == 0 || width == 0) return -1
-        val slotWidth = width.toFloat() / count
-        return (x / slotWidth).toInt().coerceIn(0, count - 1)
+        if (childCount == 0 || width == 0) return -1
+        val slotWidth = width.toFloat() / childCount
+        return (x / slotWidth).toInt().coerceIn(0, childCount - 1)
     }
 
     private fun centerXForIndex(index: Int): Float {
-        val count = slotCount()
-        if (count == 0 || index !in 0 until count) return width / 2f
-        val slotWidth = width.toFloat() / count
+        if (childCount == 0 || index !in 0 until childCount) return width / 2f
+        val slotWidth = width.toFloat() / childCount
         return slotWidth * index + slotWidth / 2f
     }
 
-    private fun tintAllChildren() {
-        val count = slotCount()
-        for (i in 0 until count) {
-            tintChild(i)
-        }
-    }
-
-    private fun tintChild(index: Int) {
-        if (!::iconsContainer.isInitialized) return
-        val child = iconsContainer.getChildAt(index) ?: return
-        val tint = if (isLightBackground) normalDark else normalWhite
+    private fun tintChild(index: Int, hovered: Boolean) {
+        val child = getChildAt(index) ?: return
+        val tint = if (hovered) hoverCyan else normalWhite
         when (child) {
             is ImageButton -> child.setColorFilter(tint)
-            is ViewGroup -> {
+            is android.view.ViewGroup -> {
                 for (j in 0 until child.childCount) {
                     when (val inner = child.getChildAt(j)) {
                         is ImageView -> if (inner.id != R.id.menuPinkDot) inner.setColorFilter(tint)
@@ -3623,28 +3391,28 @@ class SwipeableBottomBar @JvmOverloads constructor(
     }
 
     private fun updateMagnification(newIndex: Int) {
-        if (newIndex != activeIndex && ::iconsContainer.isInitialized) {
+        if (newIndex != activeIndex) {
             if (newIndex >= 0) {
                 performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             }
             activeIndex = newIndex
-            for (i in 0 until iconsContainer.childCount) {
-                val child = iconsContainer.getChildAt(i)
+            for (i in 0 until childCount) {
+                val child = getChildAt(i)
                 val isHovered = (i == activeIndex)
                 val targetScale = when {
                     activeIndex < 0 -> 1.0f
-                    isHovered -> 1.34f
+                    isHovered -> 1.28f
                     else -> 0.90f
                 }
-                tintChild(i)
+                tintChild(i, isHovered)
                 SpringAnimation(child, SpringAnimation.SCALE_X, targetScale).apply {
                     spring.dampingRatio = 0.72f
-                    spring.stiffness = 220f
+                    spring.stiffness = 380f
                     start()
                 }
                 SpringAnimation(child, SpringAnimation.SCALE_Y, targetScale).apply {
                     spring.dampingRatio = 0.72f
-                    spring.stiffness = 220f
+                    spring.stiffness = 380f
                     start()
                 }
             }
@@ -3655,28 +3423,21 @@ class SwipeableBottomBar @JvmOverloads constructor(
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 removeCallbacks(fadeOutRunnable)
-                velocityTracker?.recycle()
-                velocityTracker = VelocityTracker.obtain()
-                velocityTracker?.addMovement(ev)
-
                 downX = ev.x
                 downY = ev.y
+                lastX = ev.x
+                lastTimeMs = ev.eventTime
                 menuSwipeTriggered = false
                 val idx = indexForX(ev.x)
-                val targetCenter = centerXForIndex(idx)
                 if (lensAlpha < 0.05f) {
-                    lensCenterX = targetCenter
-                    updateDropletTransform()
+                    lensCenterX = centerXForIndex(idx)
                 }
-                animateCapsuleSquish(true)
-                springX.animateToFinalPosition(targetCenter)
+                springX.animateToFinalPosition(centerXForIndex(idx))
                 springAlpha.animateToFinalPosition(1f)
                 springScaleX.animateToFinalPosition(1f)
-                springScaleY.animateToFinalPosition(1f)
                 updateMagnification(idx)
             }
             MotionEvent.ACTION_MOVE -> {
-                velocityTracker?.addMovement(ev)
                 val dx = ev.x - downX
                 val dy = ev.y - downY
                 val idx = indexForX(ev.x)
@@ -3686,7 +3447,6 @@ class SwipeableBottomBar @JvmOverloads constructor(
                         performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         onMenuSwipeUp?.invoke()
                     }
-                    animateCapsuleSquish(false)
                     scheduleDelayedFade()
                     return true
                 }
@@ -3695,9 +3455,6 @@ class SwipeableBottomBar @JvmOverloads constructor(
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                velocityTracker?.recycle()
-                velocityTracker = null
-                animateCapsuleSquish(false)
                 scheduleDelayedFade()
             }
         }
@@ -3707,58 +3464,40 @@ class SwipeableBottomBar @JvmOverloads constructor(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_MOVE -> {
-                velocityTracker?.addMovement(event)
-                velocityTracker?.computeCurrentVelocity(1000)
-                val vx = abs(velocityTracker?.xVelocity ?: 0f)
-
                 val dy = event.y - downY
                 val idx = indexForX(event.x)
                 if (idx == 2 && dy < -touchSlop * 2f && !menuSwipeTriggered) {
                     menuSwipeTriggered = true
                     performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     onMenuSwipeUp?.invoke()
-                    animateCapsuleSquish(false)
                     scheduleDelayedFade()
                     return true
                 }
+                val dt = (event.eventTime - lastTimeMs).coerceAtLeast(1L)
+                val velocity = abs(event.x - lastX) / dt
+                lastX = event.x
+                lastTimeMs = event.eventTime
 
-                // VelocityTracker jelly squash & stretch
-                val speedFactor = (vx / 1800f).coerceIn(0f, 1f)
-                val stretchX = (1.0f + speedFactor * 0.28f).coerceIn(1.0f, 1.28f)
-                val thinY = (1.0f - speedFactor * 0.14f).coerceIn(0.86f, 1.0f)
-                springScaleX.animateToFinalPosition(stretchX)
-                springScaleY.animateToFinalPosition(thinY)
+                val stretch = (1.0f + (velocity * 0.14f)).coerceIn(1.0f, 1.20f)
+                springScaleX.animateToFinalPosition(stretch)
 
-                // 1:1 zero-lag finger tracking
-                springX.cancel()
-                val halfW = dropletBaseW / 2f
-                lensCenterX = event.x.coerceIn(halfW + 4f * density, (width - halfW - 4f * density).coerceAtLeast(halfW + 4f * density))
-                updateDropletTransform()
-                invalidate()
-
+                val clampedX = event.x.coerceIn(28f * density, width - 28f * density)
+                springX.animateToFinalPosition(clampedX)
                 updateMagnification(idx)
                 return true
             }
             MotionEvent.ACTION_UP -> {
-                velocityTracker?.recycle()
-                velocityTracker = null
-                animateCapsuleSquish(false)
                 springScaleX.animateToFinalPosition(1.0f)
-                springScaleY.animateToFinalPosition(1.0f)
                 val idx = indexForX(event.x)
-                if (!menuSwipeTriggered && idx in 0 until slotCount()) {
+                if (!menuSwipeTriggered && idx in 0 until childCount) {
                     springX.animateToFinalPosition(centerXForIndex(idx))
-                    iconsContainer.getChildAt(idx)?.performClick()
+                    getChildAt(idx).performClick()
                 }
                 scheduleDelayedFade()
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
-                velocityTracker?.recycle()
-                velocityTracker = null
-                animateCapsuleSquish(false)
                 springScaleX.animateToFinalPosition(1.0f)
-                springScaleY.animateToFinalPosition(1.0f)
                 scheduleDelayedFade()
                 return true
             }
@@ -3773,62 +3512,41 @@ class SwipeableBottomBar @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         removeCallbacks(fadeOutRunnable)
-        velocityTracker?.recycle()
-        velocityTracker = null
         super.onDetachedFromWindow()
     }
 
-    override fun dispatchDraw(canvas: Canvas) {
-        super.dispatchDraw(canvas)
-        if (lensAlpha > 0.01f && slotCount() > 0 && height > 0) {
-            val pillW = dropletBaseW * lensScaleX
-            val pillH = dropletBaseH * lensScaleY
+    override fun onDraw(canvas: Canvas) {
+        if (lensAlpha > 0.01f && childCount > 0 && height > 0) {
+            val baseW = 56f * density
+            val pillW = baseW * lensScaleX
+            val pillH = 44f * density
             val top = (height - pillH) / 2f
-            val left = (lensCenterX - pillW / 2f).coerceIn(4f * density, (width - pillW - 4f * density).coerceAtLeast(4f * density))
+            val left = (lensCenterX - pillW / 2f).coerceIn(4f * density, width - pillW - 4f * density)
             lensRect.set(left, top, left + pillW, top + pillH)
-            val r = pillH / 2f
+            val r = 22f * density
 
-            // Soft top-curved specular sheen
-            val glowRadius = (pillW * 0.65f).coerceAtLeast(16f)
-            lensInnerGlowPaint.shader = RadialGradient(
-                lensRect.centerX(),
-                lensRect.top + pillH * 0.18f,
-                glowRadius,
-                Color.argb((110 * lensAlpha).toInt(), 255, 255, 255),
+            lensFillPaint.color = Color.argb((61 * lensAlpha).toInt(), 255, 255, 255)
+            lensInnerGlowPaint.shader = LinearGradient(
+                left, top, left, top + pillH,
+                Color.argb((52 * lensAlpha).toInt(), 77, 208, 225),
                 Color.TRANSPARENT,
                 Shader.TileMode.CLAMP
             )
-
-            // Subtle prismatic SweepGradient chromatic dispersion stroke (1.6dp)
-            lensChromaticRimPaint.shader = SweepGradient(
-                lensRect.centerX(),
-                lensRect.centerY(),
-                intArrayOf(
-                    Color.argb((95 * lensAlpha).toInt(), 77, 208, 225),
-                    Color.argb((110 * lensAlpha).toInt(), 255, 255, 255),
-                    Color.argb((95 * lensAlpha).toInt(), 255, 77, 125),
-                    Color.argb((80 * lensAlpha).toInt(), 179, 136, 255),
-                    Color.argb((95 * lensAlpha).toInt(), 77, 208, 225)
-                ),
-                null
-            )
-
-            // Crisp 1.1dp white specular rim (#EBFFFFFF top -> #50FFFFFF bottom)
             lensRimPaint.shader = LinearGradient(
-                lensRect.left, lensRect.top,
-                lensRect.left, lensRect.bottom,
-                Color.argb((235 * lensAlpha).toInt(), 255, 255, 255),
-                Color.argb((80 * lensAlpha).toInt(), 255, 255, 255),
+                left, top, left, top + pillH,
+                Color.argb((204 * lensAlpha).toInt(), 255, 255, 255),
+                Color.argb((26 * lensAlpha).toInt(), 255, 255, 255),
                 Shader.TileMode.CLAMP
             )
 
+            canvas.drawRoundRect(lensRect, r, r, lensFillPaint)
             canvas.drawRoundRect(lensRect, r, r, lensInnerGlowPaint)
-            canvas.drawRoundRect(lensRect, r, r, lensChromaticRimPaint)
             canvas.drawRoundRect(lensRect, r, r, lensRimPaint)
         }
+        super.onDraw(canvas)
     }
 }
-''',
+""",
 
     "app/src/main/java/com/onni/browser/OnniVideoPlayerOverlay.kt": r'''/**
  * File: app/src/main/java/com/onni/browser/OnniVideoPlayerOverlay.kt
@@ -3838,10 +3556,12 @@ class SwipeableBottomBar @JvmOverloads constructor(
  *             4-icon bottom capsule, and 3-dots menu.
  *          2. Largest-visible <video>/<iframe> expansion (ignores 0x0 dummy tags)
  *             with zero black screen & crash-proof zoomContainer.
- *          3. Theatre-grade 3D Surround Sound (Virtualizer + PresetReverb +
- *             BassBoost + Web Audio fallback).
- *          4. Auto English Subtitles via Google + subtitlecat.com (strictly
- *             English-only filter), live delay stepper (-0.5s / Reset / +0.5s),
+ *          3. Pro-Grade 3D Spatial Surround Sound (Virtualizer + API 28+ 10-band
+ *             DynamicsProcessing EQ/MBC/Limiter + Equalizer/BassBoost fallback,
+ *             zero Web Audio mute, zero cheap PresetReverb).
+ *          4. Auto English Subtitles via hidden background WebView Google search
+ *             + subtitlecat.com (strictly English-only filter with CJK/Arabic
+ *             Unicode validation), live delay stepper (-0.5s / Reset / +0.5s),
  *             and user-customized size, weight & color (White/Yellow/Cyan/
  *             Multicolor LinearGradient shader).
  *          5. Centered 295dp ConstraintLayout frosted 3-dots menu with zero
@@ -3864,8 +3584,10 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
 import android.media.audiofx.BassBoost
-import android.media.audiofx.PresetReverb
+import android.media.audiofx.DynamicsProcessing
+import android.media.audiofx.Equalizer
 import android.media.audiofx.Virtualizer
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
@@ -3877,7 +3599,9 @@ import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -3890,6 +3614,7 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLDecoder
 import java.net.URLEncoder
 import java.util.Locale
 import java.util.regex.Pattern
@@ -3943,10 +3668,11 @@ class OnniVideoPlayerOverlay(
     private var isBackgroundPlay = false
     private var isScreenLocked = false
 
-    // Theatre 3D Surround Sound state
+    // Pro-Grade 3D Spatial Surround Sound state (no Web Audio JS, no cheap PresetReverb)
     private var is3dSurroundOn = false
     private var virtualizer: Virtualizer? = null
-    private var presetReverb: PresetReverb? = null
+    private var dynamicsProcessing: DynamicsProcessing? = null
+    private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null
 
     // Auto English Subtitles state
@@ -3955,6 +3681,7 @@ class OnniVideoPlayerOverlay(
     private var subtitleDelaySec = 0.0
     private var subtitleCues: List<SubtitleCue> = emptyList()
     private var lastShownSubtitleText = ""
+    private var hiddenSubtitleWebView: WebView? = null
 
     // MX-Player pinch zoom (40%..500%) & strict 2-finger pan
     private var zoomScale = 1.0f
@@ -4914,46 +4641,134 @@ class OnniVideoPlayerOverlay(
         safeEvalJs(js)
     }
 
-    // --- Theatre-Grade 3D Surround Sound ---
+    // --- Pro-Grade 3D Spatial Surround Sound (Zero Mute + Cinema Spatial DSP) ---
     private fun toggle3dSurroundSound() {
         is3dSurroundOn = !is3dSurroundOn
         if (is3dSurroundOn) {
+            // 1. Stereo Stage Widener (100% spatial widening, binaural mode when supported)
             try {
                 virtualizer = Virtualizer(0, 0).apply {
                     setStrength(1000.toShort())
+                    try {
+                        if (!forceVirtualizationMode(Virtualizer.VIRTUALIZATION_MODE_BINAURAL)) {
+                            forceVirtualizationMode(Virtualizer.VIRTUALIZATION_MODE_AUTO)
+                        }
+                    } catch (_: Exception) {
+                        try {
+                            forceVirtualizationMode(Virtualizer.VIRTUALIZATION_MODE_AUTO)
+                        } catch (_: Exception) {
+                        }
+                    }
                     enabled = true
                 }
             } catch (_: Exception) {
             }
-            try {
-                presetReverb = PresetReverb(0, 0).apply {
-                    preset = PresetReverb.PRESET_LARGEHALL
-                    enabled = true
+
+            // 2. Pro Cinema Spatial EQ + MBC + True-Peak Limiter (API 28+) with Equalizer/BassBoost fallback (API 24-27)
+            var appliedDynamics = false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                try {
+                    val bandCutoffs = floatArrayOf(
+                        31f, 62f, 125f, 250f, 500f,
+                        1000f, 2000f, 4000f, 8000f, 16000f
+                    )
+                    val bandGainsDb = floatArrayOf(
+                        4.5f, 5.5f, 2.5f, -1.5f, -1.0f,
+                        1.5f, 2.5f, 3.0f, 4.5f, 6.0f
+                    )
+                    val config = DynamicsProcessing.Config.Builder(
+                        DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
+                        2,
+                        true, 10,
+                        true, 4,
+                        true, 10,
+                        true
+                    ).build()
+
+                    val dp = DynamicsProcessing(0, 0, config)
+                    val preEq = dp.getPreEqByChannelIndex(0)
+                    val postEq = dp.getPostEqByChannelIndex(0)
+                    for (i in bandCutoffs.indices) {
+                        preEq.getBand(i).apply {
+                            isEnabled = true
+                            cutoffFrequency = bandCutoffs[i]
+                            gain = bandGainsDb[i] * 0.45f
+                        }
+                        postEq.getBand(i).apply {
+                            isEnabled = true
+                            cutoffFrequency = bandCutoffs[i]
+                            gain = bandGainsDb[i] * 0.55f
+                        }
+                    }
+                    dp.setPreEqAllChannelsTo(preEq)
+                    dp.setPostEqAllChannelsTo(postEq)
+
+                    val limiter = DynamicsProcessing.Limiter(
+                        true,
+                        true,
+                        0,
+                        1f,
+                        60f,
+                        10f,
+                        -1.5f,
+                        2.5f
+                    )
+                    dp.setLimiterAllChannelsTo(limiter)
+                    dp.enabled = true
+                    dynamicsProcessing = dp
+                    appliedDynamics = true
+                } catch (_: Exception) {
+                    appliedDynamics = false
                 }
-            } catch (_: Exception) {
             }
-            try {
-                bassBoost = BassBoost(0, 0).apply {
-                    setStrength(450.toShort())
-                    enabled = true
+
+            if (!appliedDynamics) {
+                try {
+                    equalizer = Equalizer(0, 0).apply {
+                        val bands = numberOfBands.toInt()
+                        val minLevel = bandLevelRange[0].toInt()
+                        val maxLevel = bandLevelRange[1].toInt()
+                        for (b in 0 until bands) {
+                            val ratio = if (bands > 1) b.toFloat() / (bands - 1) else 0.5f
+                            val targetMb = when {
+                                ratio <= 0.25f -> (maxLevel * 0.55f).roundToInt()
+                                ratio <= 0.50f -> (minLevel * 0.15f).roundToInt()
+                                ratio <= 0.75f -> (maxLevel * 0.30f).roundToInt()
+                                else -> (maxLevel * 0.65f).roundToInt()
+                            }.coerceIn(minLevel, maxLevel)
+                            setBandLevel(b.toShort(), targetMb.toShort())
+                        }
+                        enabled = true
+                    }
+                } catch (_: Exception) {
                 }
-            } catch (_: Exception) {
+                try {
+                    bassBoost = BassBoost(0, 0).apply {
+                        setStrength(650.toShort())
+                        enabled = true
+                    }
+                } catch (_: Exception) {
+                }
             }
-            safeEvalJs("(function(){try{var v=document.querySelector('video');if(v&&!v.__onniAudioCtx){var ctx=new(window.AudioContext||window.webkitAudioContext)();var src=ctx.createMediaElementSource(v);var panner=ctx.createStereoPanner?ctx.createStereoPanner():null;if(panner){panner.pan.value=0;src.connect(panner);panner.connect(ctx.destination);}else{src.connect(ctx.destination);}v.__onniAudioCtx=ctx;}}catch(e){}})();")
-            Toast.makeText(activity, "3D Surround Sound ON", Toast.LENGTH_SHORT).show()
+
+            Toast.makeText(activity, "3D Spatial Surround ON", Toast.LENGTH_SHORT).show()
         } else {
             releaseAudioEffects()
-            Toast.makeText(activity, "3D Surround Sound OFF", Toast.LENGTH_SHORT).show()
+            Toast.makeText(activity, "3D Spatial Surround OFF", Toast.LENGTH_SHORT).show()
         }
         tvAudio3dValue.text = if (is3dSurroundOn) "ON" else "OFF"
     }
 
     private fun releaseAudioEffects() {
         try { virtualizer?.enabled = false; virtualizer?.release() } catch (_: Exception) {}
-        try { presetReverb?.enabled = false; presetReverb?.release() } catch (_: Exception) {}
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try { dynamicsProcessing?.enabled = false; dynamicsProcessing?.release() } catch (_: Exception) {}
+        }
+        try { equalizer?.enabled = false; equalizer?.release() } catch (_: Exception) {}
         try { bassBoost?.enabled = false; bassBoost?.release() } catch (_: Exception) {}
         virtualizer = null
-        presetReverb = null
+        dynamicsProcessing = null
+        equalizer = null
         bassBoost = null
     }
 
@@ -5023,28 +4838,42 @@ class OnniVideoPlayerOverlay(
         fetchEnglishSubtitlesFromSubtitleCat()
     }
 
-    private fun extractCleanMovieQuery(rawTitle: String): String {
-        var cleaned = rawTitle
+    private fun extractCleanMovieQuery(rawTitle: String, pageUrl: String): String {
+        val codePattern = Pattern.compile("\\b([A-Za-z]{2,8}-?\\d{2,6})\\b")
+        val combined = "$rawTitle $pageUrl"
+        val matcher = codePattern.matcher(combined)
+        while (matcher.find()) {
+            val rawCode = matcher.group(1) ?: continue
+            val lower = rawCode.lowercase(Locale.US)
+            if (lower == "x264" || lower == "x265" || lower == "h264" || lower == "h265" || lower == "hevc" || lower == "utf8") continue
+            val normalized = if (rawCode.contains("-")) {
+                rawCode.uppercase(Locale.US)
+            } else {
+                rawCode.replace(Regex("(?i)([A-Za-z]{2,8})(\\d{2,6})"), "$1-$2").uppercase(Locale.US)
+            }
+            return normalized
+        }
+
+        val cleaned = rawTitle
+            .replace(Regex("\\s*[-|•:]\\s*[^-|•:]+$"), " ")
             .replace(Regex("\\[.*?\\]|\\(.*?\\)"), " ")
-            .replace(Regex("(?i)\\b(watch|online|free|full\\s*movie|hdplay4u|netflix|1080p|720p|480p|4k|hd|sub|eng|english|stream|streaming|onni)\\b"), " ")
+            .replace(Regex("(?i)\\b(watch|online|free|full\\s*movie|hdplay4u|netflix|1080p|720p|480p|4k|hd|web-dl|hevc|x265|x264|sub|eng|english|stream|streaming|onni)\\b"), " ")
             .replace(Regex("[^A-Za-z0-9\\s-]"), " ")
             .replace(Regex("\\s+"), " ")
             .trim()
-        // If there is a movie code like HERO-678 or ABC-123, prefer it
-        val codeMatcher = Pattern.compile("\\b([A-Za-z]{2,6}-\\d{2,5})\\b").matcher(rawTitle)
-        if (codeMatcher.find()) {
-            return codeMatcher.group(1) ?: cleaned
-        }
         return cleaned.ifBlank { rawTitle.trim() }
     }
 
-    private fun httpGetText(urlStr: String): String {
+    private fun httpGetText(urlStr: String, referer: String? = null): String {
         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 9000
             readTimeout = 9000
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36")
+            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36")
+            if (!referer.isNullOrBlank()) {
+                setRequestProperty("Referer", referer)
+            }
         }
         return try {
             val sb = StringBuilder()
@@ -5061,72 +4890,185 @@ class OnniVideoPlayerOverlay(
         }
     }
 
-    private val rejectedLangRegex = Regex("(?i)(arabic|\\bar\\b|chinese|\\bzh\\b|\\bchs\\b|\\bcht\\b|japanese|\\bja\\b|\\bjp\\b|korean|\\bko\\b|\\bkr\\b|spanish|\\bes\\b|french|\\bfr\\b|german|\\bde\\b|russian|\\bru\\b|hindi|\\bhi\\b|indonesian|\\bid\\b|vietnamese|\\bvi\\b|thai|\\bth\\b|portuguese|\\bpt\\b|turkish|\\btr\\b|italian|\\bit\\b)")
+    private val rejectedLangRegex = Regex("(?i)(-zh|-chs|-cht|-ja|-jp|-ko|-kr|-ar|-es|-fr|-de|-ru|-hi|-id|-vi|-th|-pt|-tr|-it|chinese|japanese|korean|arabic|spanish|french|german|russian|hindi|indonesian|vietnamese|thai|portuguese|turkish|italian|translated\\s*from)")
+    private val nonEnglishUnicodeRegex = Regex("[\\u4E00-\\u9FFF\\u3040-\\u30FF\\uAC00-\\uD7AF\\u0600-\\u06FF]")
 
+    private fun destroyHiddenSubtitleWebView() {
+        val wv = hiddenSubtitleWebView ?: return
+        hiddenSubtitleWebView = null
+        try {
+            wv.stopLoading()
+            wv.loadUrl("about:blank")
+            wv.destroy()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun finishSubtitleSearchFailed(message: String) {
+        handler.post {
+            destroyHiddenSubtitleWebView()
+            isFetchingSubtitles = false
+            tvSubtitleValue.text = "OFF"
+            Toast.makeText(activity, message, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
     private fun fetchEnglishSubtitlesFromSubtitleCat() {
         isFetchingSubtitles = true
         tvSubtitleValue.text = "Searching..."
-        val cleanQuery = extractCleanMovieQuery(videoTitle)
-        Thread {
-            try {
-                val searchUrl = "https://google.com" + URLEncoder.encode("$cleanQuery subtitlecat", "UTF-8")
-                val searchHtml = httpGetText(searchUrl)
-                val catMatcher = Pattern.compile("https?://(?:www\\.)?subtitlecat\\.com/subs/[^\"'&\\s<>]+").matcher(searchHtml)
-                var subPageUrl: String? = null
-                if (catMatcher.find()) {
-                    subPageUrl = catMatcher.group(0)
-                }
-                if (subPageUrl.isNullOrBlank()) {
-                    handler.post {
-                        isFetchingSubtitles = false
-                        tvSubtitleValue.text = "OFF"
-                        Toast.makeText(activity, "No English subtitle found for \"$cleanQuery\"", Toast.LENGTH_SHORT).show()
-                    }
-                    return@Thread
-                }
+        val cleanQuery = extractCleanMovieQuery(videoTitle, webView?.url ?: "")
+        val googleSearchUrl = "https://www.google.com/search?q=" + URLEncoder.encode("$cleanQuery subtitlecat", "UTF-8")
 
-                val subPageHtml = httpGetText(subPageUrl)
-                val linkMatcher = Pattern.compile("href=[\"']([^\"']*(?:-en\\.srt|-en\\.vtt|english[^\"']*\\.(?:srt|vtt)))[\"']", Pattern.CASE_INSENSITIVE).matcher(subPageHtml)
-                var engFileUrl: String? = null
-                while (linkMatcher.find()) {
-                    val candidate = linkMatcher.group(1) ?: continue
-                    if (rejectedLangRegex.containsMatchIn(candidate)) continue
-                    engFileUrl = if (candidate.startsWith("http")) candidate else "https://www.subtitlecat.com/${candidate.trimStart('/')}"
-                    break
-                }
+        handler.post {
+            destroyHiddenSubtitleWebView()
+            var stage = 0
+            var resolvedSubPageUrl = ""
+            val wv = WebView(activity)
+            hiddenSubtitleWebView = wv
 
-                if (engFileUrl.isNullOrBlank()) {
-                    handler.post {
-                        isFetchingSubtitles = false
-                        tvSubtitleValue.text = "OFF"
-                        Toast.makeText(activity, "No English .srt/.vtt found", Toast.LENGTH_SHORT).show()
-                    }
-                    return@Thread
-                }
+            CookieManager.getInstance().setAcceptCookie(true)
+            CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
+            wv.settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                userAgentString = "Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+            }
 
-                val srtText = httpGetText(engFileUrl)
-                val parsed = parseSrtOrVtt(srtText)
-                handler.post {
-                    isFetchingSubtitles = false
-                    if (parsed.isNotEmpty()) {
-                        subtitleCues = parsed
-                        subtitlesEnabled = true
-                        tvSubtitleValue.text = "ON"
-                        applySubtitleStyleFromSettings()
-                        Toast.makeText(activity, "English subtitles loaded (${parsed.size} lines)", Toast.LENGTH_SHORT).show()
-                    } else {
-                        tvSubtitleValue.text = "OFF"
-                        Toast.makeText(activity, "Subtitle file was empty", Toast.LENGTH_SHORT).show()
+            wv.webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    if (!isFetchingSubtitles) return
+                    val currentUrl = url ?: ""
+                    if (stage == 0) {
+                        val extractGoogleLinksJs = "(function(){" +
+                            "var out=[];" +
+                            "var links=document.querySelectorAll('a[href]');" +
+                            "for(var i=0;i<links.length;i++){out.push(links[i].getAttribute('href')||'');}" +
+                            "return JSON.stringify(out);" +
+                            "})();"
+                        view?.evaluateJavascript(extractGoogleLinksJs) { raw ->
+                            val decoded = raw ?: "[]"
+                            val subUrl = extractSubtitleCatUrlFromGoogleLinks(decoded)
+                            if (subUrl.isNullOrBlank()) {
+                                finishSubtitleSearchFailed("No English subtitle found for \"$cleanQuery\"")
+                            } else {
+                                stage = 1
+                                resolvedSubPageUrl = subUrl
+                                view.loadUrl(subUrl)
+                            }
+                        }
+                    } else if (stage == 1 && currentUrl.contains("subtitlecat.com", ignoreCase = true)) {
+                        val extractEnglishJs = "(function(){" +
+                            "var out=[];" +
+                            "var links=document.querySelectorAll('a[href]');" +
+                            "for(var i=0;i<links.length;i++){" +
+                            "var a=links[i];" +
+                            "var href=a.getAttribute('href')||'';" +
+                            "var txt=(a.innerText||a.textContent||'')+' '+((a.parentElement&&a.parentElement.innerText)||'');" +
+                            "if(href.indexOf('.srt')>=0||href.indexOf('.vtt')>=0){" +
+                            "out.push({h:href,t:txt.trim()});" +
+                            "}" +
+                            "}" +
+                            "return JSON.stringify(out);" +
+                            "})();"
+                        view?.evaluateJavascript(extractEnglishJs) { raw ->
+                            val engUrl = extractEnglishDownloadUrlFromJson(raw ?: "[]", resolvedSubPageUrl)
+                            if (engUrl.isNullOrBlank()) {
+                                finishSubtitleSearchFailed("No English subtitle found")
+                                return@evaluateJavascript
+                            }
+                            destroyHiddenSubtitleWebView()
+                            Thread {
+                                try {
+                                    val srtText = httpGetText(engUrl, referer = "https://www.google.com/")
+                                    val parsed = parseSrtOrVtt(srtText)
+                                    val hasNonEnglish = parsed.take(30).any { nonEnglishUnicodeRegex.containsMatchIn(it.text) }
+                                    handler.post {
+                                        isFetchingSubtitles = false
+                                        if (parsed.isNotEmpty() && !hasNonEnglish) {
+                                            subtitleCues = parsed
+                                            subtitlesEnabled = true
+                                            tvSubtitleValue.text = "ON"
+                                            applySubtitleStyleFromSettings()
+                                            Toast.makeText(activity, "English subtitles loaded (${parsed.size} lines)", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            tvSubtitleValue.text = "OFF"
+                                            Toast.makeText(activity, "No English subtitle found", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                } catch (_: Exception) {
+                                    finishSubtitleSearchFailed("Subtitle download failed")
+                                }
+                            }.start()
+                        }
                     }
-                }
-            } catch (_: Exception) {
-                handler.post {
-                    isFetchingSubtitles = false
-                    tvSubtitleValue.text = "OFF"
-                    Toast.makeText(activity, "Subtitle fetch failed", Toast.LENGTH_SHORT).show()
                 }
             }
-        }.start()
+
+            wv.loadUrl(googleSearchUrl)
+        }
+    }
+
+    private fun extractSubtitleCatUrlFromGoogleLinks(rawJson: String): String? {
+        return try {
+            val unescaped = if (rawJson.startsWith("\"") && rawJson.endsWith("\"")) {
+                org.json.JSONTokener(rawJson).nextValue().toString()
+            } else {
+                rawJson
+            }
+            val arr = org.json.JSONArray(unescaped)
+            for (i in 0 until arr.length()) {
+                var href = arr.optString(i, "")
+                if (href.isBlank()) continue
+                if (href.startsWith("/url?")) {
+                    val m = Pattern.compile("[?&]q=([^&]+)").matcher(href)
+                    if (m.find()) {
+                        href = URLDecoder.decode(m.group(1) ?: "", "UTF-8")
+                    }
+                }
+                if (href.contains("subtitlecat.com/subs/", ignoreCase = true) && href.startsWith("http")) {
+                    return href
+                }
+            }
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun extractEnglishDownloadUrlFromJson(rawJson: String, pageUrl: String): String? {
+        return try {
+            val unescaped = if (rawJson.startsWith("\"") && rawJson.endsWith("\"")) {
+                org.json.JSONTokener(rawJson).nextValue().toString()
+            } else {
+                rawJson
+            }
+            val arr = org.json.JSONArray(unescaped)
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val href = obj.optString("h", "").trim()
+                val label = obj.optString("t", "").trim()
+                if (href.isBlank()) continue
+                val lowerHref = href.lowercase(Locale.US)
+                val lowerLabel = label.lowercase(Locale.US)
+                val isEngFile = lowerHref.endsWith("-en.srt") || lowerHref.endsWith("-en.vtt") ||
+                    ((lowerHref.endsWith(".srt") || lowerHref.endsWith(".vtt")) && lowerLabel.contains("english"))
+                if (!isEngFile) continue
+                if (rejectedLangRegex.containsMatchIn(lowerHref) || rejectedLangRegex.containsMatchIn(lowerLabel)) continue
+                return when {
+                    href.startsWith("http") -> href
+                    href.startsWith("//") -> "https:$href"
+                    href.startsWith("/") -> "https://www.subtitlecat.com$href"
+                    else -> {
+                        val base = pageUrl.substringBeforeLast("/", "https://www.subtitlecat.com")
+                        "$base/$href"
+                    }
+                }
+            }
+            null
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun parseTimeToSec(ts: String): Double {
@@ -5507,6 +5449,7 @@ class OnniVideoPlayerOverlay(
 
     fun release() {
         handler.removeCallbacksAndMessages(null)
+        destroyHiddenSubtitleWebView()
         releaseAudioEffects()
         if (videoContainerView == null) {
             restoreExpandedIframeInWebView()
@@ -6001,7 +5944,8 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
-import android.graphics.drawable.GradientDrawable
+import android.graphics.RenderEffect
+import android.graphics.Shader
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -6077,7 +6021,6 @@ class MainActivity : AppCompatActivity() {
     private var reloadSpinAnimator: ObjectAnimator? = null
     private var activeOverlayCard: View? = null
     private var isOverlayDismissing = false
-    private var isLightGlassMode = false
 
     private var edgeZonePx = 0f
     private var touchSlop = 0
@@ -6133,6 +6076,15 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun onVideoDetected(title: String?, url: String?) {
+            runOnUiThread {
+                if (currentTab()?.id == tab.id && !isVideoOverlayActive) {
+                    binding.videoPlayingPill.visibility = View.VISIBLE
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun onVideoExpandRequested() {
             runOnUiThread {
                 triggerInstantVideoPlayer()
@@ -6163,8 +6115,6 @@ class MainActivity : AppCompatActivity() {
         Thread { GlassBlurHelper.getBlurredWallpaper(applicationContext) }.start()
 
         setupViewPager()
-        binding.topOmnibarGlassBg.bindBackdropSource(binding.tabViewPager)
-        binding.bottomCapsuleGlassBg.bindBackdropSource(binding.tabViewPager)
         setupTopBar()
         setupBottomBar()
         setupBackNavigation()
@@ -6193,11 +6143,6 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         applyThemeLive()
-    }
-
-    override fun onDestroy() {
-        videoFallbackHandler.removeCallbacksAndMessages(null)
-        super.onDestroy()
     }
 
     fun getMainRootView(): View = binding.mainRoot
@@ -6344,7 +6289,7 @@ class MainActivity : AppCompatActivity() {
                     start()
                 }
                 SpringAnimation(cardView, SpringAnimation.ALPHA, 1.0f).apply {
-                    spring = SpringForce(1.0f).apply { dampingRatio = 0.90f; stiffness = 420f }
+                    spring = SpringForce(1.0f).apply { dampingRatio = 0.90f; this.stiffness = 420f }
                     start()
                 }
             }
@@ -6376,58 +6321,6 @@ class MainActivity : AppCompatActivity() {
             ?.start()
     }
 
-    private fun applyAdaptiveGlassMode(isLight: Boolean) {
-        if (isLightGlassMode == isLight) return
-        isLightGlassMode = isLight
-        binding.topOmnibarGlassBg.isLightBackground = isLight
-        binding.bottomCapsuleGlassBg.isLightBackground = isLight
-        binding.bottomNavBar.isLightBackground = isLight
-
-        val contentColor = if (isLight) Color.parseColor("#1A1D26") else Color.parseColor("#F5F7FA")
-        binding.tvCleanDomain.setTextColor(contentColor)
-        binding.etTopUrl.setTextColor(contentColor)
-        binding.tvTabCount.setTextColor(contentColor)
-
-        val density = resources.displayMetrics.density
-        if (isPrivateMode) {
-            binding.tvTabCount.setBackgroundResource(R.drawable.bg_tab_active_border)
-        } else {
-            binding.tvTabCount.background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 7f * density
-                setColor(Color.TRANSPARENT)
-                setStroke((1.8f * density).toInt().coerceAtLeast(1), contentColor)
-            }
-        }
-    }
-
-    private fun sampleLiveGlassBackdrop(webView: WebView? = currentWebView()) {
-        val tab = currentTab()
-        if (tab == null || tab.isStartPage || webView == null) {
-            applyAdaptiveGlassMode(false)
-            return
-        }
-        try {
-            webView.evaluateJavascript("(function(){var bg=getComputedStyle(document.body).backgroundColor;return bg||'';})()") { raw ->
-                val clean = raw?.trim('"')?.lowercase() ?: ""
-                val nums = Regex("\\d+").findAll(clean).mapNotNull { it.value.toIntOrNull() }.toList()
-                if (nums.size >= 3) {
-                    val alphaZero = nums.size >= 4 && nums[3] == 0
-                    if (alphaZero) {
-                        applyAdaptiveGlassMode(false)
-                    } else {
-                        val lum = (0.299 * nums[0] + 0.587 * nums[1] + 0.114 * nums[2]) / 255.0
-                        applyAdaptiveGlassMode(lum > 0.62)
-                    }
-                } else {
-                    applyAdaptiveGlassMode(false)
-                }
-            }
-        } catch (_: Exception) {
-            applyAdaptiveGlassMode(false)
-        }
-    }
-
     fun applyThemeLive() {
         val t = storage.getThemeConfig()
         binding.mainRoot.setBackgroundColor(t.backgroundColor)
@@ -6436,13 +6329,17 @@ class MainActivity : AppCompatActivity() {
 
         binding.topOmnibarGlassBg.glassMode = FrostedGlassView.GlassMode.OMNIBAR
         binding.topOmnibarGlassBg.cornerRadiusPx = 24f * resources.displayMetrics.density
-        binding.topOmnibarGlassBg.isLightBackground = isLightGlassMode
         binding.topOmnibarGlassBg.refreshTheme()
 
         binding.bottomCapsuleGlassBg.glassMode = FrostedGlassView.GlassMode.CAPSULE
         binding.bottomCapsuleGlassBg.cornerRadiusPx = 31f * resources.displayMetrics.density
-        binding.bottomCapsuleGlassBg.isLightBackground = isLightGlassMode
         binding.bottomCapsuleGlassBg.refreshTheme()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            binding.topOmnibarGlassBg.setRenderEffect(
+                RenderEffect.createBlurEffect(18f, 18f, Shader.TileMode.CLAMP)
+            )
+        }
     }
 
     private fun extractCleanDomain(url: String): String {
@@ -6765,7 +6662,6 @@ class MainActivity : AppCompatActivity() {
                 animateBarsVisibility(false)
                 binding.videoPlayingPill.visibility = View.GONE
                 updateChromeUI()
-                sampleLiveGlassBackdrop()
             }
         })
     }
@@ -7017,10 +6913,7 @@ class MainActivity : AppCompatActivity() {
         val tab = currentTab()
         val isStart = tab?.isStartPage ?: true
         binding.topUrlBar.visibility = if (isStart || isVideoOverlayActive) View.GONE else View.VISIBLE
-        if (isStart || isVideoOverlayActive) {
-            binding.videoPlayingPill.visibility = View.GONE
-            applyAdaptiveGlassMode(false)
-        }
+        if (isStart || isVideoOverlayActive) binding.videoPlayingPill.visibility = View.GONE
         if (!isStart && tab != null) {
             binding.tvCleanDomain.text = extractCleanDomain(tab.url)
             binding.ivDomainLock.visibility = if (tab.url.startsWith("https://")) View.VISIBLE else View.GONE
@@ -7030,21 +6923,11 @@ class MainActivity : AppCompatActivity() {
             if (!isOmnibarEditing) {
                 binding.etTopUrl.setText(tab.url)
             }
-            sampleLiveGlassBackdrop()
         }
         binding.tvTabCount.text = activeTabs.size.toString()
-        if (isPrivateMode) {
-            binding.tvTabCount.setBackgroundResource(R.drawable.bg_tab_active_border)
-        } else {
-            val contentColor = if (isLightGlassMode) Color.parseColor("#1A1D26") else Color.parseColor("#F5F7FA")
-            val density = resources.displayMetrics.density
-            binding.tvTabCount.background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 7f * density
-                setColor(Color.TRANSPARENT)
-                setStroke((1.8f * density).toInt().coerceAtLeast(1), contentColor)
-            }
-        }
+        binding.tvTabCount.setBackgroundResource(
+            if (isPrivateMode) R.drawable.bg_tab_active_border else R.drawable.bg_tab_counter_badge
+        )
     }
 
     fun downloadUrl(url: String, fileNameHint: String? = null) {
@@ -7089,6 +6972,7 @@ class MainActivity : AppCompatActivity() {
             "function bindVideo(v){" +
             "if(v.__onniBound)return;" +
             "v.__onniBound=true;" +
+            "if(window.OnniBridge&&window.OnniBridge.onVideoDetected){window.OnniBridge.onVideoDetected(document.title||'',window.location.href);}" +
             "var handler=function(){" +
             "try{" +
             "window.__onniActiveVideo=v;" +
@@ -7102,6 +6986,10 @@ class MainActivity : AppCompatActivity() {
             "v.addEventListener('playing',handler,{passive:true});" +
             "}" +
             "document.querySelectorAll('video').forEach(bindVideo);" +
+            "var iframes=document.querySelectorAll('iframe');" +
+            "if(iframes.length>0&&window.OnniBridge&&window.OnniBridge.onVideoDetected){" +
+            "for(var i=0;i<iframes.length;i++){var src=(iframes[i].src||'').toLowerCase();if(src.indexOf('embed')>=0||src.indexOf('player')>=0||src.indexOf('video')>=0||src.indexOf('stream')>=0){window.OnniBridge.onVideoDetected(document.title||'',window.location.href);break;}}" +
+            "}" +
             "var mo=new MutationObserver(function(){" +
             "document.querySelectorAll('video').forEach(bindVideo);" +
             "});" +
@@ -7236,7 +7124,6 @@ class MainActivity : AppCompatActivity() {
                             injectVideoObserver(view)
                             if (binding.tabViewPager.currentItem == holder.bindingAdapterPosition) {
                                 updateChromeUI()
-                                sampleLiveGlassBackdrop(view)
                                 captureCurrentTabThumbnail()
                             }
                         }
