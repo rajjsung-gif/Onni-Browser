@@ -4,11 +4,12 @@ File: build_tree.py
 Project: Onni Browser (com.onni.browser)
 Purpose: 100% self-contained generator creating a complete, zero-error Android
          Kotlin project (minSdk 24, targetSdk 34, compileSdk 36, Gradle Kotlin
-         DSL, ViewBinding) integrating QWEA0/Liquid-Glass-Android (v2.0.11) via
-         JitPack with Morphe-style LiquidGlassBackdrop (72dp margin RenderNode/
-         Canvas sampling, zero blinking), Morphe LiquidGlassBubble asymmetric
-         front/back spring physics in SwipeableBottomBar, neutral glow-free
-         clear glass capsule, adjustPan keyboard handling, unified single-thumb
+         DSL, ViewBinding) with a pure, self-contained port of Morphe's YouTube
+         Liquid Glass 3D Navigation Bar (MorpheLiquidGlassBar.kt +
+         SwipeableBottomBar.kt), 72dp-margin RenderNode/Canvas WebView backdrop
+         sampling (zero black box, zero blinking), AGSL 3D optical refraction &
+         live bubble magnification shader, asymmetric Morphe LiquidGlassBubble
+         spring physics, adjustPan keyboard handling, unified single-thumb
          LiquidGlowSwitch, zero-flash in-window Tab Grid Overlay with 3D Hero
          expansion, zero-lag 60fps edge-swipe new-tab creation, milky translucent
          2-column Bento Frosted Glass UI for Settings, History, Bookmarks &
@@ -29,15 +30,14 @@ FILES: dict[str, str] = {
 - `app/src/main/res/drawable/bg_home.png` (Full-screen Start Page background image)
 
 ## Architecture
-- `QWEA0/Liquid-Glass-Android` (`v2.0.11` via JitPack) integrated into Gradle (`compileSdk = 36`) and used directly on `bottomCapsuleWrapper` (`31dp` radius) and `topUrlBar` (`24dp` radius) with `GlassMaterial.CLEAR`, `useShaderPipeline = true`, `enableDynamicBackground = true`, `enableSensorHighlight = true`, neutral `tintColor = Color.argb(38, 16, 18, 24)`, and explicit `backdropSource`.
-- `ivWebBackdropBridge`: Single `ImageView` inside `bottomCapsuleWrapper` behind `bottomCapsuleGlassBg`, `GONE` on Start Page (so `LiquidGlassView` directly refracts live `tabViewPager` / `bg_home` anime art) and `VISIBLE` on active webpages fed by a zero-blinking `RenderNode` / `Canvas` backdrop sampler with `72dp` edge margin (never hides `bottomCapsuleWrapper`, never calls `PixelCopy` on `window`).
-- `SwipeableBottomBar`: Floating capsule with 6 equal-weight icons (`Back`, `Forward`, `Home`, `Menu`, `Downloads`, `Tabs`) and Morphe `LiquidGlassBubble` asymmetric front/back spring physics (`FRONT_STIFFNESS = 420f`, `FRONT_DAMPING = 29f`, `BACK_STIFFNESS = 250f`, `BACK_DAMPING = 24f`), neutral glass tint fill (`Color.argb(34, 255, 255, 255)`), and crisp `1.1dp` specular rim (`Color.argb(115, 255, 255, 255)`).
+- `MorpheLiquidGlassBar`: Pure, self-contained port of Morphe's `LiquidGlassBackdrop` + `LiquidGlassEngine` + `LiquidGlassCapsule` used on `bottomCapsuleGlassBg` (`31dp` radius) and `topOmnibarGlassBg` (`24dp` radius). Samples `cachedHomeBitmap` (`bg_home`) on Start Page and directly samples the active `WebView` with a `72dp` margin into a `RenderNode` / `Bitmap` (`1/2` resolution, subtle `radius = 2` blur) on active webpages (temporarily toggling `LAYER_TYPE_NONE` only during draw to prevent black boxes). Applies an Android 13+ AGSL `RuntimeShader` for 3D convex rim refraction, subtle RGB chromatic dispersion, and live 3D bubble magnification driven by `SwipeableBottomBar`.
+- `SwipeableBottomBar`: Floating capsule with 6 equal-weight icons (`Back`, `Forward`, `Home`, `Menu`, `Downloads`, `Tabs`) and Morphe `LiquidGlassBubble` asymmetric front/back spring physics (`FRONT_STIFFNESS = 420f`, `FRONT_DAMPING = 29f`, `BACK_STIFFNESS = 250f`, `BACK_DAMPING = 24f`), neutral glass tint fill (`Color.argb(30, 255, 255, 255)`), and crisp 3D top-lit specular border (`#99FFFFFF` to `#26FFFFFF`).
 - `LiquidGlowSwitch`: Unified single-thumb dark-frosted pill toggle (`58dp x 32dp`, `16dp` radius) with a single rounded-square frosted glass thumb (`28dp x 28dp`, `9dp` radius) driven by `SpringAnimation`.
 - `FrostedGlassView`: Optical frosted glass view retained for modal sheets (`DialogsAndScreens.kt`, `OnniVideoPlayerOverlay.kt`).
 - `OutlinedSubtitleTextView`: Custom `AppCompatTextView` supporting `NONE`, `SHADOW`, and crisp outer-stroke `OUTLINE` edge styles with 5 edge colors (`BLACK`, `NAVY`, `PINK`, `CYAN`, `GOLD`) and multicolor gradient fill support.
 - `OnniVideoPlayerOverlay`: All-in-one Aloha Pro Video Player with crisp vector icons, largest-visible `<video>`/`<iframe>` expansion, 200ms `#onni-aloha-shield`, Pro-Grade Real 3D Spatial Surround Sound, Hybrid `subtitlecat.com`-only Auto English Subtitles (Direct -> Google fallback) with multi-version switcher, O(log N) binary-search instant seek sync + 100ms half-RTT + 0.35s lip-sync, per-tab + per-video fingerprint RAM cache, Dedicated 2-Finger Subtitle Adjust Mode, fine `±0.1s` / `±0.5s` subtitle delay stepper, centered `295dp` `ConstraintLayout` frosted 3-dots menu, MX-Player `40%`-`500%` zoom, `50dp x 176dp` vertical `#FF6B9E` sliders, and top-edge `2.0x ▸▸` speed pill (`10.0x`).
 - `SettingsActivity`: Milky translucent 2-column Bento Frosted Glass UI including **`Subtitle Style`** customizer and **`3D Sound Settings`** customizer.
-- `MainActivity`: True 3D perspective card `PageTransformer`, `cachedHomeBitmap`, `PixelCopy` tab thumbnails, zero-blinking `RenderNode`/`Canvas` webpage backdrop sampler with `72dp` margin, `adjustPan` keyboard handling, bounded `tabSubtitleCache`, Back/Forward navigation with start-page return, auto-loading lazy video thumbnails, ad/VAST/popup blocker, Chrome 131 Mobile UA, WebView inset padding synced to floating bars, and crash-proof fullscreen video host.
+- `MainActivity`: True 3D perspective card `PageTransformer`, `cachedHomeBitmap`, `PixelCopy` tab thumbnails, zero-black-box direct `WebView` backdrop sampling via `MorpheLiquidGlassBar`, `adjustPan` keyboard handling, bounded `tabSubtitleCache`, Back/Forward navigation with start-page return, auto-loading lazy video thumbnails, ad/VAST/popup blocker, Chrome 131 Mobile UA, WebView inset padding synced to floating bars, and crash-proof fullscreen video host.
 - `DialogsAndScreens`: In-window Tab Grid Overlay, milky Bento Frosted Glass History/Bookmarks/Downloads, Shield screen, compact Glass Menu, and Long-Press sheet.
 """,
 
@@ -144,7 +144,6 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
     implementation("androidx.webkit:webkit:1.11.0")
     implementation("androidx.dynamicanimation:dynamicanimation:1.0.0")
-    implementation("com.github.QWEA0:Liquid-Glass-Android:v2.0.11")
 }
 """,
 
@@ -879,7 +878,7 @@ jobs:
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent">
 
-            <com.example.liquidglass.LiquidGlassView
+            <com.onni.browser.MorpheLiquidGlassBar
                 android:id="@+id/topOmnibarGlassBg"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent" />
@@ -1049,16 +1048,7 @@ jobs:
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent">
 
-            <ImageView
-                android:id="@+id/ivWebBackdropBridge"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:contentDescription="@null"
-                android:importantForAccessibility="no"
-                android:scaleType="centerCrop"
-                android:visibility="gone" />
-
-            <com.example.liquidglass.LiquidGlassView
+            <com.onni.browser.MorpheLiquidGlassBar
                 android:id="@+id/bottomCapsuleGlassBg"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent">
@@ -1156,7 +1146,7 @@ jobs:
                             android:textStyle="bold" />
                     </FrameLayout>
                 </com.onni.browser.SwipeableBottomBar>
-            </com.example.liquidglass.LiquidGlassView>
+            </com.onni.browser.MorpheLiquidGlassBar>
         </FrameLayout>
     </androidx.constraintlayout.widget.ConstraintLayout>
 
@@ -2694,6 +2684,396 @@ class LiquidGlowSwitch @JvmOverloads constructor(
 }
 """,
 
+    "app/src/main/java/com/onni/browser/MorpheLiquidGlassBar.kt": r'''/**
+ * File: app/src/main/java/com/onni/browser/MorpheLiquidGlassBar.kt
+ * Project: Onni Browser (com.onni.browser)
+ * Purpose: Pure, self-contained port of Morphe's YouTube Liquid Glass 3D
+ *          Navigation Bar (LiquidGlassBackdrop + LiquidGlassEngine +
+ *          LiquidGlassCapsule). Directly samples cachedHomeBitmap on Start Page
+ *          and active WebView (72dp margin, 1/2 resolution, subtle radius=2
+ *          blur, temporarily switching WebView layerType to NONE only during
+ *          Canvas draw to permanently eliminate black boxes). Applies an AGSL
+ *          3D optical refraction & live bubble magnification RuntimeShader on
+ *          Android 13+ with a clean 3D bevel fallback on Android 7–12.
+ */
+package com.onni.browser
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.RenderEffect
+import android.graphics.RenderNode
+import android.graphics.RuntimeShader
+import android.graphics.Shader
+import android.os.Build
+import android.util.AttributeSet
+import android.view.View
+import android.webkit.WebView
+import android.widget.FrameLayout
+import android.widget.ImageView
+import kotlin.math.roundToInt
+
+class MorpheLiquidGlassBar @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0
+) : FrameLayout(context, attrs, defStyleAttr) {
+
+    private val density = resources.displayMetrics.density
+
+    var cornerRadiusPx: Float = 31f * density
+        set(value) {
+            field = value
+            updateAgslUniforms()
+            invalidate()
+        }
+
+    private var backdropBitmap: Bitmap? = null
+    private var backdropRenderNode: Any? = null
+    private var isExactRegionBitmap: Boolean = false
+    private val clipPath = Path()
+    private val boundsRect = RectF()
+    private val srcRect = Rect()
+    private val selfLoc = IntArray(2)
+    private val webLoc = IntArray(2)
+
+    // Live Morphe bubble uniforms (in this bar's local coordinates)
+    private var bubbleLeft = 0f
+    private var bubbleTop = 0f
+    private var bubbleRight = 0f
+    private var bubbleBottom = 0f
+    private var bubbleActive = 0f
+
+    private val backdropImageView: ImageView = ImageView(context).apply {
+        scaleType = ImageView.ScaleType.CENTER_CROP
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+    }
+
+    private val runtimeShader: RuntimeShader? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        try {
+            RuntimeShader(MORPHE_3D_LIQUID_GLASS_AGSL)
+        } catch (_: Exception) {
+            null
+        }
+    } else {
+        null
+    }
+
+    private val neutralTintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.argb(46, 14, 16, 22)
+    }
+
+    private val topSpecularPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.25f * density
+        color = Color.parseColor("#B3FFFFFF")
+    }
+
+    private val bottomDepthRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.1f * density
+        color = Color.parseColor("#40FFFFFF")
+    }
+
+    private val outerBevelRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.2f * density
+    }
+
+    init {
+        setWillNotDraw(false)
+        clipChildren = true
+        clipToPadding = true
+        addView(backdropImageView, 0)
+    }
+
+    fun updateBubbleUniforms(left: Float, top: Float, right: Float, bottom: Float, active: Float) {
+        bubbleLeft = left
+        bubbleTop = top
+        bubbleRight = right
+        bubbleBottom = bottom
+        bubbleActive = active.coerceIn(0f, 1f)
+        updateAgslUniforms()
+    }
+
+    /**
+     * Directly binds a Start Page full-resolution bitmap (e.g. bg_home) without
+     * black boxes or window PixelCopy.
+     */
+    fun bindHomeBitmap(homeBitmap: Bitmap?) {
+        val bmp = homeBitmap ?: GlassBlurHelper.getBlurredWallpaper(context) ?: return
+        if (bmp.isRecycled) return
+        isExactRegionBitmap = false
+        val w = width
+        val h = height
+        if (w <= 0 || h <= 0) {
+            backdropImageView.setImageBitmap(bmp)
+            return
+        }
+        try {
+            getLocationOnScreen(selfLoc)
+            val dm = resources.displayMetrics
+            val screenW = dm.widthPixels.toFloat().coerceAtLeast(1f)
+            val screenH = dm.heightPixels.toFloat().coerceAtLeast(1f)
+            val scaleX = bmp.width / screenW
+            val scaleY = bmp.height / screenH
+            val marginPx = (BACKDROP_MARGIN_DP * density)
+            val cropL = ((selfLoc[0] - marginPx) * scaleX).toInt().coerceIn(0, bmp.width - 1)
+            val cropT = ((selfLoc[1] - marginPx) * scaleY).toInt().coerceIn(0, bmp.height - 1)
+            val cropR = ((selfLoc[0] + w + marginPx) * scaleX).toInt().coerceIn(cropL + 1, bmp.width)
+            val cropB = ((selfLoc[1] + h + marginPx) * scaleY).toInt().coerceIn(cropT + 1, bmp.height)
+            val cropped = Bitmap.createBitmap(bmp, cropL, cropT, (cropR - cropL).coerceAtLeast(1), (cropB - cropT).coerceAtLeast(1))
+            val outW = (w / 2).coerceAtLeast(16)
+            val outH = (h / 2).coerceAtLeast(16)
+            val scaled = Bitmap.createScaledBitmap(cropped, outW, outH, true)
+            if (scaled != cropped) cropped.recycle()
+            val soft = GlassBlurHelper.lightStackBlur(scaled, 2)
+            setBackdropResult(soft, isExact = true)
+        } catch (_: Exception) {
+            setBackdropResult(bmp, isExact = false)
+        }
+    }
+
+    /**
+     * Morphe RenderNode Backdrop capture directly from the active WebView.
+     * Translates by -(capsuleScreenX - webViewScreenX) - webView.scrollX and
+     * -(capsuleScreenY - webViewScreenY) - webView.scrollY with a 72dp margin.
+     * Temporarily switches WebView layerType to LAYER_TYPE_NONE only during the
+     * Canvas draw to prevent hardware-layer black boxes.
+     */
+    fun captureFromWebView(webView: WebView?) {
+        if (webView == null || width <= 0 || height <= 0 || webView.width <= 0 || webView.height <= 0) {
+            return
+        }
+        val prevLayerType = webView.layerType
+        val switchedLayer = prevLayerType == View.LAYER_TYPE_HARDWARE
+        try {
+            getLocationOnScreen(selfLoc)
+            webView.getLocationOnScreen(webLoc)
+
+            val marginPx = (BACKDROP_MARGIN_DP * density).roundToInt()
+            val relX = (selfLoc[0] - webLoc[0]) - marginPx
+            val relY = (selfLoc[1] - webLoc[1]) - marginPx
+            val regionW = (width + marginPx * 2).coerceAtLeast(1)
+            val regionH = (height + marginPx * 2).coerceAtLeast(1)
+            val outW = (regionW / 2).coerceAtLeast(16)
+            val outH = (regionH / 2).coerceAtLeast(16)
+            val scaleX = outW.toFloat() / regionW.toFloat()
+            val scaleY = outH.toFloat() / regionH.toFloat()
+
+            var bmp = backdropBitmap
+            if (bmp == null || bmp.isRecycled || bmp.width != outW || bmp.height != outH) {
+                bmp?.recycle()
+                bmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+                backdropBitmap = bmp
+            }
+
+            if (switchedLayer) {
+                webView.setLayerType(View.LAYER_TYPE_NONE, null)
+            }
+
+            val tx = -(selfLoc[0] - webLoc[0]).toFloat() - webView.scrollX.toFloat() + marginPx.toFloat()
+            val ty = -(selfLoc[1] - webLoc[1]).toFloat() - webView.scrollY.toFloat() + marginPx.toFloat()
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val node = (backdropRenderNode as? RenderNode) ?: RenderNode("MorpheGlassBackdrop").also {
+                    backdropRenderNode = it
+                }
+                node.setPosition(0, 0, outW, outH)
+                val rec = node.beginRecording(outW, outH)
+                rec.scale(scaleX, scaleY)
+                rec.translate(tx, ty)
+                webView.draw(rec)
+                node.endRecording()
+
+                val canvas = Canvas(bmp)
+                canvas.drawColor(Color.parseColor("#14161D"))
+                canvas.drawRenderNode(node)
+            } else {
+                val canvas = Canvas(bmp)
+                canvas.drawColor(Color.parseColor("#14161D"))
+                canvas.scale(scaleX, scaleY)
+                canvas.translate(tx, ty)
+                webView.draw(canvas)
+            }
+
+            val blurred = GlassBlurHelper.lightStackBlur(bmp, 2)
+            setBackdropResult(blurred, isExact = true)
+        } catch (_: Exception) {
+        } finally {
+            if (switchedLayer) {
+                try {
+                    webView.setLayerType(prevLayerType, null)
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    private fun setBackdropResult(bmp: Bitmap, isExact: Boolean) {
+        isExactRegionBitmap = isExact
+        backdropImageView.setImageBitmap(bmp)
+        backdropImageView.invalidate()
+        updateAgslUniforms()
+    }
+
+    private fun updateAgslUniforms() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val shader = runtimeShader ?: return
+        if (width <= 0 || height <= 0) {
+            backdropImageView.setRenderEffect(null)
+            return
+        }
+        try {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            val r = cornerRadiusPx.coerceAtMost(h * 0.5f)
+            shader.setFloatUniform("uSize", w, h)
+            shader.setFloatUniform("uRadius", r)
+            shader.setFloatUniform("uRefractionStrength", 18f * density)
+            shader.setFloatUniform("uDispersion", 0.012f)
+            shader.setFloatUniform("uBubbleRect", bubbleLeft, bubbleTop, bubbleRight, bubbleBottom)
+            shader.setFloatUniform("uBubbleActive", bubbleActive)
+            backdropImageView.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "uBackdrop"))
+        } catch (_: Exception) {
+            backdropImageView.setRenderEffect(null)
+        }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        val half = outerBevelRimPaint.strokeWidth * 0.5f
+        boundsRect.set(half, half, w - half, h - half)
+        val r = cornerRadiusPx.coerceAtMost(h * 0.5f)
+        clipPath.reset()
+        clipPath.addRoundRect(boundsRect, r, r, Path.Direction.CW)
+        outerBevelRimPaint.shader = LinearGradient(
+            0f, 0f, 0f, h.toFloat(),
+            Color.parseColor("#B3FFFFFF"),
+            Color.parseColor("#40FFFFFF"),
+            Shader.TileMode.CLAMP
+        )
+        updateAgslUniforms()
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+
+        val r = cornerRadiusPx.coerceAtMost(h * 0.5f)
+        canvas.save()
+        canvas.clipPath(clipPath)
+        super.dispatchDraw(canvas)
+        canvas.restore()
+
+        // Neutral dark-clear glass tint overlay
+        canvas.drawRoundRect(boundsRect, r, r, neutralTintPaint)
+
+        // Crisp 3D outer bevel rim + top/bottom specular lines
+        canvas.drawRoundRect(boundsRect, r, r, outerBevelRimPaint)
+        val inset = 22f * density
+        if (w > inset * 2.2f) {
+            canvas.drawLine(
+                boundsRect.left + inset, boundsRect.top + 1.0f * density,
+                boundsRect.right - inset, boundsRect.top + 1.0f * density,
+                topSpecularPaint
+            )
+            canvas.drawLine(
+                boundsRect.left + inset, boundsRect.bottom - 1.0f * density,
+                boundsRect.right - inset, boundsRect.bottom - 1.0f * density,
+                bottomDepthRimPaint
+            )
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        backdropBitmap?.recycle()
+        backdropBitmap = null
+        backdropRenderNode = null
+        super.onDetachedFromWindow()
+    }
+
+    companion object {
+        private const val BACKDROP_MARGIN_DP = 72f
+
+        private const val MORPHE_3D_LIQUID_GLASS_AGSL = """
+            uniform shader uBackdrop;
+            uniform float2 uSize;
+            uniform float uRadius;
+            uniform float uRefractionStrength;
+            uniform float uDispersion;
+            uniform float4 uBubbleRect;
+            uniform float uBubbleActive;
+
+            float sdRoundedBox(float2 p, float2 b, float r) {
+                float2 q = abs(p) - b + r;
+                return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+            }
+
+            half4 main(float2 fragCoord) {
+                float2 halfSize = uSize * 0.5;
+                float2 p = fragCoord - halfSize;
+                float r = min(uRadius, min(halfSize.x, halfSize.y));
+                float d = sdRoundedBox(p, halfSize, r);
+
+                // 3D convex glass rim refraction along outer 24% bevel band
+                float bevelWidth = max(1.0, uSize.y * 0.24);
+                float edgeFactor = clamp(1.0 + d / bevelWidth, 0.0, 1.0);
+                float curve = edgeFactor * edgeFactor;
+
+                float2 n = normalize(p + float2(0.0001, 0.0001));
+                float2 sampleCoord = fragCoord - n * curve * uRefractionStrength;
+                float2 dispVec = n * curve * (uSize.y * uDispersion);
+
+                // Live 3D bubble magnification driven by Morphe LiquidGlassBubble
+                if (uBubbleActive > 0.01 && uBubbleRect.z > uBubbleRect.x) {
+                    float2 bCenter = float2(
+                        (uBubbleRect.x + uBubbleRect.z) * 0.5,
+                        (uBubbleRect.y + uBubbleRect.w) * 0.5
+                    );
+                    float2 bHalf = float2(
+                        (uBubbleRect.z - uBubbleRect.x) * 0.5,
+                        (uBubbleRect.w - uBubbleRect.y) * 0.5
+                    );
+                    float2 bp = fragCoord - bCenter;
+                    float br = min(bHalf.x, bHalf.y);
+                    float bd = sdRoundedBox(bp, bHalf, br);
+                    if (bd < 2.0) {
+                        float inside = smoothstep(2.0, -3.0, bd) * uBubbleActive;
+                        sampleCoord = sampleCoord - bp * (0.14 * inside);
+                    }
+                }
+
+                float2 coordR = clamp(sampleCoord + dispVec, float2(0.0), uSize);
+                float2 coordG = clamp(sampleCoord, float2(0.0), uSize);
+                float2 coordB = clamp(sampleCoord - dispVec, float2(0.0), uSize);
+
+                half4 colR = uBackdrop.eval(coordR);
+                half4 colG = uBackdrop.eval(coordG);
+                half4 colB = uBackdrop.eval(coordB);
+                half3 refracted = half3(colR.r, colG.g, colB.b);
+
+                // Subtle 3D top-lit specular sheen
+                float topSheen = clamp(1.0 - (fragCoord.y / max(1.0, uSize.y * 0.28)), 0.0, 1.0) * 0.14;
+                float rimSpec = smoothstep(bevelWidth * 0.45, 0.0, -d) * 0.16;
+
+                half3 outColor = refracted + half3(topSheen + rimSpec);
+                return half4(clamp(outColor, half3(0.0), half3(1.0)), 1.0);
+            }
+        """
+    }
+}
+''',
+
     "app/src/main/java/com/onni/browser/GlassBlurHelper.kt": """/**
  * File: app/src/main/java/com/onni/browser/GlassBlurHelper.kt
  * Project: Onni Browser (com.onni.browser)
@@ -3127,14 +3507,12 @@ class FrostedGlassView @JvmOverloads constructor(
     private val srcRect = Rect()
     private val screenLoc = IntArray(2)
 
-    // Live interactive droplet uniforms updated from SwipeableBottomBar
     private var lensCenterX: Float = 0f
     private var lensCenterY: Float = 0f
     private var lensHalfW: Float = 27f * density
     private var lensHalfH: Float = 22f * density
     private var lensActive: Float = 0f
 
-    // Dedicated backdrop ImageView for Android 13+ AGSL RenderEffect
     private val agslBackdropView: ImageView? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
@@ -3395,7 +3773,6 @@ class FrostedGlassView @JvmOverloads constructor(
                 float r = min(uRadius, min(halfSize.x, halfSize.y));
                 float d = sdRoundedBox(p, halfSize, r);
 
-                // Outer capsule rim refraction (outer 18% of capsule height)
                 float bandWidth = max(1.0, uSize.y * 0.18);
                 float edgeFactor = clamp(1.0 + d / bandWidth, 0.0, 1.0);
                 float curve = edgeFactor * edgeFactor;
@@ -3406,7 +3783,6 @@ class FrostedGlassView @JvmOverloads constructor(
 
                 half3 lensFringe = half3(0.0);
 
-                // Interactive droplet convex magnification & rainbow chromatic dispersion
                 if (uLensActive > 0.01) {
                     float2 lp = fragCoord - uLensCenter;
                     float lr = min(uLensHalfSize.x, uLensHalfSize.y);
@@ -3633,16 +4009,20 @@ class SplashActivity : AppCompatActivity() {
  * Purpose: Morphe-style LiquidGlassBubble bottom bar with asymmetric front/back
  *          spring physics (leading edge accelerates faster than trailing edge),
  *          velocity-proportional vertical squash, clean neutral glass fill with
- *          crisp 1.1dp specular rim (zero neon/cloudy glow), 1.22x hover zoom,
- *          CLOCK_TICK haptics, and Menu swipe-up gesture.
+ *          crisp 3D top-lit specular border (LinearGradient #99FFFFFF to
+ *          #26FFFFFF, zero neon/cloudy glow), live AGSL droplet uniform updates
+ *          sent to parent MorpheLiquidGlassBar, 1.22x hover zoom, CLOCK_TICK
+ *          haptics, and Menu swipe-up gesture.
  */
 package com.onni.browser
 
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Shader
 import android.util.AttributeSet
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -3695,12 +4075,11 @@ class SwipeableBottomBar @JvmOverloads constructor(
     private val bubbleRect = RectF()
     private val bubbleFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.argb(34, 255, 255, 255)
+        color = Color.argb(30, 255, 255, 255)
     }
     private val bubbleRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.1f * density
-        color = Color.argb(115, 255, 255, 255)
+        strokeWidth = 1.15f * density
     }
 
     private val normalWhite = Color.parseColor("#F5F7FA")
@@ -3767,6 +4146,14 @@ class SwipeableBottomBar @JvmOverloads constructor(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        if (h > 0) {
+            bubbleRimPaint.shader = LinearGradient(
+                0f, 6f * density, 0f, h - 6f * density,
+                Color.parseColor("#99FFFFFF"),
+                Color.parseColor("#26FFFFFF"),
+                Shader.TileMode.CLAMP
+            )
+        }
         if (w > 0 && childCount > 0) {
             moveBubbleToSlot(selectedIndex.coerceIn(0, childCount - 1), animate = false)
         }
@@ -3978,7 +4365,16 @@ class SwipeableBottomBar @JvmOverloads constructor(
             bubbleRect.set(left, top, right, bottom)
             val radius = bubbleRect.height() * 0.5f
 
-            // Clean neutral Morphe glass bubble fill + crisp 1.1dp specular rim
+            // Notify parent MorpheLiquidGlassBar so 3D AGSL bubble magnification moves in lockstep
+            (parent as? MorpheLiquidGlassBar)?.updateBubbleUniforms(
+                bubbleRect.left,
+                bubbleRect.top,
+                bubbleRect.right,
+                bubbleRect.bottom,
+                if (animating || activeIndex >= 0) 1f else 0.55f
+            )
+
+            // Clean neutral Morphe glass bubble fill + crisp 3D top-lit specular border
             canvas.drawRoundRect(bubbleRect, radius, radius, bubbleFillPaint)
             canvas.drawRoundRect(bubbleRect, radius, radius, bubbleRimPaint)
         }
@@ -7449,7 +7845,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Rect
-import android.graphics.RenderNode
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -7490,7 +7885,6 @@ import androidx.dynamicanimation.animation.SpringForce
 import androidx.recyclerview.widget.LinearSmoothScroller
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
-import com.example.liquidglass.GlassMaterial
 import com.onni.browser.databinding.ActivityMainBinding
 import com.onni.browser.databinding.ItemBrowserTabBinding
 import java.io.ByteArrayInputStream
@@ -7544,8 +7938,6 @@ class MainActivity : AppCompatActivity() {
     private var isBackdropCaptureInFlight = false
     private var lastBackdropCaptureMs = 0L
     private var pendingScrollCapture = false
-    private var backdropRenderNode: Any? = null
-    private var backdropBitmap: Bitmap? = null
     private var isOmnibarEditing = false
     private var barsHidden = false
     private var paddingAnimator: ValueAnimator? = null
@@ -7681,14 +8073,10 @@ class MainActivity : AppCompatActivity() {
         paddingAnimator?.cancel()
         lazyImgHandler.removeCallbacksAndMessages(null)
         backdropHandler.removeCallbacksAndMessages(null)
-        backdropBitmap?.recycle()
-        backdropBitmap = null
-        backdropRenderNode = null
         tabSubtitleCache.clear()
         super.onDestroy()
     }
 
-    // Frame-paced ~24fps non-overlapping backdrop capture scheduler during scrolling/dragging
     private fun requestFramePacedBackdropCapture() {
         if (currentTab()?.isStartPage == true) return
         if (isBackdropCaptureInFlight) {
@@ -7712,81 +8100,28 @@ class MainActivity : AppCompatActivity() {
         backdropHandler.postDelayed(backdropCaptureRunnable, delayMs)
     }
 
-    // Morphe-style zero-blinking backdrop sampler:
-    // - On Start Page: hide ivWebBackdropBridge and point LiquidGlassView directly at tabViewPager
-    //   so it refracts the full-res bg_home anime art live with zero blinking.
-    // - On active webpages: sample tabViewPager directly into a 72dp-margin RenderNode / Canvas
-    //   backdrop bitmap WITHOUT ever hiding bottomCapsuleWrapper or calling PixelCopy on window.
+    /**
+     * Morphe Liquid Glass Backdrop dispatch:
+     * - Start Page: binds cachedHomeBitmap (bg_home) directly.
+     * - Webpage: captures active WebView directly into MorpheLiquidGlassBar's
+     *   RenderNode / Bitmap with 72dp margin (zero black box, zero window PixelCopy,
+     *   zero bar hiding/blinking).
+     */
     private fun captureBottomBarBackdrop() {
         if (isVideoOverlayActive || barsHidden || isBackdropCaptureInFlight) return
-        val capsule = binding.bottomCapsuleWrapper
-        val source = binding.tabViewPager
-        if (capsule.width <= 0 || capsule.height <= 0 || source.width <= 0 || source.height <= 0) return
-
         val tab = currentTab()
-        if (tab?.isStartPage == true) {
-            binding.ivWebBackdropBridge.visibility = View.GONE
-            binding.bottomCapsuleGlassBg.backdropSource = source
-            return
-        }
-
-        binding.ivWebBackdropBridge.visibility = View.VISIBLE
-        binding.bottomCapsuleGlassBg.backdropSource = binding.ivWebBackdropBridge
-
+        isBackdropCaptureInFlight = true
+        lastBackdropCaptureMs = System.currentTimeMillis()
         try {
-            isBackdropCaptureInFlight = true
-            lastBackdropCaptureMs = System.currentTimeMillis()
-
-            val density = resources.displayMetrics.density
-            val marginPx = (BACKDROP_MARGIN_DP * density).toInt()
-            val srcLoc = IntArray(2)
-            val capLoc = IntArray(2)
-            source.getLocationInWindow(srcLoc)
-            capsule.getLocationInWindow(capLoc)
-
-            val relLeft = (capLoc[0] - srcLoc[0] - marginPx).coerceIn(0, (source.width - 1).coerceAtLeast(0))
-            val relTop = (capLoc[1] - srcLoc[1] - marginPx).coerceIn(0, (source.height - 1).coerceAtLeast(0))
-            val relRight = (capLoc[0] - srcLoc[0] + capsule.width + marginPx).coerceIn(relLeft + 1, source.width)
-            val relBottom = (capLoc[1] - srcLoc[1] + capsule.height + marginPx).coerceIn(relTop + 1, source.height)
-
-            val regionW = (relRight - relLeft).coerceAtLeast(1)
-            val regionH = (relBottom - relTop).coerceAtLeast(1)
-            val outW = (regionW / 4).coerceAtLeast(16)
-            val outH = (regionH / 4).coerceAtLeast(16)
-            val scaleX = outW.toFloat() / regionW.toFloat()
-            val scaleY = outH.toFloat() / regionH.toFloat()
-
-            var bmp = backdropBitmap
-            if (bmp == null || bmp.isRecycled || bmp.width != outW || bmp.height != outH) {
-                bmp?.recycle()
-                bmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
-                backdropBitmap = bmp
-            }
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val node = (backdropRenderNode as? RenderNode) ?: RenderNode("OnniBackdrop").also {
-                    backdropRenderNode = it
-                }
-                node.setPosition(0, 0, outW, outH)
-                val rec = node.beginRecording(outW, outH)
-                rec.scale(scaleX, scaleY)
-                rec.translate(-relLeft.toFloat(), -relTop.toFloat())
-                source.draw(rec)
-                node.endRecording()
-
-                val canvas = Canvas(bmp)
-                canvas.drawColor(Color.TRANSPARENT)
-                canvas.drawRenderNode(node)
+            if (tab?.isStartPage == true) {
+                binding.bottomCapsuleGlassBg.bindHomeBitmap(cachedHomeBitmap)
             } else {
-                val canvas = Canvas(bmp)
-                canvas.drawColor(Color.TRANSPARENT)
-                canvas.scale(scaleX, scaleY)
-                canvas.translate(-relLeft.toFloat(), -relTop.toFloat())
-                source.draw(canvas)
+                val wv = currentWebView()
+                binding.bottomCapsuleGlassBg.captureFromWebView(wv)
+                if (binding.topUrlBar.visibility == View.VISIBLE) {
+                    binding.topOmnibarGlassBg.captureFromWebView(wv)
+                }
             }
-
-            binding.ivWebBackdropBridge.setImageBitmap(bmp)
-            binding.ivWebBackdropBridge.invalidate()
         } catch (_: Exception) {
         } finally {
             isBackdropCaptureInFlight = false
@@ -8003,14 +8338,7 @@ class MainActivity : AppCompatActivity() {
         }
         binding.topUrlBar.outlineProvider = omnibarOutline
         binding.topUrlBar.clipToOutline = true
-        binding.topOmnibarGlassBg.apply {
-            material = GlassMaterial.CLEAR
-            cornerRadius = 24f * density
-            useShaderPipeline = true
-            enableDynamicBackground = true
-            enableSensorHighlight = true
-            backdropSource = binding.tabViewPager
-        }
+        binding.topOmnibarGlassBg.cornerRadiusPx = 24f * density
 
         val capsuleOutline = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
@@ -8019,17 +8347,7 @@ class MainActivity : AppCompatActivity() {
         }
         binding.bottomCapsuleWrapper.outlineProvider = capsuleOutline
         binding.bottomCapsuleWrapper.clipToOutline = true
-
-        val onStartPage = currentTab()?.isStartPage == true
-        binding.ivWebBackdropBridge.visibility = if (onStartPage) View.GONE else View.VISIBLE
-        binding.bottomCapsuleGlassBg.apply {
-            material = GlassMaterial.CLEAR
-            cornerRadius = 31f * density
-            useShaderPipeline = true
-            enableDynamicBackground = true
-            enableSensorHighlight = true
-            backdropSource = if (onStartPage) binding.tabViewPager else binding.ivWebBackdropBridge
-        }
+        binding.bottomCapsuleGlassBg.cornerRadiusPx = 31f * density
     }
 
     private fun extractCleanDomain(url: String): String {
@@ -8665,14 +8983,11 @@ class MainActivity : AppCompatActivity() {
         }
         binding.btnForward.alpha = if (canGoForward) 1.0f else 0.42f
 
-        // Keep LiquidGlassView backdropSource synced with Start Page vs active webpage
-        binding.ivWebBackdropBridge.visibility = if (isStart) View.GONE else View.VISIBLE
-        binding.bottomCapsuleGlassBg.backdropSource = if (isStart) binding.tabViewPager else binding.ivWebBackdropBridge
-
         binding.tvTabCount.text = activeTabs.size.toString()
         binding.tvTabCount.setBackgroundResource(
             if (isPrivateMode) R.drawable.bg_tab_active_border else R.drawable.bg_tab_counter_badge
         )
+        scheduleBottomBarBackdropCapture(0L)
     }
 
     fun downloadUrl(url: String, fileNameHint: String? = null) {
@@ -9019,7 +9334,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
-        private const val BACKDROP_MARGIN_DP = 72f
         private const val MOBILE_CHROME_UA =
             "Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
         private const val DESKTOP_UA =
