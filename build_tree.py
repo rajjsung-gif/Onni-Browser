@@ -2194,7 +2194,10 @@ data class HistoryEntry(
     val title: String,
     val url: String,
     val timestamp: Long = System.currentTimeMillis(),
-    val isVideo: Boolean = false
+    val isVideo: Boolean = false,
+    val thumbnailBase64: String = "",
+    val durationSec: Long = 0L,
+    val watchedSec: Long = 0L
 )
 
 data class BookmarkEntry(
@@ -2385,7 +2388,10 @@ class BrowserStorage(context: Context) {
                     title = obj.optString("title"),
                     url = obj.optString("url"),
                     timestamp = obj.optLong("timestamp"),
-                    isVideo = obj.optBoolean("isVideo")
+                    isVideo = obj.optBoolean("isVideo"),
+                    thumbnailBase64 = obj.optString("thumbnailBase64", ""),
+                    durationSec = obj.optLong("durationSec", 0L),
+                    watchedSec = obj.optLong("watchedSec", 0L)
                 )
             )
         }
@@ -2395,8 +2401,18 @@ class BrowserStorage(context: Context) {
     fun addHistory(entry: HistoryEntry) {
         val key = if (entry.isVideo) KEY_VIDEO_HISTORY else KEY_SITE_HISTORY
         val list = getHistory(entry.isVideo).toMutableList()
+        val existing = list.firstOrNull { it.url == entry.url }
         list.removeAll { it.url == entry.url }
-        list.add(0, entry)
+        val merged = if (existing != null) {
+            entry.copy(
+                thumbnailBase64 = entry.thumbnailBase64.ifBlank { existing.thumbnailBase64 },
+                durationSec = if (entry.durationSec > 0L) entry.durationSec else existing.durationSec,
+                watchedSec = if (entry.watchedSec > 0L) entry.watchedSec else existing.watchedSec
+            )
+        } else {
+            entry
+        }
+        list.add(0, merged)
         if (list.size > MAX_HISTORY_ITEMS) {
             list.subList(MAX_HISTORY_ITEMS, list.size).clear()
         }
@@ -2408,6 +2424,9 @@ class BrowserStorage(context: Context) {
                 put("url", it.url)
                 put("timestamp", it.timestamp)
                 put("isVideo", it.isVideo)
+                put("thumbnailBase64", it.thumbnailBase64)
+                put("durationSec", it.durationSec)
+                put("watchedSec", it.watchedSec)
             })
         }
         prefs.edit().putString(key, arr.toString()).apply()
@@ -5060,9 +5079,12 @@ class SwipeableBottomBar @JvmOverloads constructor(
  * File: app/src/main/java/com/onni/browser/OnniVideoPlayerOverlay.kt
  * Project: Onni Browser (com.onni.browser)
  * Purpose: All-in-one Aloha Pro Video Player overlay with crisp vector HUD,
- *          YouTube-style minimal floating double-tap skip indicators, clean
- *          62dp circular center Play/Pause button, YouTube swipe-up / drag
- *          Filmstrip Frame Scrubber with live PixelCopy/Canvas frame cache,
+ *          persistent side brightness/volume sliders synced to HUD visibility,
+ *          inline [time] —[seekBar]— [duration] row, YouTube-style minimal
+ *          floating double-tap skip indicators, clean 64dp circular center
+ *          Play/Pause button, YouTube sticky pull-up Filmstrip Frame Scrubber
+ *          with clean raw video frame extraction (MediaMetadataRetriever +
+ *          offscreen JS <canvas>), watch history thumbnail/duration capture,
  *          in-place real-time 3D Spatial Surround Sound, Hybrid subtitlecat.com-
  *          Only Auto English Subtitles (Direct subtitlecat.com -> Google fallback)
  *          with multi-version switcher, O(log N) binary-search instant seek sync
@@ -5078,6 +5100,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -5089,6 +5112,7 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
+import android.media.MediaMetadataRetriever
 import android.media.audiofx.BassBoost
 import android.media.audiofx.DynamicsProcessing
 import android.media.audiofx.Equalizer
@@ -5098,11 +5122,11 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
+import android.util.Base64
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
-import android.view.PixelCopy
 import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewConfiguration
@@ -5118,9 +5142,11 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.content.ContextCompat
+import java.io.ByteArrayOutputStream
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.util.Locale
+import java.util.concurrent.Executors
 import java.util.regex.Pattern
 import kotlin.math.abs
 import kotlin.math.floor
@@ -5133,7 +5159,8 @@ class OnniVideoPlayerOverlay(
     private val webView: WebView?,
     private val tabId: String,
     private val videoTitle: String,
-    private val onExitFullscreen: () -> Unit
+    private val onExitFullscreen: () -> Unit,
+    private val isPrivate: Boolean = false
 ) : FrameLayout(activity) {
 
     private data class SubtitleCue(val startSec: Double, val endSec: Double, val text: String)
@@ -5228,12 +5255,17 @@ class OnniVideoPlayerOverlay(
             return shouldRemove
         }
     }
+    private val pendingRetrieverBuckets = mutableSetOf<Int>()
     private var latestLiveFrame: Bitmap? = null
-    private var isFrameCaptureInFlight = false
-    private var lastAutoCaptureMs = 0L
-    private var lastScrubCaptureMs = 0L
+    private var directVideoSrcUrl: String = ""
+    private var lastCanvasFrameCaptureMs = 0L
+    private var lastHistorySaveMs = 0L
+    private var isReleased = false
+    private val frameExecutor = Executors.newSingleThreadExecutor()
     private var isFilmstripVisible = false
     private var filmstripScrubSec = 0.0
+    private var filmstripDragLastX = 0f
+    private var filmstripLastSeekMs = 0L
     private var seekBarTouchDownX = 0f
     private var seekBarTouchDownY = 0f
     private var seekBarFilmstripTriggered = false
@@ -5252,13 +5284,23 @@ class OnniVideoPlayerOverlay(
         }.start()
     }
 
-    private val hideControlsRunnable = Runnable { setControlsVisible(false) }
+    private val hideControlsRunnable = Runnable {
+        if (!isFilmstripVisible && !isUserSeeking) {
+            setControlsVisible(false)
+        }
+    }
     private val hideZoomPillRunnable = Runnable {
         tvZoomReadout.animate().alpha(0f).setDuration(220L).withEndAction { tvZoomReadout.visibility = View.GONE }.start()
     }
     private val hideAdjustPillRunnable = Runnable {
-        brightnessPill.animate().alpha(0f).setDuration(200L).withEndAction { brightnessPill.visibility = View.GONE }.start()
-        volumePill.animate().alpha(0f).setDuration(200L).withEndAction { volumePill.visibility = View.GONE }.start()
+        if (!controlsVisible) {
+            brightnessPill.animate().alpha(0f).setDuration(200L).withEndAction {
+                if (!controlsVisible) brightnessPill.visibility = View.GONE
+            }.start()
+            volumePill.animate().alpha(0f).setDuration(200L).withEndAction {
+                if (!controlsVisible) volumePill.visibility = View.GONE
+            }.start()
+        }
         seekPreviewPill.animate().alpha(0f).setDuration(200L).withEndAction { seekPreviewPill.visibility = View.GONE }.start()
     }
 
@@ -5266,6 +5308,7 @@ class OnniVideoPlayerOverlay(
     private val btnCenterPlayPause: FrameLayout
     private val ivCenterPlayPause: ImageView
     private val bottomHudContainer: LinearLayout
+    private val actionCapsule: LinearLayout
     private val tvCurrentTime: TextView
     private val tvDuration: TextView
     private val seekBar: SeekBar
@@ -5278,7 +5321,7 @@ class OnniVideoPlayerOverlay(
     private val tvDelayStepperValue: TextView
     private val subtitleAdjustBanner: LinearLayout
 
-    // YouTube-style Filmstrip Frame Scrubber
+    // YouTube-style Sticky Pull-Up Filmstrip Frame Scrubber
     private val filmstripContainer: LinearLayout
     private val tvFilmstripTime: TextView
     private val filmstripTrackView: FilmstripTrackView
@@ -5321,8 +5364,10 @@ class OnniVideoPlayerOverlay(
 
     private val syncRunnable = object : Runnable {
         override fun run() {
+            if (isReleased) return
             pollVideoState()
-            maybeAutoCaptureFrame()
+            maybeCaptureCleanVideoFrame()
+            maybeSavePeriodicVideoHistory()
             handler.postDelayed(this, 100L)
         }
     }
@@ -5332,7 +5377,7 @@ class OnniVideoPlayerOverlay(
         private val cardH = 54f * density
         private val cardGap = 4f * density
         private val cardRadius = 6f * density
-        private val cardStride = cardW + cardGap
+        val cardStride = cardW + cardGap
         private val verticalPad = 6f * density
 
         private val clipPath = Path()
@@ -5358,6 +5403,10 @@ class OnniVideoPlayerOverlay(
         private val dimOverlayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
             color = Color.parseColor("#40000000")
+        }
+        private val subtleDimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color.parseColor("#24000000")
         }
         private val placeholderTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#B3FFFFFF")
@@ -5443,7 +5492,7 @@ class OnniVideoPlayerOverlay(
                     if (!isExact && !isCenterCard) {
                         canvas.drawRect(cardRect, dimOverlayPaint)
                     } else if (!isCenterCard) {
-                        canvas.drawRect(cardRect, Paint().apply { color = Color.parseColor("#24000000") })
+                        canvas.drawRect(cardRect, subtleDimPaint)
                     }
                 } else {
                     val label = formatTimeShort(bucketSec.coerceIn(0.0, if (dur > 0.0) dur else bucketSec))
@@ -5731,7 +5780,7 @@ class OnniVideoPlayerOverlay(
         }
         addView(subtitleAdjustBanner)
 
-        // YouTube-style clean 62dp circular center Play/Pause button (NO side next/prev arrows)
+        // Clean 64dp circular translucent dark center Play/Pause button (NO harsh border, NO side arrows)
         ivCenterPlayPause = ImageView(activity).apply {
             setImageResource(R.drawable.ic_player_pause)
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -5740,19 +5789,22 @@ class OnniVideoPlayerOverlay(
         btnCenterPlayPause = FrameLayout(activity).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#66000000"))
-                setStroke((1f * density).toInt().coerceAtLeast(1), Color.parseColor("#33FFFFFF"))
+                setColor(Color.parseColor("#59000000"))
             }
             elevation = 4f * density
             addView(ivCenterPlayPause)
-            layoutParams = LayoutParams((62 * density).toInt(), (62 * density).toInt(), Gravity.CENTER)
+            layoutParams = LayoutParams((64 * density).toInt(), (64 * density).toInt(), Gravity.CENTER)
             setOnClickListener { v ->
                 performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 v.animate().scaleX(0.90f).scaleY(0.90f).setDuration(80L).withEndAction {
                     v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(120L).start()
                 }.start()
-                togglePlayPause()
-                scheduleHideControls()
+                if (isFilmstripVisible) {
+                    closeFilmstripAndResume()
+                } else {
+                    togglePlayPause()
+                    scheduleHideControls()
+                }
             }
         }
         addView(btnCenterPlayPause)
@@ -5937,8 +5989,8 @@ class OnniVideoPlayerOverlay(
         brightnessPill = FrameLayout(activity).apply {
             background = frostedGlassBg("#D914161D", 25f, "#4DFFFFFF")
             elevation = 8f * density
-            visibility = View.GONE
-            alpha = 0f
+            visibility = View.VISIBLE
+            alpha = 1f
             addView(bInner, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
             layoutParams = LayoutParams((50 * density).toInt(), (176 * density).toInt(), Gravity.START or Gravity.CENTER_VERTICAL).apply {
                 marginStart = (20 * density).toInt()
@@ -5975,20 +6027,21 @@ class OnniVideoPlayerOverlay(
         volumePill = FrameLayout(activity).apply {
             background = frostedGlassBg("#D914161D", 25f, "#4DFFFFFF")
             elevation = 8f * density
-            visibility = View.GONE
-            alpha = 0f
+            visibility = View.VISIBLE
+            alpha = 1f
             addView(vInner, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
             layoutParams = LayoutParams((50 * density).toInt(), (176 * density).toInt(), Gravity.END or Gravity.CENTER_VERTICAL).apply {
                 marginEnd = (20 * density).toInt()
             }
         }
         addView(volumePill)
+        syncSlidersFromSystem()
 
         bottomHudContainer = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             elevation = 6f * density
-            setPadding((18 * density).toInt(), (8 * density).toInt(), (18 * density).toInt(), (14 * density).toInt())
+            setPadding((16 * density).toInt(), (8 * density).toInt(), (16 * density).toInt(), (12 * density).toInt())
             background = GradientDrawable(
                 GradientDrawable.Orientation.BOTTOM_TOP,
                 intArrayOf(Color.parseColor("#B30A0C12"), Color.TRANSPARENT)
@@ -5996,26 +6049,31 @@ class OnniVideoPlayerOverlay(
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
         }
 
-        val timeRow = LinearLayout(activity).apply {
+        // Inline horizontal row: [tvCurrentTime] —[seekBar]— [tvDuration]
+        val timeSeekRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = (6 * density).toInt()
+            }
         }
         tvCurrentTime = TextView(activity).apply {
-            text = "00:00"
+            text = "0:00"
             textSize = 12f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
-            layoutParams = LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+            setPadding(0, 0, (6 * density).toInt(), 0)
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
         }
         tvDuration = TextView(activity).apply {
-            text = "00:00"
+            text = "0:00"
             textSize = 12f
             setTextColor(Color.parseColor("#CCFFFFFF"))
+            setPadding((6 * density).toInt(), 0, 0, 0)
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
         }
-        timeRow.addView(tvCurrentTime)
-        timeRow.addView(tvDuration)
 
-        // YouTube Swipe-Up / Drag Filmstrip Frame Scrubber positioned directly above the seekbar
+        // YouTube Sticky Pull-Up Filmstrip Frame Scrubber positioned at the very bottom edge
         tvFilmstripTime = TextView(activity).apply {
             text = "0:00"
             textSize = 15f
@@ -6023,7 +6081,7 @@ class OnniVideoPlayerOverlay(
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             setShadowLayer(8f, 0f, 1.5f, Color.parseColor("#CC000000"))
-            setPadding((10 * density).toInt(), (2 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
+            setPadding((10 * density).toInt(), (2 * density).toInt(), (10 * density).toInt(), (2 * density).toInt())
         }
         filmstripTrackView = FilmstripTrackView(activity).apply {
             layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, (66 * density).toInt())
@@ -6034,10 +6092,39 @@ class OnniVideoPlayerOverlay(
             visibility = View.GONE
             alpha = 0f
             elevation = 10f * density
+            isClickable = true
+            isFocusable = true
             addView(tvFilmstripTime)
             addView(filmstripTrackView)
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
-                bottomMargin = (112 * density).toInt()
+                bottomMargin = (10 * density).toInt()
+            }
+            setOnTouchListener { _, event ->
+                if (!isFilmstripVisible) return@setOnTouchListener false
+                parent?.requestDisallowInterceptTouchEvent(true)
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        filmstripDragLastX = event.x
+                        handler.removeCallbacks(hideControlsRunnable)
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = event.x - filmstripDragLastX
+                        filmstripDragLastX = event.x
+                        val stride = filmstripTrackView.cardStride.coerceAtLeast(1f)
+                        val deltaSec = (-dx / stride) * frameStepSec
+                        val maxSec = if (videoDurationSec > 0.0) videoDurationSec else Double.MAX_VALUE
+                        val newSec = (filmstripScrubSec + deltaSec).coerceIn(0.0, maxSec)
+                        updateFilmstripScrub(newSec, seekRealTime = true)
+                        true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        // Sticky on release: keep filmstrip visible and video paused
+                        seekVideoTo(filmstripScrubSec)
+                        true
+                    }
+                    else -> false
+                }
             }
         }
         addView(filmstripContainer)
@@ -6047,17 +6134,14 @@ class OnniVideoPlayerOverlay(
             progressDrawable = ContextCompat.getDrawable(activity, R.drawable.bg_seekbar_track_pink)
             thumb = ContextCompat.getDrawable(activity, R.drawable.bg_seekbar_thumb_pink)
             splitTrack = false
-            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                topMargin = (2 * density).toInt()
-                bottomMargin = (8 * density).toInt()
-            }
+            layoutParams = LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                     if (fromUser && videoDurationSec > 0.0) {
                         val targetSec = (progress / 1000.0) * videoDurationSec
-                        tvCurrentTime.text = formatTime(targetSec)
-                        if (seekBarFilmstripTriggered || isFilmstripVisible) {
-                            updateFilmstripScrub(targetSec)
+                        tvCurrentTime.text = formatTimeShort(targetSec)
+                        if (isFilmstripVisible || seekBarFilmstripTriggered) {
+                            updateFilmstripScrub(targetSec, seekRealTime = true)
                         }
                     }
                 }
@@ -6071,22 +6155,25 @@ class OnniVideoPlayerOverlay(
                         val targetSec = (sb.progress / 1000.0) * videoDurationSec
                         seekVideoTo(targetSec)
                     }
-                    seekBarFilmstripTriggered = false
-                    hideFilmstripScrubber()
-                    scheduleHideControls()
+                    // Sticky on release: if filmstrip is visible, keep it open and keep video paused
+                    if (!isFilmstripVisible) {
+                        scheduleHideControls()
+                    }
                 }
             })
-            setOnTouchListener { _, event ->
+            setOnTouchListener { v, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
+                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                        parent?.requestDisallowInterceptTouchEvent(true)
                         seekBarTouchDownX = event.x
                         seekBarTouchDownY = event.y
                         seekBarFilmstripTriggered = false
+                        handler.removeCallbacks(hideControlsRunnable)
                     }
                     MotionEvent.ACTION_MOVE -> {
-                        val dx = event.x - seekBarTouchDownX
                         val dy = event.y - seekBarTouchDownY
-                        if (!seekBarFilmstripTriggered && (dy < -18f * density || abs(dx) > touchSlop)) {
+                        if (!isFilmstripVisible && dy < -14f * density) {
                             seekBarFilmstripTriggered = true
                             val sec = if (videoDurationSec > 0.0) {
                                 (progress / 1000.0) * videoDurationSec
@@ -6098,14 +6185,17 @@ class OnniVideoPlayerOverlay(
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                         seekBarFilmstripTriggered = false
-                        hideFilmstripScrubber()
                     }
                 }
                 false
             }
         }
 
-        val actionCapsule = LinearLayout(activity).apply {
+        timeSeekRow.addView(tvCurrentTime)
+        timeSeekRow.addView(seekBar)
+        timeSeekRow.addView(tvDuration)
+
+        actionCapsule = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = frostedGlassBg("#99161922", 23f, "#4DFFFFFF")
@@ -6144,8 +6234,7 @@ class OnniVideoPlayerOverlay(
             handler.removeCallbacks(hideControlsRunnable)
         })
 
-        bottomHudContainer.addView(timeRow)
-        bottomHudContainer.addView(seekBar)
+        bottomHudContainer.addView(timeSeekRow)
         bottomHudContainer.addView(actionCapsule)
         addView(bottomHudContainer)
 
@@ -6473,6 +6562,8 @@ class OnniVideoPlayerOverlay(
                 if (isSubtitleAdjustMode) return true
                 if (isScreenLocked) {
                     btnUnlockPill.visibility = if (btnUnlockPill.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+                } else if (isFilmstripVisible) {
+                    closeFilmstripAndResume()
                 } else {
                     setControlsVisible(!controlsVisible)
                 }
@@ -6480,13 +6571,13 @@ class OnniVideoPlayerOverlay(
             }
 
             override fun onDoubleTap(e: MotionEvent): Boolean {
-                if (isScreenLocked || isSubtitleAdjustMode) return true
+                if (isScreenLocked || isSubtitleAdjustMode || isFilmstripVisible) return true
                 triggerDoubleTapSkip(e.x >= width / 2f)
                 return true
             }
 
             override fun onLongPress(e: MotionEvent) {
-                if (isScreenLocked || isSubtitleAdjustMode || wasTwoFingerGesture) return
+                if (isScreenLocked || isSubtitleAdjustMode || wasTwoFingerGesture || isFilmstripVisible) return
                 dragMode = DragMode.LONG_PRESS_SPEED
                 speedDragStartX = e.x
                 currentSpeed = 2.0f
@@ -6527,9 +6618,6 @@ class OnniVideoPlayerOverlay(
                 wasTwoFingerGesture = true
                 if (dragMode == DragMode.LONG_PRESS_SPEED) {
                     restoreBaseSpeed()
-                }
-                if (dragMode == DragMode.SEEK) {
-                    hideFilmstripScrubber()
                 }
                 dragMode = DragMode.NONE
                 val midX = (event.getX(0) + event.getX(1)) / 2f
@@ -6574,6 +6662,11 @@ class OnniVideoPlayerOverlay(
                 gestureDetector.onTouchEvent(event)
             }
 
+            // Block BRIGHTNESS, VOLUME, and SEEK drags while seeking on seekBar or in filmstrip mode
+            if (isUserSeeking || isFilmstripVisible || seekBarFilmstripTriggered) {
+                return@setOnTouchListener true
+            }
+
             when (event.actionMasked) {
                 MotionEvent.ACTION_MOVE -> {
                     if (wasTwoFingerGesture) return@setOnTouchListener true
@@ -6609,7 +6702,7 @@ class OnniVideoPlayerOverlay(
                             val newB = (startBrightness + delta).coerceIn(0.0f, 1.0f)
                             try {
                                 val lp = activity.window.attributes
-                                lp.screenBrightness = newB.coerceAtLeast(0.01f)
+                                lp.screenBrightness = newB.coerceAtLeast(0.005f)
                                 activity.window.attributes = lp
                             } catch (_: Exception) {
                             }
@@ -6624,20 +6717,21 @@ class OnniVideoPlayerOverlay(
                             } catch (_: Exception) {
                             }
                             updateVerticalFill(volumeFill, newV)
-                            tvVolumeIcon.text = if (newV <= 0.01f) "🔇" else "🔊"
+                            tvVolumeIcon.text = if (newV <= 0.025f) "🔇" else "🔊"
                             showPill(volumePill)
                         }
                         DragMode.SEEK -> {
                             val spanSec = if (videoDurationSec > 0) videoDurationSec.coerceAtMost(180.0) else 90.0
                             val deltaSec = (dx / width.coerceAtLeast(300)) * spanSec
                             pendingSeekSec = (startSeekSec + deltaSec).coerceIn(0.0, if (videoDurationSec > 0) videoDurationSec else Double.MAX_VALUE)
-                            showFilmstripScrubber(pendingSeekSec)
-                            updateFilmstripScrub(pendingSeekSec)
+                            val diff = pendingSeekSec - startSeekSec
+                            val sign = if (diff >= 0) "+" else "-"
+                            seekPreviewPill.text = "$sign${formatTimeShort(abs(diff))}  [${formatTimeShort(pendingSeekSec)} / ${formatTimeShort(videoDurationSec)}]"
+                            showPill(seekPreviewPill)
                             if (videoDurationSec > 0.0) {
-                                tvCurrentTime.text = formatTime(pendingSeekSec)
+                                tvCurrentTime.text = formatTimeShort(pendingSeekSec)
                                 seekBar.progress = ((pendingSeekSec / videoDurationSec) * 1000.0).roundToInt().coerceIn(0, 1000)
                             }
-                            seekPreviewPill.visibility = View.GONE
                         }
                         else -> {}
                     }
@@ -6646,7 +6740,6 @@ class OnniVideoPlayerOverlay(
                     when (dragMode) {
                         DragMode.SEEK -> {
                             seekVideoTo(pendingSeekSec)
-                            hideFilmstripScrubber()
                             scheduleHideAdjustPills()
                         }
                         DragMode.BRIGHTNESS, DragMode.VOLUME -> scheduleHideAdjustPills()
@@ -6661,6 +6754,7 @@ class OnniVideoPlayerOverlay(
         }
 
         installAlohaShield()
+        probeDirectVideoSrc()
         pollVideoState()
         handler.postDelayed(syncRunnable, 100L)
         scheduleHideControls()
@@ -6687,21 +6781,43 @@ class OnniVideoPlayerOverlay(
         }
     }
 
-    // --- YouTube-style Filmstrip Frame Scrubber ---
+    private fun syncSlidersFromSystem() {
+        val currentBrightness = try {
+            val lp = activity.window.attributes
+            if (lp.screenBrightness < 0f) 0.5f else lp.screenBrightness.coerceIn(0f, 1f)
+        } catch (_: Exception) {
+            0.5f
+        }
+        val currentVolume = try {
+            (audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0).toFloat() / maxVolume
+        } catch (_: Exception) {
+            0.5f
+        }
+        updateVerticalFill(brightnessFill, currentBrightness)
+        updateVerticalFill(volumeFill, currentVolume)
+        tvVolumeIcon.text = if (currentVolume <= 0.025f) "🔇" else "🔊"
+    }
+
+    // --- YouTube Sticky Pull-Up Filmstrip Frame Scrubber ---
 
     private fun showFilmstripScrubber(initialSec: Double) {
         filmstripScrubSec = initialSec.coerceIn(0.0, if (videoDurationSec > 0.0) videoDurationSec else Double.MAX_VALUE)
         tvFilmstripTime.text = formatTimeShort(filmstripScrubSec)
         filmstripTrackView.invalidate()
 
-        val lp = filmstripContainer.layoutParams as? LayoutParams
-        if (lp != null) {
-            lp.bottomMargin = if (controlsVisible || bottomHudContainer.visibility == View.VISIBLE) {
-                (112 * density).toInt()
-            } else {
-                (48 * density).toInt()
-            }
-            filmstripContainer.layoutParams = lp
+        // Immediately pause video while inspecting frames
+        if (!isPaused) {
+            isPaused = true
+            ivCenterPlayPause.setImageResource(R.drawable.ic_player_play)
+            safeEvalJs("(function(){var v=${activeVideoJs()};if(v){v.pause();}})();")
+        }
+
+        // Hide actionCapsule and place filmstripContainer at the very bottom edge
+        actionCapsule.visibility = View.GONE
+        val bottomLp = bottomHudContainer.layoutParams as? LayoutParams
+        if (bottomLp != null) {
+            bottomLp.bottomMargin = (96 * density).toInt()
+            bottomHudContainer.layoutParams = bottomLp
         }
 
         if (!isFilmstripVisible) {
@@ -6709,104 +6825,179 @@ class OnniVideoPlayerOverlay(
             handler.removeCallbacks(hideControlsRunnable)
             filmstripContainer.animate().cancel()
             filmstripContainer.visibility = View.VISIBLE
-            filmstripContainer.translationY = 12f * density
+            filmstripContainer.translationY = 16f * density
             filmstripContainer.animate()
                 .alpha(1f)
                 .translationY(0f)
-                .setDuration(140L)
+                .setDuration(150L)
                 .start()
         }
-        maybeCaptureScrubSnapshot(filmstripScrubSec)
+        requestFramesAroundSec(filmstripScrubSec)
     }
 
-    private fun updateFilmstripScrub(targetSec: Double) {
-        filmstripScrubSec = targetSec.coerceIn(0.0, if (videoDurationSec > 0.0) videoDurationSec else Double.MAX_VALUE)
+    private fun updateFilmstripScrub(targetSec: Double, seekRealTime: Boolean) {
+        val dur = videoDurationSec
+        filmstripScrubSec = targetSec.coerceIn(0.0, if (dur > 0.0) dur else Double.MAX_VALUE)
         tvFilmstripTime.text = formatTimeShort(filmstripScrubSec)
+        tvCurrentTime.text = formatTimeShort(filmstripScrubSec)
+        if (dur > 0.0 && !isUserSeeking) {
+            seekBar.progress = ((filmstripScrubSec / dur) * 1000.0).roundToInt().coerceIn(0, 1000)
+        }
         filmstripTrackView.invalidate()
-        maybeCaptureScrubSnapshot(filmstripScrubSec)
+        requestFramesAroundSec(filmstripScrubSec)
+
+        if (seekRealTime) {
+            val now = System.currentTimeMillis()
+            if (now - filmstripLastSeekMs >= 80L) {
+                filmstripLastSeekMs = now
+                videoCurrentSec = filmstripScrubSec
+                safeEvalJs("(function(){var v=${activeVideoJs()};if(v){v.currentTime=$filmstripScrubSec;}})();")
+                updateSubtitleCueForCurrentTime()
+            }
+        }
     }
 
-    private fun hideFilmstripScrubber() {
+    private fun closeFilmstripAndResume() {
         if (!isFilmstripVisible) return
         isFilmstripVisible = false
+        seekBarFilmstripTriggered = false
         filmstripContainer.animate().cancel()
         filmstripContainer.animate()
             .alpha(0f)
-            .translationY(10f * density)
-            .setDuration(180L)
+            .translationY(14f * density)
+            .setDuration(170L)
             .withEndAction {
                 if (!isFilmstripVisible) {
                     filmstripContainer.visibility = View.GONE
+                    actionCapsule.visibility = View.VISIBLE
+                    val bottomLp = bottomHudContainer.layoutParams as? LayoutParams
+                    if (bottomLp != null) {
+                        bottomLp.bottomMargin = 0
+                        bottomHudContainer.layoutParams = bottomLp
+                    }
                 }
             }
             .start()
+        // Resume playback on tap
+        isPaused = false
+        ivCenterPlayPause.setImageResource(R.drawable.ic_player_pause)
+        safeEvalJs("(function(){var v=${activeVideoJs()};if(v){v.play();}})();")
+        scheduleHideControls()
     }
 
-    private fun maybeAutoCaptureFrame() {
-        if (isPaused || isFilmstripVisible || isUserSeeking) return
-        val now = System.currentTimeMillis()
-        if (now - lastAutoCaptureMs < 2000L) return
-        lastAutoCaptureMs = now
-        val bucket = floor(videoCurrentSec / frameStepSec).toInt().coerceAtLeast(0)
-        captureVideoFrameIntoCache(bucket)
-    }
-
-    private fun maybeCaptureScrubSnapshot(targetSec: Double) {
-        val now = System.currentTimeMillis()
-        if (now - lastScrubCaptureMs < 350L) return
-        lastScrubCaptureMs = now
-        val bucket = floor(targetSec / frameStepSec).toInt().coerceAtLeast(0)
-        if (!frameCache.containsKey(bucket)) {
-            captureVideoFrameIntoCache(bucket)
-        }
-    }
-
-    private fun captureVideoFrameIntoCache(bucket: Int) {
-        if (isFrameCaptureInFlight) return
-        val target: View = videoContainerView ?: webView ?: return
-        if (target.width <= 0 || target.height <= 0) return
-
-        val thumbW = (96f * density).roundToInt().coerceIn(96, 240)
-        val thumbH = (54f * density).roundToInt().coerceIn(54, 135)
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            try {
-                isFrameCaptureInFlight = true
-                val loc = IntArray(2)
-                target.getLocationInWindow(loc)
-                val rect = Rect(loc[0], loc[1], loc[0] + target.width, loc[1] + target.height)
-                val fullBmp = Bitmap.createBitmap(thumbW, thumbH, Bitmap.Config.ARGB_8888)
-                PixelCopy.request(
-                    activity.window,
-                    rect,
-                    fullBmp,
-                    { result ->
-                        isFrameCaptureInFlight = false
-                        if (result == PixelCopy.SUCCESS) {
-                            storeFrameInCache(bucket, fullBmp)
-                        } else {
-                            try { fullBmp.recycle() } catch (_: Exception) {}
-                            captureVideoFrameCanvasFallback(target, bucket, thumbW, thumbH)
-                        }
-                    },
-                    handler
-                )
-                return
-            } catch (_: Exception) {
-                isFrameCaptureInFlight = false
+    private fun probeDirectVideoSrc() {
+        val js = "(function(){try{var v=${activeVideoJs()};if(!v)return '';var s=v.currentSrc||v.src||'';return s;}catch(e){return '';}})();"
+        safeEvalJs(js) { raw ->
+            val src = raw?.trim('"')?.trim() ?: ""
+            if (src.startsWith("http") && !src.contains(".m3u8", ignoreCase = true) && src != directVideoSrcUrl) {
+                directVideoSrcUrl = src
             }
         }
-        captureVideoFrameCanvasFallback(target, bucket, thumbW, thumbH)
     }
 
-    private fun captureVideoFrameCanvasFallback(target: View, bucket: Int, thumbW: Int, thumbH: Int) {
-        try {
-            val bmp = Bitmap.createBitmap(thumbW, thumbH, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(bmp)
-            canvas.scale(thumbW.toFloat() / target.width.toFloat(), thumbH.toFloat() / target.height.toFloat())
-            target.draw(canvas)
-            storeFrameInCache(bucket, bmp)
-        } catch (_: Exception) {
+    private fun requestFramesAroundSec(centerSec: Double) {
+        val centerBucket = floor(centerSec / frameStepSec).toInt().coerceAtLeast(0)
+        val maxBucket = if (videoDurationSec > 0.0) floor(videoDurationSec / frameStepSec).toInt() else centerBucket + 4
+        val targets = (-3..3).map { centerBucket + it }.filter { it in 0..maxBucket }
+
+        // 1. Background MediaMetadataRetriever for direct video URLs
+        val srcUrl = directVideoSrcUrl
+        if (srcUrl.startsWith("http") && !isReleased) {
+            val missing = targets.filter { !frameCache.containsKey(it) && !pendingRetrieverBuckets.contains(it) }
+            if (missing.isNotEmpty()) {
+                synchronized(pendingRetrieverBuckets) {
+                    pendingRetrieverBuckets.addAll(missing)
+                }
+                frameExecutor.execute {
+                    var mmr: MediaMetadataRetriever? = null
+                    try {
+                        mmr = MediaMetadataRetriever()
+                        mmr.setDataSource(srcUrl, HashMap<String, String>())
+                        for (bucket in missing) {
+                            if (isReleased) break
+                            val timeUs = (bucket * frameStepSec * 1_000_000.0).toLong().coerceAtLeast(0L)
+                            val rawBmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                                mmr.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 160, 90)
+                            } else {
+                                mmr.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                            }
+                            if (rawBmp != null && !rawBmp.isRecycled) {
+                                val scaled = if (rawBmp.width > 180 || rawBmp.height > 110) {
+                                    val s = Bitmap.createScaledBitmap(rawBmp, 160, 90, true)
+                                    if (s != rawBmp) rawBmp.recycle()
+                                    s
+                                } else {
+                                    rawBmp
+                                }
+                                handler.post {
+                                    if (!isReleased) {
+                                        storeFrameInCache(bucket, scaled)
+                                    } else {
+                                        try { scaled.recycle() } catch (_: Exception) {}
+                                    }
+                                }
+                            }
+                        }
+                    } catch (_: Exception) {
+                    } finally {
+                        try { mmr?.release() } catch (_: Exception) {}
+                        synchronized(pendingRetrieverBuckets) {
+                            pendingRetrieverBuckets.removeAll(missing.toSet())
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Offscreen JS <canvas> frame extraction (raw video frame, never capturing HUD overlays)
+        captureRawVideoFrameViaCanvas(centerBucket)
+    }
+
+    private fun maybeCaptureCleanVideoFrame() {
+        if (isPaused || isFilmstripVisible || isUserSeeking || isReleased) return
+        val now = System.currentTimeMillis()
+        if (now - lastCanvasFrameCaptureMs < 2000L) return
+        lastCanvasFrameCaptureMs = now
+        val bucket = floor(videoCurrentSec / frameStepSec).toInt().coerceAtLeast(0)
+        captureRawVideoFrameViaCanvas(bucket)
+    }
+
+    private fun captureRawVideoFrameViaCanvas(bucket: Int) {
+        if (isReleased) return
+        val js = "(function(){" +
+            "try{" +
+            "var v=${activeVideoJs()};" +
+            "if(!v||!v.videoWidth||!v.videoHeight)return '';" +
+            "var c=window.__onniFrameCanvas||document.createElement('canvas');" +
+            "window.__onniFrameCanvas=c;" +
+            "c.width=160;c.height=90;" +
+            "var ctx=c.getContext('2d');" +
+            "ctx.drawImage(v,0,0,160,90);" +
+            "return c.toDataURL('image/jpeg',0.55);" +
+            "}catch(e){return '';}" +
+            "})();"
+        safeEvalJs(js) { raw ->
+            if (isReleased) return@safeEvalJs
+            val dataUrl = try {
+                if (raw != null && raw.startsWith("\"") && raw.endsWith("\"")) {
+                    org.json.JSONTokener(raw).nextValue().toString()
+                } else {
+                    raw ?: ""
+                }
+            } catch (_: Exception) {
+                ""
+            }
+            if (!dataUrl.startsWith("data:image/")) return@safeEvalJs
+            val b64 = dataUrl.substringAfter("base64,", "")
+            if (b64.isBlank()) return@safeEvalJs
+            try {
+                val bytes = Base64.decode(b64, Base64.DEFAULT)
+                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                if (bmp != null && !bmp.isRecycled) {
+                    storeFrameInCache(bucket, bmp)
+                }
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -6822,6 +7013,47 @@ class OnniVideoPlayerOverlay(
             }
         } catch (_: Exception) {
         }
+    }
+
+    private fun maybeSavePeriodicVideoHistory() {
+        if (isPrivate || isReleased || videoDurationSec < 5.0) return
+        val now = System.currentTimeMillis()
+        if (now - lastHistorySaveMs < 10_000L) return
+        lastHistorySaveMs = now
+        saveVideoHistorySnapshot()
+    }
+
+    private fun saveVideoHistorySnapshot() {
+        if (isPrivate) return
+        val pageUrl = (webView?.url ?: "").trim()
+        if (!pageUrl.startsWith("http")) return
+        val title = (webView?.title?.ifBlank { videoTitle } ?: videoTitle).trim().ifBlank { pageUrl }
+        val durLong = videoDurationSec.coerceAtLeast(0.0).toLong()
+        val watchedLong = videoCurrentSec.coerceIn(0.0, if (videoDurationSec > 0.0) videoDurationSec else videoCurrentSec).toLong()
+
+        var thumbB64 = ""
+        val live = latestLiveFrame
+        if (live != null && !live.isRecycled) {
+            try {
+                val scaled = Bitmap.createScaledBitmap(live, 240, 135, true)
+                val baos = ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.JPEG, 70, baos)
+                if (scaled !== live) scaled.recycle()
+                thumbB64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+            } catch (_: Exception) {
+            }
+        }
+
+        storage.addHistory(
+            HistoryEntry(
+                title = title,
+                url = pageUrl,
+                isVideo = true,
+                thumbnailBase64 = thumbB64,
+                durationSec = durLong,
+                watchedSec = watchedLong
+            )
+        )
     }
 
     private fun clearFrameCache() {
@@ -6842,8 +7074,19 @@ class OnniVideoPlayerOverlay(
         topPill.visibility = View.GONE
         btnCenterPlayPause.visibility = View.GONE
         bottomHudContainer.visibility = View.GONE
+        brightnessPill.visibility = View.GONE
+        volumePill.visibility = View.GONE
         delayStepperPill.visibility = View.GONE
-        hideFilmstripScrubber()
+        if (isFilmstripVisible) {
+            filmstripContainer.visibility = View.GONE
+            isFilmstripVisible = false
+            actionCapsule.visibility = View.VISIBLE
+            val bottomLp = bottomHudContainer.layoutParams as? LayoutParams
+            if (bottomLp != null) {
+                bottomLp.bottomMargin = 0
+                bottomHudContainer.layoutParams = bottomLp
+            }
+        }
         subtitleAdjustBanner.visibility = View.VISIBLE
         if (tvSubtitleCaption.text.isNullOrBlank()) {
             tvSubtitleCaption.text = "Subtitle Size & Position Preview"
@@ -7883,7 +8126,7 @@ class OnniVideoPlayerOverlay(
 
     private fun updateVerticalFill(fillView: View, fraction: Float) {
         val clamped = fraction.coerceIn(0f, 1f)
-        if (clamped <= 0.01f) {
+        if (clamped <= 0.025f) {
             fillView.visibility = View.GONE
             val lp = fillView.layoutParams
             lp.height = 0
@@ -7951,8 +8194,10 @@ class OnniVideoPlayerOverlay(
     }
 
     private fun showPill(pill: View) {
-        brightnessPill.visibility = if (pill === brightnessPill) View.VISIBLE else View.GONE
-        volumePill.visibility = if (pill === volumePill) View.VISIBLE else View.GONE
+        if (!controlsVisible) {
+            brightnessPill.visibility = if (pill === brightnessPill) View.VISIBLE else View.GONE
+            volumePill.visibility = if (pill === volumePill) View.VISIBLE else View.GONE
+        }
         seekPreviewPill.visibility = if (pill === seekPreviewPill) View.VISIBLE else View.GONE
         pill.alpha = 1f
         handler.removeCallbacks(hideAdjustPillRunnable)
@@ -8019,13 +8264,15 @@ class OnniVideoPlayerOverlay(
         controlsVisible = visible
         val targetAlpha = if (visible) 1f else 0f
         if (visible) {
+            syncSlidersFromSystem()
             topPill.visibility = View.VISIBLE
             btnCenterPlayPause.visibility = View.VISIBLE
             bottomHudContainer.visibility = View.VISIBLE
+            brightnessPill.visibility = View.VISIBLE
+            volumePill.visibility = View.VISIBLE
         } else {
             menuBackdrop.visibility = View.GONE
             sound3dBackdrop.visibility = View.GONE
-            hideFilmstripScrubber()
         }
         topPill.animate().alpha(targetAlpha).setDuration(180L).withEndAction {
             if (!controlsVisible) topPill.visibility = View.GONE
@@ -8036,12 +8283,20 @@ class OnniVideoPlayerOverlay(
         bottomHudContainer.animate().alpha(targetAlpha).setDuration(180L).withEndAction {
             if (!controlsVisible) bottomHudContainer.visibility = View.GONE
         }.start()
-        if (visible) scheduleHideControls()
+        brightnessPill.animate().alpha(targetAlpha).setDuration(180L).withEndAction {
+            if (!controlsVisible) brightnessPill.visibility = View.GONE
+        }.start()
+        volumePill.animate().alpha(targetAlpha).setDuration(180L).withEndAction {
+            if (!controlsVisible) volumePill.visibility = View.GONE
+        }.start()
+        if (visible && !isFilmstripVisible) scheduleHideControls()
     }
 
     private fun scheduleHideControls() {
         handler.removeCallbacks(hideControlsRunnable)
-        handler.postDelayed(hideControlsRunnable, 3000L)
+        if (!isFilmstripVisible && !isUserSeeking) {
+            handler.postDelayed(hideControlsRunnable, 3000L)
+        }
     }
 
     private fun activeVideoJs(): String = "(window.__onniActiveVideo || document.querySelector('video'))"
@@ -8122,8 +8377,11 @@ class OnniVideoPlayerOverlay(
     private fun pollVideoState() {
         val newKey = currentVideoFingerprint()
         if (newKey != activeVideoKey) {
+            saveVideoHistorySnapshot()
             activeVideoKey = newKey
+            directVideoSrcUrl = ""
             clearFrameCache()
+            probeDirectVideoSrc()
             triedSubtitleCatUrls.clear()
             candidateSubCatUrls.clear()
             updateNextSubtitleLabel()
@@ -8142,11 +8400,14 @@ class OnniVideoPlayerOverlay(
                 isFetchingSubtitles = false
                 restoreSubtitleCache()
             }
+        } else if (directVideoSrcUrl.isBlank()) {
+            probeDirectVideoSrc()
         }
 
         val reqStartNano = System.nanoTime()
         val js = "(function(){var v=${activeVideoJs()};if(!v)return '';return [v.currentTime||0,v.duration||0,v.paused?1:0,v.playbackRate||1].join('|');})();"
         safeEvalJs(js) { raw ->
+            if (isReleased) return@safeEvalJs
             val halfRttSec = ((System.nanoTime() - reqStartNano) / 2_000_000_000.0).coerceIn(0.0, 0.25)
             val clean = raw?.trim('"') ?: return@safeEvalJs
             val parts = clean.split("|")
@@ -8158,12 +8419,14 @@ class OnniVideoPlayerOverlay(
                 videoCurrentSec = cur
                 videoDurationSec = dur
                 isPaused = paused
-                if (!isUserSeeking && dragMode != DragMode.SEEK) {
-                    tvCurrentTime.text = formatTime(cur)
-                    tvDuration.text = formatTime(dur)
+                if (!isUserSeeking && dragMode != DragMode.SEEK && !isFilmstripVisible) {
+                    tvCurrentTime.text = formatTimeShort(cur)
+                    tvDuration.text = formatTimeShort(dur)
                     if (dur > 0.0) {
                         seekBar.progress = ((cur / dur) * 1000.0).roundToInt().coerceIn(0, 1000)
                     }
+                } else {
+                    tvDuration.text = formatTimeShort(dur)
                 }
                 ivCenterPlayPause.setImageResource(if (paused) R.drawable.ic_player_play else R.drawable.ic_player_pause)
                 updateSubtitleCueForCurrentTime()
@@ -8181,7 +8444,7 @@ class OnniVideoPlayerOverlay(
     private fun seekVideoTo(seconds: Double) {
         videoCurrentSec = seconds
         lastShownSubtitleText = ""
-        tvCurrentTime.text = formatTime(seconds)
+        tvCurrentTime.text = formatTimeShort(seconds)
         if (videoDurationSec > 0.0) {
             seekBar.progress = ((seconds / videoDurationSec) * 1000.0).roundToInt().coerceIn(0, 1000)
         }
@@ -8214,9 +8477,12 @@ class OnniVideoPlayerOverlay(
     }
 
     fun release() {
+        isReleased = true
+        saveVideoHistorySnapshot()
         isFetchingSubtitles = false
         subtitleRetryHandler.removeCallbacksAndMessages(null)
         handler.removeCallbacksAndMessages(null)
+        try { frameExecutor.shutdownNow() } catch (_: Exception) {}
         clearFrameCache()
         destroyHiddenSubtitleWebView()
         releaseAudioEffects()
@@ -9357,7 +9623,8 @@ class MainActivity : AppCompatActivity() {
             webView = currentWebView(),
             tabId = currentTab()?.id ?: "",
             videoTitle = currentTab()?.title ?: "Onni Player",
-            onExitFullscreen = { exitFullscreenVideo() }
+            onExitFullscreen = { exitFullscreenVideo() },
+            isPrivate = currentTab()?.isPrivate ?: isPrivateMode
         )
         videoPlayerOverlay = overlay
         binding.fullscreenVideoContainer.addView(overlay)
@@ -9604,7 +9871,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun animateCurrentSwipeRefreshPadding(hide: Boolean) {
-        val density = resources.displayMetrics.density
         val rv = binding.tabViewPager.getChildAt(0) as? RecyclerView ?: return
         val vh = rv.findViewHolderForAdapterPosition(binding.tabViewPager.currentItem) as? TabPagerAdapter.TabViewHolder ?: return
         val srl = vh.itemBinding.swipeRefreshLayout
@@ -9836,7 +10102,8 @@ class MainActivity : AppCompatActivity() {
                 webView = currentWebView(),
                 tabId = currentTab()?.id ?: "",
                 videoTitle = currentTab()?.title ?: "Onni Player",
-                onExitFullscreen = { exitFullscreenVideo() }
+                onExitFullscreen = { exitFullscreenVideo() },
+                isPrivate = currentTab()?.isPrivate ?: isPrivateMode
             )
             videoPlayerOverlay = overlay
             binding.fullscreenVideoContainer.addView(overlay)
@@ -10315,7 +10582,6 @@ class MainActivity : AppCompatActivity() {
             val tab = activeTabs[position]
             val b = holder.itemBinding
             val theme = storage.getThemeConfig()
-            val density = resources.displayMetrics.density
             b.prismSearchContainer.applyGlassInterior(Color.argb(150, 18, 20, 28))
 
             cachedHomeBitmap?.let { bmp ->
@@ -10344,11 +10610,7 @@ class MainActivity : AppCompatActivity() {
                 b.startPageContainer.visibility = View.GONE
                 b.swipeRefreshLayout.visibility = View.VISIBLE
                 b.swipeRefreshLayout.clipToPadding = false
-                if (barsHidden) {
-                    b.swipeRefreshLayout.setPadding(0, 0, 0, 0)
-                } else {
-                    b.swipeRefreshLayout.setPadding(0, 0, 0, 0)
-                }
+                b.swipeRefreshLayout.setPadding(0, 0, 0, 0)
                 b.swipeRefreshLayout.setColorSchemeColors(theme.accentGlowColor)
                 b.swipeRefreshLayout.setProgressBackgroundColorSchemeColor(Color.parseColor("#E6181B24"))
 
@@ -10560,7 +10822,9 @@ package com.onni.browser
 
 import android.app.Dialog
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
@@ -10568,10 +10832,12 @@ import android.net.Uri
 import android.text.Editable
 import android.text.TextUtils
 import android.text.TextWatcher
+import android.util.Base64
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.view.animation.DecelerateInterpolator
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -10592,6 +10858,7 @@ import androidx.viewpager2.widget.ViewPager2
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.onni.browser.databinding.DialogGlassMenuBinding
 import com.onni.browser.databinding.DialogTabGridBinding
+import java.util.Locale
 
 object DialogsAndScreens {
 
@@ -10620,6 +10887,24 @@ object DialogsAndScreens {
         outer.addView(bg)
         outer.addView(content)
         return outer to content
+    }
+
+    private fun formatDurationBadge(sec: Long): String {
+        val safe = sec.coerceAtLeast(0L)
+        val h = safe / 3600L
+        val m = (safe % 3600L) / 60L
+        val s = safe % 60L
+        return if (h > 0L) String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+        else String.format(Locale.US, "%02d:%02d", m, s)
+    }
+
+    private fun extractHostDomain(url: String): String {
+        return try {
+            val host = Uri.parse(url).host ?: return url
+            host.removePrefix("www.")
+        } catch (_: Exception) {
+            url
+        }
     }
 
     fun showPopupPermissionDialog(
@@ -10723,6 +11008,164 @@ object DialogsAndScreens {
         root.addView(content)
         dialog.setContentView(root)
         dialog.show()
+    }
+
+    private fun buildVideoHistoryCardRow(
+        activity: AppCompatActivity,
+        entry: HistoryEntry,
+        glowColor: Int,
+        index: Int,
+        onClick: () -> Unit,
+        onDelete: () -> Unit
+    ): LinearLayout {
+        val density = activity.resources.displayMetrics.density
+        val bentoBg = AuraGlass.card(activity, glowColor, cornerDp = 26f, phase = index * 0.17f)
+        val pressBg = GlassBlurHelper.buildGlassPressDrawable(26f * density)
+
+        val card = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = LayerDrawable(arrayOf(bentoBg, pressBg))
+            isClickable = true
+            isFocusable = true
+            setPadding((10 * density).toInt(), (10 * density).toInt(), (6 * density).toInt(), (10 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                setMargins((14 * density).toInt(), (5 * density).toInt(), (14 * density).toInt(), (5 * density).toInt())
+            }
+            setOnClickListener { onClick() }
+        }
+        AuraGlass.attachPressSpring(card)
+
+        // Left: 124dp x 70dp rounded (10dp) video thumbnail with duration badge & pink progress bar
+        val thumbW = (124 * density).toInt()
+        val thumbH = (70 * density).toInt()
+        val thumbRadius = 10f * density
+
+        val thumbContainer = FrameLayout(activity).apply {
+            layoutParams = LinearLayout.LayoutParams(thumbW, thumbH).apply {
+                marginEnd = (12 * density).toInt()
+            }
+            setBackgroundColor(Color.parseColor("#1C1E28"))
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, thumbRadius)
+                }
+            }
+            clipToOutline = true
+        }
+
+        val fallbackIcon = ImageView(activity).apply {
+            setImageResource(R.drawable.ic_video_play)
+            alpha = 0.65f
+            layoutParams = FrameLayout.LayoutParams(
+                (28 * density).toInt(),
+                (28 * density).toInt(),
+                Gravity.CENTER
+            )
+        }
+        thumbContainer.addView(fallbackIcon)
+
+        if (entry.thumbnailBase64.isNotBlank()) {
+            try {
+                val bytes = Base64.decode(entry.thumbnailBase64, Base64.DEFAULT)
+                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                if (bmp != null && !bmp.isRecycled) {
+                    val thumbImg = ImageView(activity).apply {
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        setImageBitmap(bmp)
+                        layoutParams = FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                    }
+                    thumbContainer.addView(thumbImg)
+                    fallbackIcon.visibility = View.GONE
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        if (entry.durationSec > 0L) {
+            val durationPill = TextView(activity).apply {
+                text = formatDurationBadge(entry.durationSec)
+                textSize = 10f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                background = GradientDrawable().apply {
+                    cornerRadius = 5f * density
+                    setColor(Color.parseColor("#CC000000"))
+                }
+                setPadding((5 * density).toInt(), (2 * density).toInt(), (5 * density).toInt(), (2 * density).toInt())
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM or Gravity.END
+                ).apply {
+                    setMargins(0, 0, (5 * density).toInt(), (6 * density).toInt())
+                }
+            }
+            thumbContainer.addView(durationPill)
+        }
+
+        if (entry.durationSec > 0L && entry.watchedSec > 0L) {
+            val progressFraction = (entry.watchedSec.toFloat() / entry.durationSec.toFloat()).coerceIn(0.03f, 1f)
+            val progressBg = View(activity).apply {
+                setBackgroundColor(Color.parseColor("#66FFFFFF"))
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    (3 * density).toInt(),
+                    Gravity.BOTTOM
+                )
+            }
+            val progressFill = View(activity).apply {
+                setBackgroundColor(Color.parseColor("#FF4F93"))
+                layoutParams = FrameLayout.LayoutParams(
+                    (thumbW * progressFraction).toInt().coerceAtLeast(1),
+                    (3 * density).toInt(),
+                    Gravity.BOTTOM or Gravity.START
+                )
+            }
+            thumbContainer.addView(progressBg)
+            thumbContainer.addView(progressFill)
+        }
+
+        // Middle: Bold white video title (max 2 lines) and clean host domain
+        val texts = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        texts.addView(TextView(activity).apply {
+            text = entry.title.ifBlank { entry.url }
+            textSize = 14f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        })
+        texts.addView(TextView(activity).apply {
+            text = extractHostDomain(entry.url)
+            textSize = 12f
+            setTextColor(Color.parseColor("#FFD1E3"))
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, (4 * density).toInt(), 0, 0)
+        })
+
+        // Right: Delete X button
+        val btnDel = ImageButton(activity).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
+            setColorFilter(Color.parseColor("#E6FFFFFF"))
+            setOnClickListener { onDelete() }
+        }
+
+        card.addView(thumbContainer)
+        card.addView(texts)
+        card.addView(btnDel)
+        GlassBlurHelper.animateBentoEntrance(card, index)
+        return card
     }
 
     private fun buildBentoCardRow(
@@ -10986,11 +11429,11 @@ object DialogsAndScreens {
     fun showGlassMenuSheet(activity: MainActivity) {
         val density = activity.resources.displayMetrics.density
         val backdrop = MenuGlass.capture(activity.getMainRootView())
-        val b = com.onni.browser.databinding.DialogGlassMenuBinding.inflate(android.view.LayoutInflater.from(activity))
-        b.root.layoutParams = android.widget.FrameLayout.LayoutParams(
+        val b = DialogGlassMenuBinding.inflate(LayoutInflater.from(activity))
+        b.root.layoutParams = FrameLayout.LayoutParams(
             (310f * density + 0.5f).toInt(),
-            android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
-            android.view.Gravity.CENTER_HORIZONTAL or android.view.Gravity.BOTTOM
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
         ).apply {
             bottomMargin = (86f * density + 0.5f).toInt()
         }
@@ -11020,7 +11463,7 @@ object DialogsAndScreens {
 
         b.tileClearHistory.setOnClickListener {
             activity.storage.clearHistory()
-            android.widget.Toast.makeText(activity, "History cleared", android.widget.Toast.LENGTH_SHORT).show()
+            Toast.makeText(activity, "History cleared", Toast.LENGTH_SHORT).show()
             activity.dismissGlassOverlay()
         }
 
@@ -11086,7 +11529,6 @@ object DialogsAndScreens {
     }
 
     fun showTabGridDialog(activity: MainActivity) {
-        val theme = activity.storage.getThemeConfig()
         val b = DialogTabGridBinding.inflate(LayoutInflater.from(activity))
 
         var showingPrivate = activity.isPrivateMode
@@ -11370,7 +11812,6 @@ object DialogsAndScreens {
                         glowCol
                     ))
                 } else {
-                    val subCol = if (isVideoPage) "#FFD1E3" else "#E6DDFF"
                     frame.addView(RecyclerView(activity).apply {
                         layoutManager = LinearLayoutManager(activity)
                         layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -11384,16 +11825,28 @@ object DialogsAndScreens {
                                 val entry = items[idx]
                                 val rowFrame = h.itemView as FrameLayout
                                 rowFrame.removeAllViews()
-                                rowFrame.addView(buildBentoCardRow(
-                                    activity, entry.title, entry.url, subCol, glowCol, idx,
-                                    onClick = { dialog.dismiss(); onOpenUrl(entry.url) },
-                                    onDelete = {
-                                        val remaining = storage.getHistory(isVideoPage).filterNot { it.id == entry.id }
-                                        storage.clearHistory(isVideoPage)
-                                        remaining.asReversed().forEach { storage.addHistory(it) }
-                                        historyPager.adapter?.notifyItemChanged(position)
-                                    }
-                                ))
+                                val onDeleteRow = {
+                                    val remaining = storage.getHistory(isVideoPage).filterNot { it.id == entry.id }
+                                    storage.clearHistory(isVideoPage)
+                                    remaining.asReversed().forEach { storage.addHistory(it) }
+                                    historyPager.adapter?.notifyItemChanged(position)
+                                }
+                                if (isVideoPage) {
+                                    rowFrame.addView(buildVideoHistoryCardRow(
+                                        activity = activity,
+                                        entry = entry,
+                                        glowColor = glowCol,
+                                        index = idx,
+                                        onClick = { dialog.dismiss(); onOpenUrl(entry.url) },
+                                        onDelete = onDeleteRow
+                                    ))
+                                } else {
+                                    rowFrame.addView(buildBentoCardRow(
+                                        activity, entry.title, entry.url, "#E6DDFF", glowCol, idx,
+                                        onClick = { dialog.dismiss(); onOpenUrl(entry.url) },
+                                        onDelete = onDeleteRow
+                                    ))
+                                }
                             }
                         }
                     })
