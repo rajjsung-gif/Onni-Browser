@@ -1,4 +1,3 @@
-
 #!/usr/bin/env python3
 """
 File: build_tree.py
@@ -519,35 +518,25 @@ jobs:
 """,
 
     "app/src/main/res/drawable/bg_seekbar_thumb_pink.xml": """<?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item>
-        <shape android:shape="oval">
-            <size android:width="20dp" android:height="20dp" />
-            <solid android:color="#40E85D88" />
-        </shape>
-    </item>
-    <item android:left="3dp" android:top="3dp" android:right="3dp" android:bottom="3dp">
-        <shape android:shape="oval">
-            <size android:width="14dp" android:height="14dp" />
-            <solid android:color="#E85D88" />
-        </shape>
-    </item>
-</layer-list>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+    <size android:width="19dp" android:height="19dp" />
+    <solid android:color="#F26A95" />
+</shape>
 """,
 
     "app/src/main/res/drawable/bg_seekbar_track_pink.xml": """<?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:id="@android:id/background" android:gravity="center_vertical" android:height="3dp">
+    <item android:id="@android:id/background" android:gravity="center_vertical" android:height="4dp">
         <shape android:shape="rectangle">
             <corners android:radius="2dp" />
             <solid android:color="#4DFFFFFF" />
         </shape>
     </item>
-    <item android:id="@android:id/progress" android:gravity="center_vertical" android:height="3dp">
+    <item android:id="@android:id/progress" android:gravity="center_vertical" android:height="4dp">
         <clip>
             <shape android:shape="rectangle">
                 <corners android:radius="2dp" />
-                <solid android:color="#E85D88" />
+                <solid android:color="#F26A95" />
             </shape>
         </clip>
     </item>
@@ -1320,7 +1309,7 @@ jobs:
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    :text="Bookmarks"
+                    android:text="Bookmarks"
                     android:textColor="#FFFFFF"
                     android:textSize="11sp" />
             </LinearLayout>
@@ -3168,6 +3157,507 @@ object MenuGlass {
     }
 }
 
+''',
+    "app/src/main/java/com/onni/browser/LiquidFillView.kt": r'''/**
+ * File: app/src/main/java/com/onni/browser/LiquidFillView.kt
+ * Project: Onni Browser (com.onni.browser)
+ */
+package com.onni.browser
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Shader
+import android.os.SystemClock
+import android.view.View
+import kotlin.math.cos
+import kotlin.math.sin
+
+class LiquidFillView(context: Context) : View(context) {
+    private var targetLevel = 0f
+    private var currentLevel = 0f
+    private var velocity = 0f
+
+    private var sloshEnergy = 0f
+    private var sloshPhase = 0f
+    private var sloshTilt = 0f
+
+    private var lastTime = 0L
+    private var isRunning = false
+
+    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x66141414.toInt()
+        style = Paint.Style.FILL
+    }
+
+    private val frontPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+
+    private val backPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x80FF9CBB.toInt()
+        style = Paint.Style.FILL
+    }
+
+    private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x33FFFFFF
+        style = Paint.Style.STROKE
+        strokeWidth = resources.displayMetrics.density * 1.5f
+    }
+
+    private val bubblePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x44FFFFFF
+        style = Paint.Style.FILL
+    }
+
+    private val clipPath = Path()
+    private val frontWavePath = Path()
+    private val backWavePath = Path()
+
+    private val bubble1X = resources.displayMetrics.density * 11f
+    private val bubble2X = resources.displayMetrics.density * 23f
+    private var bubble1Y = 0f
+    private var bubble2Y = 0f
+
+    private val pxWidth = (34f * resources.displayMetrics.density).toInt()
+    private val pxHeight = (174f * resources.displayMetrics.density).toInt()
+
+    init {
+        val minW = pxWidth
+        val minH = pxHeight
+        setMinimumWidth(minW)
+        setMinimumHeight(minH)
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        setMeasuredDimension(
+            resolveSize(pxWidth, widthMeasureSpec),
+            resolveSize(pxHeight, heightMeasureSpec)
+        )
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        val radius = w / 2f
+        clipPath.reset()
+        clipPath.addRoundRect(0f, 0f, w.toFloat(), h.toFloat(), radius, radius, Path.Direction.CW)
+
+        val frontShader = LinearGradient(
+            0f, 0f, 0f, h.toFloat(),
+            0xF2FF7AA2.toInt(), 0xE6E0567F.toInt(),
+            Shader.TileMode.CLAMP
+        )
+        frontPaint.shader = frontShader
+        bubble1Y = h * 0.8f
+        bubble2Y = h * 0.5f
+    }
+
+    private val dp = resources.displayMetrics.density
+    private val surfacePath = Path()
+    private var clock = 0f
+
+    fun setLevel(value: Float) {
+        val clamped = value.coerceIn(0f, 1f)
+        if (clamped != targetLevel) {
+            val delta = clamped - targetLevel
+            targetLevel = clamped
+            sloshEnergy = (sloshEnergy + kotlin.math.abs(delta) * 60f * dp).coerceAtMost(5f * dp)
+            sloshTilt = (sloshTilt + delta * 1.5f).coerceIn(-0.3f, 0.3f)
+            startAnimating()
+        }
+    }
+
+    private fun startAnimating() {
+        if (!isRunning && isShown) {
+            isRunning = true
+            lastTime = SystemClock.uptimeMillis()
+        }
+        postInvalidateOnAnimation()
+    }
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        isRunning = false
+        if (isVisible) startAnimating()
+    }
+
+    private fun step() {
+        val now = SystemClock.uptimeMillis()
+        val dt = ((now - lastTime) * 0.001f).coerceIn(0f, 0.032f)
+        lastTime = now
+        clock += dt
+        velocity += (-140f * (currentLevel - targetLevel) - 14f * velocity) * dt
+        currentLevel += velocity * dt
+        sloshEnergy *= (1f - dt * 2.5f)
+        sloshTilt *= (1f - dt * 2.5f)
+        sloshPhase += dt * 6f
+        bubble1Y -= 20f * dp * dt
+        bubble2Y -= 24f * dp * dt
+    }
+
+    private fun waveY(x: Float, amp: Float, speed: Float, shift: Float): Float {
+        val xd = x / dp
+        return sin(xd * 0.18f + clock * speed + shift) * amp +
+            cos(xd * 0.11f - clock * speed * 0.7f) * amp * 0.5f +
+            (x - width / 2f) * sloshTilt * sin(sloshPhase)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val radius = w / 2f
+        if (isRunning) step()
+        canvas.drawRoundRect(0f, 0f, w, h, radius, radius, trackPaint)
+
+        if (currentLevel > 0.005f) {
+            canvas.save()
+            canvas.clipPath(clipPath)
+            val fillTop = h * (1f - currentLevel.coerceAtMost(1f))
+            // A small resting ripple plus the slosh; both fade out near empty and full.
+            val edge = (4f * currentLevel * (1f - currentLevel)).coerceIn(0f, 1f)
+            val amp = (dp + sloshEnergy) * edge
+
+            backWavePath.reset()
+            frontWavePath.reset()
+            surfacePath.reset()
+            backWavePath.moveTo(0f, h)
+            frontWavePath.moveTo(0f, h)
+            var x = 0f
+            while (x <= w + 4f) {
+                backWavePath.lineTo(x, fillTop + waveY(x, amp, -3f, 1.9f) - amp * 0.6f)
+                val y = fillTop + waveY(x, amp, 4f, 0f)
+                frontWavePath.lineTo(x, y)
+                if (x == 0f) surfacePath.moveTo(x, y) else surfacePath.lineTo(x, y)
+                x += 4f
+            }
+            backWavePath.lineTo(w, h)
+            backWavePath.close()
+            frontWavePath.lineTo(w, h)
+            frontWavePath.close()
+            canvas.drawPath(backWavePath, backPaint)
+            canvas.drawPath(frontWavePath, frontPaint)
+            canvas.drawPath(surfacePath, highlightPaint)
+
+            if (bubble1Y < fillTop) bubble1Y = h * 0.95f
+            if (bubble2Y < fillTop) bubble2Y = h * 0.95f
+            canvas.drawCircle(bubble1X, bubble1Y, 2f * dp, bubblePaint)
+            canvas.drawCircle(bubble2X, bubble2Y, 1.5f * dp, bubblePaint)
+            canvas.restore()
+        }
+
+        // Keeps rippling only while the pill is on screen.
+        if (isRunning && isShown) postInvalidateOnAnimation() else isRunning = false
+    }
+}
+''',
+    "app/src/main/java/com/onni/browser/ClearGlass.kt": r'''/**
+ * File: app/src/main/java/com/onni/browser/ClearGlass.kt
+ * Project: Onni Browser (com.onni.browser)
+ */
+package com.onni.browser
+
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.ColorFilter
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.LinearGradient
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.drawable.Drawable
+import android.view.View
+
+object ClearGlass {
+    fun panel(host: View, source: View): Drawable {
+        val srcWidth = source.width
+        val srcHeight = source.height
+        if (srcWidth <= 0 || srcHeight <= 0) {
+            return FallbackDrawable()
+        }
+
+        val scaledWidth = (srcWidth / 6).coerceAtLeast(1)
+        val scaledHeight = (srcHeight / 6).coerceAtLeast(1)
+
+        val blurredBitmap: Bitmap? = try {
+            val bmp = Bitmap.createBitmap(scaledWidth, scaledHeight, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            canvas.scale(1f / 6f, 1f / 6f)
+            source.draw(canvas)
+            GlassBlurHelper.lightStackBlur(bmp, 10)
+        } catch (_: Throwable) {
+            null
+        }
+
+        if (blurredBitmap == null) {
+            return FallbackDrawable()
+        }
+
+        return GlassPanelDrawable(host, source, blurredBitmap)
+    }
+
+    private class FallbackDrawable : Drawable() {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xE6202024.toInt()
+            style = Paint.Style.FILL
+        }
+        private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+        }
+        private val fillRect = RectF()
+        private val borderRect = RectF()
+
+        override fun onBoundsChange(bounds: Rect) {
+            super.onBoundsChange(bounds)
+            fillRect.set(bounds)
+            val density = android.content.res.Resources.getSystem().displayMetrics.density
+            val stroke = 1f * density
+            borderPaint.strokeWidth = stroke
+            val inset = stroke / 2f
+            borderRect.set(bounds.left + inset, bounds.top + inset, bounds.right - inset, bounds.bottom - inset)
+            borderPaint.shader = LinearGradient(
+                borderRect.left, borderRect.top, borderRect.left, borderRect.bottom,
+                0x80FFFFFF.toInt(), 0x4DFFFFFF.toInt(), Shader.TileMode.CLAMP
+            )
+        }
+
+        override fun draw(canvas: Canvas) {
+            val density = android.content.res.Resources.getSystem().displayMetrics.density
+            val corner = 18f * density
+            canvas.drawRoundRect(fillRect, corner, corner, paint)
+            canvas.drawRoundRect(borderRect, corner, corner, borderPaint)
+        }
+
+        override fun setAlpha(alpha: Int) {}
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            paint.colorFilter = colorFilter
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
+
+    private class GlassPanelDrawable(
+        private val host: View,
+        private val source: View,
+        private val bitmap: Bitmap
+    ) : Drawable() {
+
+        private val bitmapShader = BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        private val matrix = Matrix()
+
+        private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = bitmapShader
+            val cm = ColorMatrix().apply { setSaturation(1.3f) }
+            colorFilter = ColorMatrixColorFilter(cm)
+        }
+
+        private val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = computeTintColor(bitmap)
+        }
+
+        private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+
+        private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+        }
+
+        private val fillRect = RectF()
+        private val borderRect = RectF()
+
+        override fun onBoundsChange(bounds: Rect) {
+            super.onBoundsChange(bounds)
+            fillRect.set(bounds)
+
+            val density = host.resources.displayMetrics.density
+            val stroke = 1f * density
+            borderPaint.strokeWidth = stroke
+            val inset = stroke / 2f
+            borderRect.set(bounds.left + inset, bounds.top + inset, bounds.right - inset, bounds.bottom - inset)
+
+            sheenPaint.shader = LinearGradient(
+                bounds.left.toFloat(), bounds.top.toFloat(),
+                bounds.left.toFloat(), bounds.bottom.toFloat(),
+                0x1AFFFFFF.toInt(), 0x00FFFFFF.toInt(),
+                Shader.TileMode.CLAMP
+            )
+
+            borderPaint.shader = LinearGradient(
+                borderRect.left, borderRect.top,
+                borderRect.left, borderRect.bottom,
+                0x80FFFFFF.toInt(), 0x4DFFFFFF.toInt(),
+                Shader.TileMode.CLAMP
+            )
+        }
+
+        override fun draw(canvas: Canvas) {
+            var current: View? = host
+            var ox = 0f
+            var oy = 0f
+            while (current != null && current != source) {
+                ox += current.left.toFloat() - current.scrollX.toFloat()
+                oy += current.top.toFloat() - current.scrollY.toFloat()
+                val parent = current.parent
+                current = if (parent is View) parent else null
+            }
+
+            val scaleX = source.width.toFloat() / bitmap.width.toFloat()
+            val scaleY = source.height.toFloat() / bitmap.height.toFloat()
+
+            matrix.setScale(scaleX, scaleY)
+            matrix.postTranslate(-ox, -oy)
+            bitmapShader.setLocalMatrix(matrix)
+
+            val density = host.resources.displayMetrics.density
+            val corner = 18f * density
+
+            canvas.drawRoundRect(fillRect, corner, corner, bitmapPaint)
+            canvas.drawRoundRect(fillRect, corner, corner, tintPaint)
+            canvas.drawRoundRect(fillRect, corner, corner, sheenPaint)
+            canvas.drawRoundRect(borderRect, corner, corner, borderPaint)
+        }
+
+        override fun setAlpha(alpha: Int) {}
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            bitmapPaint.colorFilter = colorFilter
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+
+        private fun computeTintColor(bmp: Bitmap): Int {
+            val w = bmp.width
+            val h = bmp.height
+            var totalLuma = 0.0
+            var samples = 0
+            val stepX = (w / 4).coerceAtLeast(1)
+            val stepY = (h / 4).coerceAtLeast(1)
+            for (y in 0 until h step stepY) {
+                for (x in 0 until w step stepX) {
+                    val pixel = bmp.getPixel(x, y)
+                    val r = (pixel ushr 16) and 0xFF
+                    val g = (pixel ushr 8) and 0xFF
+                    val b = pixel and 0xFF
+                    totalLuma += (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
+                    samples++
+                }
+            }
+            val avgLuma = if (samples > 0) totalLuma / samples else 0.0
+            return if (avgLuma > 0.55) 0x99202024.toInt() else 0x52303034.toInt()
+        }
+    }
+}
+''',
+    "app/src/main/res/drawable/ic_ctx_open.xml": r'''<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M19,19H5V5h7V3H5C3.89,3 3,3.9 3,5v14c0,1.1 0.89,2 2,2h14c1.1,0 2,-0.9 2,-2v-7h-2V19zM14,3v2h3.59l-9.83,9.83 1.41,1.41L19,6.41V10h2V3H14z"/>
+</vector>
+''',
+    "app/src/main/res/drawable/ic_ctx_new_tab.xml": r'''<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M19,3H5C3.89,3 3,3.89 3,5v14c0,1.1 0.89,2 2,2h14c1.1,0 2,-0.9 2,-2V5C21,3.89 20.1,3 19,3zM19,19H5V5h14V19zM11,7h2v4h4v2h-4v4h-2v-4H7v-2h4V7z"/>
+</vector>
+''',
+    "app/src/main/res/drawable/ic_ctx_background.xml": r'''<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M3,5v14c0,1.1 0.89,2 2,2h14v-2H5V5H3zM19,1H9C7.89,1 7,1.89 7,3v12c0,1.1 0.89,2 2,2h10c1.1,0 2,-0.9 2,-2V3C21,1.89 20.1,1 19,1zM19,15H9V3h10V15z"/>
+</vector>
+''',
+    "app/src/main/res/drawable/ic_ctx_link.xml": r'''<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M3.9,12c0,-1.71 1.39,-3.1 3.1,-3.1h4V7H7c-2.76,0 -5,2.24 -5,5s2.24,5 5,5h4v-1.9H7C5.29,15.1 3.9,13.71 3.9,12zM8,13h8v-2H8V13zM17,7h-4v1.9h4c1.71,0 3.1,1.39 3.1,3.1s-1.39,3.1 -3.1,3.1h-4V17h4c2.76,0 5,-2.24 5,-5s-2.24,-5 -5,-5z"/>
+</vector>
+''',
+    "app/src/main/res/drawable/ic_ctx_text.xml": r'''<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M14,2H6C4.9,2 4,2.9 4,4v16c0,1.1 0.89,2 1.99,2H18c1.1,0 2,-0.9 2,-2V8L14,2zM18,20H6V4h7v5h5V20zM8,15h8v2H8V15zM8,11h8v2H8V11z"/>
+</vector>
+''',
+    "app/src/main/res/drawable/ic_ctx_download.xml": r'''<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M19,9h-4V3H9v6H5l7,7 7,-7zM5,18v2h14v-2H5z"/>
+</vector>
+''',
+    "app/src/main/res/drawable/ic_ctx_image.xml": r'''<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M19,3H5C3.9,3 3,3.9 3,5v14c0,1.1 0.9,2 2,2h14c1.1,0 2,-0.9 2,-2V5C21,3.9 20.1,3 19,3zM19,19H5V5h14V19zM13.96,12.29l-2.75,3.54 -1.96,-2.36L6.5,17h11L13.96,12.29z"/>
+</vector>
+''',
+    "app/src/main/res/drawable/ic_ctx_copy.xml": r'''<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M16,1H4C2.9,1 2,1.9 2,3v14h2V3h12V1zM19,5H8C6.9,5 6,5.9 6,7v14c0,1.1 0.9,2 2,2h11c1.1,0 2,-0.9 2,-2V7C21,5.9 20.1,5 19,5zM19,21H8V7h11V21z"/>
+</vector>
+''',
+    "app/src/main/res/drawable/ic_ctx_share.xml": r'''<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M18,16c-0.79,0 -1.5,0.31 -2.03,0.81L8.91,12.7C8.96,12.47 9,12.24 9,12c0,-0.24 -0.04,-0.47 -0.09,-0.7l7.05,-4.11C16.49,7.69 17.21,8 18,8c1.66,0 3,-1.34 3,-3s-1.34,-3 -3,-3 -3,1.34 -3,3c0,0.24 0.04,0.47 0.09,0.7L8.04,9.81C7.51,9.31 6.8,9 6,9c-1.66,0 -3,1.34 -3,3s1.34,3 3,3c0.8,0 1.51,-0.31 2.04,-0.81l7.05,4.12c-0.05,0.21 -0.09,0.43 -0.09,0.69 0,1.66 1.34,3 3,3s3,-1.34 3,-3 -1.34,-3 -3,-3zM18,4c0.55,0 1,0.45 1,1s-0.45,1 -1,1 -1,-0.45 -1,-1 0.45,-1 1,-1zM6,13c-0.55,0 -1,-0.45 -1,-1s0.45,-1 1,-1 1,0.45 1,1 -0.45,1 -1,1zM18,20c-0.55,0 -1,-0.45 -1,-1s0.45,-1 1,-1 1,0.45 1,1 -0.45,1 -1,1z"/>
+</vector>
+''',
+    "app/src/main/res/drawable/ic_ctx_search.xml": r'''<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M15.5,14h-0.79l-0.28,-0.27C15.41,12.59 16,11.11 16,9.5 16,5.91 13.09,3 9.5,3S3,5.91 3,9.5 5.91,16 9.5,16c1.61,0 3.09,-0.59 4.23,-1.57l0.27,0.28v0.79l5,4.99L20.49,19l-4.99,-5zM9.5,14C7.01,14 5,11.99 5,9.5S7.01,5 9.5,5 14,7.01 14,9.5 11.99,14 9.5,14z"/>
+</vector>
 ''',
     "app/src/main/res/interpolator/glass_overshoot.xml": r'''<?xml version="1.0" encoding="utf-8"?>
 <overshootInterpolator xmlns:android="http://schemas.android.com/apk/res/android" android:tension="1.2" />
@@ -5180,7 +5670,6 @@ class OnniVideoPlayerOverlay(
     }
     private val handler = Handler(Looper.getMainLooper())
     private val pinkAccent = Color.parseColor("#FF6B9E")
-    private val sliderPinkFillColor = Color.parseColor("#E85D88")
     private val speedPresets = floatArrayOf(0.5f, 1.0f, 1.25f, 1.5f, 2.0f)
     private val aspectModes = arrayOf("Fit" to "contain", "Fill" to "cover", "Stretch" to "fill")
     private var aspectIndex = 0
@@ -5348,10 +5837,10 @@ class OnniVideoPlayerOverlay(
     private val seek3dBass: SeekBar
 
     private val brightnessPill: FrameLayout
-    private val brightnessFill: View
+    private val brightnessFill: LiquidFillView
     private val volumePill: FrameLayout
-    private val volumeFill: View
-    private val ivVolumeIcon: ImageView
+    private val volumeFill: LiquidFillView
+    private val tvVolumeIcon: TextView
 
     // YouTube-style minimal floating double-tap skip indicators
     private val leftSkipIndicator: FrameLayout
@@ -5361,8 +5850,7 @@ class OnniVideoPlayerOverlay(
     private val tvLeftChevron: TextView
     private val tvRightChevron: TextView
 
-    private val sliderTrackWidthPx = (34 * density).toInt()
-    private val sliderTrackHeightPx = (124 * density).toInt()
+    private val sliderTrackHeightPx = (118 * density).toInt()
 
     private val syncRunnable = object : Runnable {
         override fun run() {
@@ -5371,97 +5859,6 @@ class OnniVideoPlayerOverlay(
             maybeCaptureCleanVideoFrame()
             maybeSavePeriodicVideoHistory()
             handler.postDelayed(this, 100L)
-        }
-    }
-
-    private fun buildSliderCapsuleBg(): GradientDrawable {
-        return GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 22f * density
-            setColor(Color.parseColor("#CC14161D"))
-            setStroke((1.0f * density).toInt().coerceAtLeast(1), Color.parseColor("#26FFFFFF"))
-        }
-    }
-
-    private fun buildSunIconDrawable(sizePx: Int): android.graphics.drawable.Drawable {
-        return object : android.graphics.drawable.Drawable() {
-            private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.WHITE
-                style = Paint.Style.FILL
-            }
-            private val strokeP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.WHITE
-                style = Paint.Style.STROKE
-                strokeWidth = sizePx * 0.09f
-                strokeCap = Paint.Cap.ROUND
-            }
-            override fun getIntrinsicWidth(): Int = sizePx
-            override fun getIntrinsicHeight(): Int = sizePx
-            override fun draw(canvas: Canvas) {
-                val b = bounds
-                val cx = b.exactCenterX()
-                val cy = b.exactCenterY()
-                val s = minOf(b.width(), b.height()).toFloat()
-                canvas.drawCircle(cx, cy, s * 0.21f, p)
-                val rIn = s * 0.31f
-                val rOut = s * 0.43f
-                for (i in 0 until 8) {
-                    val ang = Math.toRadians(i * 45.0)
-                    val dx = Math.cos(ang).toFloat()
-                    val dy = Math.sin(ang).toFloat()
-                    canvas.drawLine(cx + dx * rIn, cy + dy * rIn, cx + dx * rOut, cy + dy * rOut, strokeP)
-                }
-            }
-            override fun setAlpha(alpha: Int) { p.alpha = alpha; strokeP.alpha = alpha }
-            override fun setColorFilter(cf: android.graphics.ColorFilter?) { p.colorFilter = cf; strokeP.colorFilter = cf }
-            @Deprecated("Deprecated in Java")
-            override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
-        }
-    }
-
-    private fun buildSpeakerIconDrawable(sizePx: Int): android.graphics.drawable.Drawable {
-        return object : android.graphics.drawable.Drawable() {
-            private val fillP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.WHITE
-                style = Paint.Style.FILL
-            }
-            private val strokeP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.WHITE
-                style = Paint.Style.STROKE
-                strokeWidth = sizePx * 0.085f
-                strokeCap = Paint.Cap.ROUND
-            }
-            private val bodyPath = Path()
-            private val arcRect = RectF()
-            override fun getIntrinsicWidth(): Int = sizePx
-            override fun getIntrinsicHeight(): Int = sizePx
-            override fun draw(canvas: Canvas) {
-                val b = bounds
-                val ox = b.left.toFloat()
-                val oy = b.top.toFloat()
-                val s = minOf(b.width(), b.height()).toFloat()
-                bodyPath.reset()
-                bodyPath.moveTo(ox + s * 0.14f, oy + s * 0.36f)
-                bodyPath.lineTo(ox + s * 0.30f, oy + s * 0.36f)
-                bodyPath.lineTo(ox + s * 0.50f, oy + s * 0.19f)
-                bodyPath.lineTo(ox + s * 0.50f, oy + s * 0.81f)
-                bodyPath.lineTo(ox + s * 0.30f, oy + s * 0.64f)
-                bodyPath.lineTo(ox + s * 0.14f, oy + s * 0.64f)
-                bodyPath.close()
-                canvas.drawPath(bodyPath, fillP)
-                val cx = ox + s * 0.52f
-                val cy = oy + s * 0.50f
-                val r1 = s * 0.16f
-                arcRect.set(cx - r1, cy - r1, cx + r1, cy + r1)
-                canvas.drawArc(arcRect, -45f, 90f, false, strokeP)
-                val r2 = s * 0.30f
-                arcRect.set(cx - r2, cy - r2, cx + r2, cy + r2)
-                canvas.drawArc(arcRect, -48f, 96f, false, strokeP)
-            }
-            override fun setAlpha(alpha: Int) { fillP.alpha = alpha; strokeP.alpha = alpha }
-            override fun setColorFilter(cf: android.graphics.ColorFilter?) { fillP.colorFilter = cf; strokeP.colorFilter = cf }
-            @Deprecated("Deprecated in Java")
-            override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
         }
     }
 
@@ -6054,82 +6451,42 @@ class OnniVideoPlayerOverlay(
         }
         addView(seekPreviewPill)
 
-        val sliderIconSizePx = (20 * density).toInt()
-
-        brightnessFill = View(activity).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 17f * density
-                setColor(sliderPinkFillColor)
-            }
-            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, sliderTrackHeightPx / 2, Gravity.BOTTOM)
-        }
-        val bTrack = FrameLayout(activity).apply {
-            addView(brightnessFill)
-            layoutParams = LinearLayout.LayoutParams(sliderTrackWidthPx, sliderTrackHeightPx).apply {
-                topMargin = (8 * density).toInt()
-                bottomMargin = (5 * density).toInt()
-            }
-        }
-        val ivBrightnessIcon = ImageView(activity).apply {
-            setImageDrawable(buildSunIconDrawable(sliderIconSizePx))
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            layoutParams = LinearLayout.LayoutParams(sliderIconSizePx, sliderIconSizePx)
-        }
-        val bInner = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
-            setPadding(0, (12 * density).toInt(), 0, 0)
-            addView(ivBrightnessIcon)
-            addView(bTrack)
+        brightnessFill = LiquidFillView(activity)
+        val tvBrightnessIcon = TextView(activity).apply {
+            text = "☀"
+            textSize = 17f
+            setTextColor(Color.WHITE)
+            setShadowLayer(4f, 0f, 1f, Color.parseColor("#99000000"))
         }
         brightnessPill = FrameLayout(activity).apply {
-            background = buildSliderCapsuleBg()
-            elevation = 8f * density
             visibility = View.VISIBLE
             alpha = 1f
-            addView(bInner, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-            layoutParams = LayoutParams((44 * density).toInt(), (176 * density).toInt(), Gravity.START or Gravity.CENTER_VERTICAL).apply {
-                marginStart = (20 * density).toInt()
+            addView(brightnessFill, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+            addView(tvBrightnessIcon, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+                topMargin = (7 * density).toInt()
+            })
+            layoutParams = LayoutParams((34 * density).toInt(), (174 * density).toInt(), Gravity.START or Gravity.CENTER_VERTICAL).apply {
+                marginStart = (26 * density).toInt()
             }
         }
         addView(brightnessPill)
 
-        volumeFill = View(activity).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 17f * density
-                setColor(sliderPinkFillColor)
-            }
-            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, sliderTrackHeightPx / 2, Gravity.BOTTOM)
-        }
-        ivVolumeIcon = ImageView(activity).apply {
-            setImageDrawable(buildSpeakerIconDrawable(sliderIconSizePx))
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            layoutParams = LinearLayout.LayoutParams(sliderIconSizePx, sliderIconSizePx)
-        }
-        val vTrack = FrameLayout(activity).apply {
-            addView(volumeFill)
-            layoutParams = LinearLayout.LayoutParams(sliderTrackWidthPx, sliderTrackHeightPx).apply {
-                topMargin = (8 * density).toInt()
-                bottomMargin = (5 * density).toInt()
-            }
-        }
-        val vInner = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
-            setPadding(0, (12 * density).toInt(), 0, 0)
-            addView(ivVolumeIcon)
-            addView(vTrack)
+        volumeFill = LiquidFillView(activity)
+        tvVolumeIcon = TextView(activity).apply {
+            text = "🔊"
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            setShadowLayer(4f, 0f, 1f, Color.parseColor("#99000000"))
         }
         volumePill = FrameLayout(activity).apply {
-            background = buildSliderCapsuleBg()
-            elevation = 8f * density
             visibility = View.VISIBLE
             alpha = 1f
-            addView(vInner, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-            layoutParams = LayoutParams((44 * density).toInt(), (176 * density).toInt(), Gravity.END or Gravity.CENTER_VERTICAL).apply {
-                marginEnd = (20 * density).toInt()
+            addView(volumeFill, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+            addView(tvVolumeIcon, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+                topMargin = (7 * density).toInt()
+            })
+            layoutParams = LayoutParams((34 * density).toInt(), (174 * density).toInt(), Gravity.END or Gravity.CENTER_VERTICAL).apply {
+                marginEnd = (26 * density).toInt()
             }
         }
         addView(volumePill)
@@ -6238,9 +6595,9 @@ class OnniVideoPlayerOverlay(
                     if (fromUser && videoDurationSec > 0.0) {
                         val targetSec = (progress / 1000.0) * videoDurationSec
                         tvCurrentTime.text = formatTimeShort(targetSec)
-                        videoCurrentSec = targetSec
-                        safeEvalJs("(function(){var v=${activeVideoJs()};if(v){v.currentTime=$targetSec;}})();")
-                        updateSubtitleCueForCurrentTime()
+                        if (isFilmstripVisible || seekBarFilmstripTriggered) {
+                            updateFilmstripScrub(targetSec, seekRealTime = true)
+                        }
                     }
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {
@@ -6253,7 +6610,10 @@ class OnniVideoPlayerOverlay(
                         val targetSec = (sb.progress / 1000.0) * videoDurationSec
                         seekVideoTo(targetSec)
                     }
-                    scheduleHideControls()
+                    // Sticky on release: if filmstrip is visible, keep it open and keep video paused
+                    if (!isFilmstripVisible) {
+                        scheduleHideControls()
+                    }
                 }
             })
             setOnTouchListener { v, event ->
@@ -6265,6 +6625,18 @@ class OnniVideoPlayerOverlay(
                         seekBarTouchDownY = event.y
                         seekBarFilmstripTriggered = false
                         handler.removeCallbacks(hideControlsRunnable)
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dy = event.y - seekBarTouchDownY
+                        if (!isFilmstripVisible && dy < -14f * density) {
+                            seekBarFilmstripTriggered = true
+                            val sec = if (videoDurationSec > 0.0) {
+                                (progress / 1000.0) * videoDurationSec
+                            } else {
+                                videoCurrentSec
+                            }
+                            showFilmstripScrubber(sec)
+                        }
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                         seekBarFilmstripTriggered = false
@@ -6800,6 +7172,7 @@ class OnniVideoPlayerOverlay(
                             } catch (_: Exception) {
                             }
                             updateVerticalFill(volumeFill, newV)
+                            tvVolumeIcon.text = if (newV <= 0.025f) "🔇" else "🔊"
                             showPill(volumePill)
                         }
                         DragMode.SEEK -> {
@@ -6877,6 +7250,7 @@ class OnniVideoPlayerOverlay(
         }
         updateVerticalFill(brightnessFill, currentBrightness)
         updateVerticalFill(volumeFill, currentVolume)
+        tvVolumeIcon.text = if (currentVolume <= 0.025f) "🔇" else "🔊"
     }
 
     // --- YouTube Sticky Pull-Up Filmstrip Frame Scrubber ---
@@ -8205,19 +8579,9 @@ class OnniVideoPlayerOverlay(
         }
     }
 
-    private fun updateVerticalFill(fillView: View, fraction: Float) {
+    private fun updateVerticalFill(fillView: LiquidFillView, fraction: Float) {
         val clamped = fraction.coerceIn(0f, 1f)
-        if (clamped <= 0.01f) {
-            fillView.visibility = View.GONE
-            val lp = fillView.layoutParams
-            lp.height = 0
-            fillView.layoutParams = lp
-        } else {
-            fillView.visibility = View.VISIBLE
-            val lp = fillView.layoutParams
-            lp.height = (sliderTrackHeightPx * clamped).roundToInt().coerceAtLeast(1)
-            fillView.layoutParams = lp
-        }
+        fillView.setLevel(if (clamped <= 0.025f) 0f else clamped)
     }
 
     private fun applyZoomAndPan() {
@@ -8280,14 +8644,13 @@ class OnniVideoPlayerOverlay(
             volumePill.visibility = if (pill === volumePill) View.VISIBLE else View.GONE
         }
         seekPreviewPill.visibility = if (pill === seekPreviewPill) View.VISIBLE else View.GONE
-        pill.animate().cancel()
         pill.alpha = 1f
         handler.removeCallbacks(hideAdjustPillRunnable)
     }
 
     private fun scheduleHideAdjustPills() {
         handler.removeCallbacks(hideAdjustPillRunnable)
-        handler.postDelayed(hideAdjustPillRunnable, 600L)
+        handler.postDelayed(hideAdjustPillRunnable, 550L)
     }
 
     private fun restoreBaseSpeed() {
@@ -11358,152 +11721,187 @@ object DialogsAndScreens {
 
     fun showLongPressContextSheet(activity: MainActivity, targetUrl: String) {
         val density = activity.resources.displayMetrics.density
-        val backdrop = MenuGlass.capture(activity.getMainRootView())
+        fun dp(dpVal: Float): Int = (dpVal * density + 0.5f).toInt()
 
-        val card = ConstraintLayout(activity).apply {
-            id = View.generateViewId()
-            layoutParams = FrameLayout.LayoutParams(
-                (300f * density + 0.5f).toInt(),
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER
-            )
-            isClickable = true
-            isFocusable = true
-            elevation = 18f * density
-        }
-
-        val contentLinear = LinearLayout(activity).apply {
-            id = View.generateViewId()
-            orientation = LinearLayout.VERTICAL
-            val p = (12f * density + 0.5f).toInt()
-            setPadding(p, p, p, p)
-            background = MenuGlass.glass(this, activity.getMainRootView(), backdrop, 36f)
-            layoutParams = ConstraintLayout.LayoutParams(
-                ConstraintLayout.LayoutParams.MATCH_CONSTRAINT,
-                ConstraintLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topToTop = ConstraintLayout.LayoutParams.PARENT_ID
-                bottomToBottom = ConstraintLayout.LayoutParams.PARENT_ID
-                startToStart = ConstraintLayout.LayoutParams.PARENT_ID
-                endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
-            }
-        }
-
-        card.addView(contentLinear)
-
-        val isDataImage = targetUrl.trim().startsWith("data:image/")
-        val headerText = if (isDataImage) "Image Options" else targetUrl
-
-        val headerView = TextView(activity).apply {
-            text = headerText
-            maxLines = 2
-            ellipsize = TextUtils.TruncateAt.END
-            val hp = (12f * density + 0.5f).toInt()
-            val bp = (8f * density + 0.5f).toInt()
-            setPadding(hp, 0, hp, bp)
-            if (isDataImage) {
-                textSize = 15f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.WHITE)
-            } else {
-                textSize = 12f
-                setTextColor(0xFF4DD0E1.toInt())
-            }
-        }
-        contentLinear.addView(headerView)
-
-        fun createSection(): LinearLayout {
-            return LinearLayout(activity).apply {
-                orientation = LinearLayout.VERTICAL
-                val p = (4f * density + 0.5f).toInt()
-                setPadding(p, p, p, p)
-                background = MenuGlass.section(activity)
-            }
-        }
-
-        fun createRow(title: String, action: () -> Unit): TextView {
-            return TextView(activity).apply {
-                text = title
-                textSize = 14f
-                setTextColor(Color.WHITE)
+        fun createRow(iconResId: Int, labelText: String, action: () -> Unit): View {
+            val row = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                val hp = (14f * density + 0.5f).toInt()
-                setPadding(hp, 0, hp, 0)
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    (42f * density + 0.5f).toInt()
-                )
-                background = MenuGlass.rowPress(activity)
                 isClickable = true
                 isFocusable = true
+                background = MenuGlass.rowPress(activity)
+                setPadding(dp(18f), 0, dp(18f), 0)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    dp(44f)
+                )
                 setOnClickListener {
                     activity.dismissGlassOverlay { action() }
                 }
             }
+
+            val iconView = android.widget.ImageView(activity).apply {
+                setImageResource(iconResId)
+                scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
+                layoutParams = LinearLayout.LayoutParams(dp(21f), dp(21f)).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+            }
+            row.addView(iconView)
+
+            val labelView = TextView(activity).apply {
+                text = labelText
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                setTextColor(Color.WHITE)
+                setSingleLine()
+                ellipsize = TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(
+                    0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    1f
+                ).apply {
+                    marginStart = dp(18f)
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+            }
+            row.addView(labelView)
+
+            return row
         }
 
-        val scrollContainer = LinearLayout(activity).apply {
+        fun createDivider(): View {
+            return View(activity).apply {
+                setBackgroundColor(0x33FFFFFF.toInt())
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    dp(1f)
+                ).apply {
+                    topMargin = dp(6f)
+                    bottomMargin = dp(6f)
+                }
+            }
+        }
+
+        val scrollContent = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
         }
 
-        val s1 = createSection().apply {
-            addView(createRow("Open") { activity.loadUrlInCurrentTab(targetUrl) })
-            addView(createRow("Open in new tab") {
-                activity.createNewTab(targetUrl, isPrivate = false, switchTo = false)
-                Toast.makeText(activity, "Opened in background tab", Toast.LENGTH_SHORT).show()
-            })
-            addView(createRow("Open in background tab") {
-                activity.createNewTab(targetUrl, isPrivate = false, switchTo = false)
-                Toast.makeText(activity, "Opened in background tab", Toast.LENGTH_SHORT).show()
-            })
-            addView(createRow("Open in new private tab") {
-                activity.createNewTab(targetUrl, isPrivate = true, switchTo = true)
-            })
-        }
-        scrollContainer.addView(s1)
+        scrollContent.addView(createRow(com.onni.browser.R.drawable.ic_ctx_open, "Open") {
+            activity.loadUrlInCurrentTab(targetUrl)
+        })
+        scrollContent.addView(createRow(com.onni.browser.R.drawable.ic_ctx_new_tab, "Open in new tab") {
+            activity.createNewTab(targetUrl, isPrivate = false, switchTo = false)
+            Toast.makeText(activity, "Opened in background tab", Toast.LENGTH_SHORT).show()
+        })
+        scrollContent.addView(createRow(com.onni.browser.R.drawable.ic_ctx_background, "Open in background tab") {
+            activity.createNewTab(targetUrl, isPrivate = false, switchTo = false)
+            Toast.makeText(activity, "Opened in background tab", Toast.LENGTH_SHORT).show()
+        })
+        scrollContent.addView(createRow(com.onni.browser.R.drawable.ic_incognito, "Open in new private tab") {
+            activity.createNewTab(targetUrl, isPrivate = true, switchTo = true)
+        })
 
-        val gap8 = (8f * density + 0.5f).toInt()
+        scrollContent.addView(createDivider())
 
-        val s2 = createSection().apply {
-            addView(createRow("Copy link") { activity.copyToClipboard("Link", targetUrl) })
-            addView(createRow("Copy link text") { activity.copyToClipboard("Link text", targetUrl) })
-        }
-        val s2Lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = gap8
-        }
-        scrollContainer.addView(s2, s2Lp)
+        scrollContent.addView(createRow(com.onni.browser.R.drawable.ic_ctx_link, "Copy link") {
+            activity.copyToClipboard("Link", targetUrl)
+        })
+        scrollContent.addView(createRow(com.onni.browser.R.drawable.ic_ctx_text, "Copy link text") {
+            activity.copyToClipboard("Link text", targetUrl)
+        })
 
-        val s3 = createSection().apply {
-            addView(createRow("Download image") { activity.downloadUrl(targetUrl) })
-            addView(createRow("Show image") { activity.loadUrlInCurrentTab(targetUrl) })
-            addView(createRow("Copy image") { activity.copyToClipboard("Image", targetUrl) })
-            addView(createRow("Share image") { activity.shareText(targetUrl) })
-            addView(createRow("Search image") {
-                val encoded = java.net.URLEncoder.encode(targetUrl, "UTF-8")
-                activity.createNewTab("https://google.com$encoded", isPrivate = false, switchTo = true)
-            })
-        }
-        val s3Lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = gap8
-        }
-        scrollContainer.addView(s3, s3Lp)
+        scrollContent.addView(createDivider())
 
-        val scrollView = android.widget.ScrollView(activity)
-        scrollView.addView(scrollContainer, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        scrollContent.addView(createRow(com.onni.browser.R.drawable.ic_ctx_download, "Download image") {
+            activity.downloadUrl(targetUrl)
+        })
+        scrollContent.addView(createRow(com.onni.browser.R.drawable.ic_ctx_image, "Show image") {
+            activity.loadUrlInCurrentTab(targetUrl)
+        })
+        scrollContent.addView(createRow(com.onni.browser.R.drawable.ic_ctx_copy, "Copy image") {
+            activity.copyToClipboard("Image", targetUrl)
+        })
+        scrollContent.addView(createRow(com.onni.browser.R.drawable.ic_ctx_share, "Share image") {
+            activity.shareText(targetUrl)
+        })
+        scrollContent.addView(createRow(com.onni.browser.R.drawable.ic_ctx_search, "Search image") {
+            val encoded = try {
+                java.net.URLEncoder.encode(targetUrl, "UTF-8")
+            } catch (_: Exception) {
+                targetUrl
+            }
+            activity.createNewTab("https://google.com" + encoded, isPrivate = false, switchTo = true)
+        })
 
-        val exactWidthPx = (276f * density + 0.5f).toInt()
-        val widthSpec = View.MeasureSpec.makeMeasureSpec(exactWidthPx, View.MeasureSpec.EXACTLY)
+        val widthSpec = View.MeasureSpec.makeMeasureSpec(dp(290f), View.MeasureSpec.EXACTLY)
         val heightSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-        scrollContainer.measure(widthSpec, heightSpec)
-        val measuredH = scrollContainer.measuredHeight
+        scrollContent.measure(widthSpec, heightSpec)
+        val measuredHeight = scrollContent.measuredHeight
 
         val screenHeightPx = activity.resources.displayMetrics.heightPixels
-        val maxCap = maxOf((120f * density + 0.5f).toInt(), screenHeightPx - (190f * density + 0.5f).toInt())
+        val maxHeightPx = (screenHeightPx - dp(200f)).coerceAtLeast(dp(120f))
 
-        val svHeight = if (measuredH > maxCap) maxCap else ViewGroup.LayoutParams.WRAP_CONTENT
-        scrollView.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, svHeight)
+        val scrollView = android.widget.ScrollView(activity).apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            val scrollHeight = if (measuredHeight > maxHeightPx) maxHeightPx else ViewGroup.LayoutParams.WRAP_CONTENT
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                scrollHeight
+            )
+            addView(scrollContent)
+        }
 
-        contentLinear.addView(scrollView)
+        val card = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = FrameLayout.LayoutParams(dp(290f), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+            isClickable = true
+            isFocusable = true
+            setPadding(0, dp(8f), 0, dp(8f))
+        }
+
+        val handle = View(activity).apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = dp(2f).toFloat()
+                setColor(0x80FFFFFF.toInt())
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(40f), dp(4f)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = dp(4f)
+                bottomMargin = dp(8f)
+            }
+        }
+        card.addView(handle)
+
+        val isImageData = targetUrl.trim().startsWith("data:image/")
+        val headerTv = TextView(activity).apply {
+            text = if (isImageData) "Image Options" else targetUrl
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            if (isImageData) {
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15f)
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+            } else {
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
+                typeface = Typeface.DEFAULT
+                setTextColor(0xB3FFFFFF.toInt())
+            }
+            setPadding(dp(18f), dp(8f), dp(18f), dp(8f))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        card.addView(headerTv)
+        card.addView(scrollView)
+
+        card.background = ClearGlass.panel(card, activity.getMainRootView())
 
         activity.showGlassOverlay(card, fromBottomCapsule = false)
     }
