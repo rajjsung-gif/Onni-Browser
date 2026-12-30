@@ -4821,35 +4821,25 @@ class FrostedGlassView @JvmOverloads constructor(
 }
 ''',
 
-    "app/src/main/java/com/onni/browser/PrismGlowSearchContainer.kt": r'''/**
- * File: app/src/main/java/com/onni/browser/PrismGlowSearchContainer.kt
- * Project: Onni Browser (com.onni.browser)
- * Purpose: Dispersive-glass neon ring around the search pill: broken spectral
- *          glints, a breathing white hotspot and a soft bloom. Colours are laid
- *          out by distance along the pill, so the light travels at an even pace
- *          on the long edges and the round ends alike. Seamless 6s loop.
- */
-package com.onni.browser
+    "app/src/main/java/com/onni/browser/PrismGlowSearchContainer.kt": r'''package com.onni.browser
 
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
-import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.PathMeasure
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.SweepGradient
 import android.os.Build
 import android.util.AttributeSet
+import android.view.View
 import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
 import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.atan2
-import kotlin.math.exp
-import kotlin.math.floor
+import kotlin.math.cos
 import kotlin.math.sin
 
 class PrismGlowSearchContainer @JvmOverloads constructor(
@@ -4858,56 +4848,75 @@ class PrismGlowSearchContainer @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : FrameLayout(context, attrs, defStyleAttr) {
 
-    private val density = resources.displayMetrics.density
-    private val insetPx = 12f * density
-    private val rect = RectF()
-    private val outerRect = RectF()
+    private val dp = resources.displayMetrics.density
+    private val inset = 12f * dp
+    private val pillRect = RectF()
+    private val innerRect = RectF()
+    private val twistRect = RectF()
+    private val mat = Matrix()
+    private var radius = 0f
     private var phase = 0f
-
-    // Outline sampled once per size change: angle (for the sweep) + distance (for colour)
-    private val stopAt = FloatArray(SAMPLES + 1)
-    private val alongAt = FloatArray(SAMPLES + 1)
-    private val colors = IntArray(SAMPLES + 1)
 
     private val interiorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.argb(150, 18, 20, 28)
+        color = 0xC40B0D14.toInt()
     }
-    private val glassRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val outlineOuterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.1f * density
-        color = Color.parseColor("#2EFFFFFF")
+        strokeWidth = 0.85f * dp
+        color = 0x33FFFFFF
     }
-    private val outerRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val outlineInnerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1f * density
-        color = Color.parseColor("#17FFFFFF")
+        strokeWidth = 0.7f * dp
+        color = 0x1EC8EAFF
     }
-    private val bloomPaint = stroke(7f, 7f, 150)
-    private val haloPaint = stroke(3.6f, 2.6f, 215)
-    private val corePaint = stroke(1.7f, 0.5f, 255)
+    private val bloomPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 7.5f * dp
+        maskFilter = BlurMaskFilter(7f * dp, BlurMaskFilter.Blur.NORMAL)
+    }
+    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2.0f * dp
+        maskFilter = BlurMaskFilter(1.1f * dp, BlurMaskFilter.Blur.NORMAL)
+    }
+    private val twistPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.0f * dp
+    }
+    private val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 0.8f * dp
+    }
+    private val specPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.25f * dp
+        strokeCap = Paint.Cap.ROUND
+    }
 
-    private fun stroke(widthDp: Float, blurDp: Float, a: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = widthDp * density
-        alpha = a
-        maskFilter = BlurMaskFilter(blurDp * density, BlurMaskFilter.Blur.NORMAL)
-    }
+    private var gradA: SweepGradient? = null
+    private var gradB: SweepGradient? = null
+    private var gradC: SweepGradient? = null
+    private var specGrad: LinearGradient? = null
 
     private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = 6000L
+        duration = 24000L
         repeatCount = ValueAnimator.INFINITE
         interpolator = LinearInterpolator()
-        addUpdateListener { va ->
-            phase = va.animatedValue as Float
+        addUpdateListener {
+            phase = it.animatedValue as Float
             invalidate()
         }
     }
 
     init {
         setWillNotDraw(false)
-        // Blur masks on paths are hardware accelerated from Android 9
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) setLayerType(LAYER_TYPE_SOFTWARE, null)
+        val p = inset.toInt()
+        setPadding(p, p, p, p)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            setLayerType(LAYER_TYPE_SOFTWARE, null)
+        }
     }
 
     fun applyGlassInterior(color: Int) {
@@ -4917,134 +4926,334 @@ class PrismGlowSearchContainer @JvmOverloads constructor(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        rect.set(insetPx, insetPx, w - insetPx, h - insetPx)
-        outerRect.set(rect)
-        outerRect.inset(-3.5f * density, -3.5f * density)
-        if (rect.width() <= 0f || rect.height() <= 0f) return
-        buildSamples(w / 2f, h / 2f)
-    }
-
-    private fun buildSamples(cx: Float, cy: Float) {
-        val radius = rect.height() / 2f
-        val outline = Path().apply { addRoundRect(rect, radius, radius, Path.Direction.CW) }
-        val measure = PathMeasure(outline, false)
-        val length = measure.length
-        val pos = FloatArray(2)
-        val points = ArrayList<Pair<Float, Float>>(SAMPLES)
-        for (i in 0 until SAMPLES) {
-            val s = i / SAMPLES.toFloat()
-            measure.getPosTan(s * length, pos, null)
-            var turn = (atan2(pos[1] - cy, pos[0] - cx) / (2.0 * PI)).toFloat()
-            if (turn < 0f) turn += 1f
-            points.add(turn to s)
-        }
-        points.sortBy { it.first }
-        for (i in 0 until SAMPLES) {
-            stopAt[i] = points[i].first
-            alongAt[i] = points[i].second
-        }
-        stopAt[0] = 0f
-        stopAt[SAMPLES] = 1f
-        alongAt[SAMPLES] = alongAt[0]
-    }
-
-    /** Shortest distance between two positions on the closed outline (0..0.5). */
-    private fun gap(a: Float, b: Float): Float {
-        val d = abs(a - b) % 1f
-        return if (d > 0.5f) 1f - d else d
-    }
-
-    private fun bell(d: Float, width: Float) = exp(-(d * d) / (width * width))
-
-    private fun frac(v: Float) = v - floor(v)
-
-    private fun updateColors() {
-        val turn = (2.0 * PI).toFloat()
-        // Hotspot eases in and out on its way round; all terms loop seamlessly
-        val hot = frac(phase + 0.055f * sin(turn * phase * 2f))
-        val swell = 0.5f + 0.5f * sin(turn * phase * 2f - 1.2f)
-        val hotWidth = 0.028f + 0.05f * swell * swell
-
-        for (i in 0..SAMPLES) {
-            val s = alongAt[i]
-            var r = 0.07f
-            var g = 0.09f
-            var b = 0.20f
-            var a = 0.30f
-
-            fun add(at: Float, width: Float, cr: Float, cg: Float, cb: Float, power: Float) {
-                val v = bell(gap(s, frac(at)), width) * power
-                r += cr * v
-                g += cg * v
-                b += cb * v
-                a += v
-            }
-
-            // White-hot core, warm on the leading side and cool behind
-            add(hot, hotWidth, 1f, 0.98f, 0.94f, 0.75f + 0.45f * swell)
-            add(hot + hotWidth * 1.25f, 0.030f, 1f, 0.72f, 0.22f, 0.80f)
-            add(hot - hotWidth * 1.35f, 0.034f, 0.20f, 0.55f, 1f, 0.90f)
-
-            // Counter-lit prism group on the far side
-            val far = hot + 0.5f + 0.06f * sin(turn * phase)
-            add(far - 0.030f, 0.020f, 1f, 0.34f, 0.10f, 0.75f)
-            add(far, 0.015f, 1f, 0.95f, 0.80f, 0.85f)
-            add(far + 0.028f, 0.024f, 0.15f, 0.50f, 1f, 0.80f)
-
-            // Small flecks drifting the other way
-            add(0.18f - phase, 0.013f, 0.35f, 0.90f, 1f, 0.65f)
-            add(0.21f - phase, 0.011f, 1f, 0.30f, 0.50f, 0.55f)
-            add(0.71f - phase, 0.012f, 1f, 0.62f, 0.18f, 0.60f)
-            add(0.44f + phase * 2f, 0.010f, 0.72f, 0.55f, 1f, 0.50f)
-
-            val peak = maxOf(1f, r, g, b)
-            colors[i] = Color.argb(
-                (a.coerceIn(0f, 1f) * 255).toInt(),
-                (r / peak * 255).toInt(),
-                (g / peak * 255).toInt(),
-                (b / peak * 255).toInt()
-            )
-        }
-    }
-
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        if (!animator.isStarted) animator.start()
-    }
-
-    override fun onDetachedFromWindow() {
-        animator.cancel()
-        super.onDetachedFromWindow()
-    }
-
-    // Don't burn battery while the start page is hidden behind a web page
-    override fun onVisibilityAggregated(isVisible: Boolean) {
-        super.onVisibilityAggregated(isVisible)
-        if (isVisible) animator.resume() else animator.pause()
+        pillRect.set(inset, inset, w - inset, h - inset)
+        val g = 1.6f * dp
+        innerRect.set(pillRect.left + g, pillRect.top + g, pillRect.right - g, pillRect.bottom - g)
+        radius = pillRect.height() * 0.5f
+        val cx = pillRect.centerX()
+        val cy = pillRect.centerY()
+        gradA = SweepGradient(cx, cy, COLORS_A, STOPS_A)
+        gradB = SweepGradient(cx, cy, COLORS_B, STOPS_B)
+        gradC = SweepGradient(cx, cy, COLORS_C, STOPS_C)
+        specGrad = LinearGradient(
+            pillRect.left + radius * 0.65f, 0f, pillRect.right - radius * 0.65f, 0f,
+            SPEC_COLORS, SPEC_STOPS, Shader.TileMode.CLAMP
+        )
+        specPaint.shader = specGrad
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (rect.width() > 0f && rect.height() > 0f) {
-            val radius = rect.height() / 2f
-            updateColors()
-            val shader = SweepGradient(width / 2f, height / 2f, colors, stopAt)
-            bloomPaint.shader = shader
-            haloPaint.shader = shader
-            corePaint.shader = shader
+        if (pillRect.isEmpty) return
+        val gA = gradA ?: return
+        val gB = gradB ?: return
+        val gC = gradC ?: return
+        val cx = pillRect.centerX()
+        val cy = pillRect.centerY()
+        val t = phase * (2.0 * PI)
+        val angA = phase * 720f
+        val angB = -phase * 1080f + 135f
+        val angC = phase * 1800f + 250f
+        val pA = (0.76f + 0.24f * sin(t * 2.0)).toFloat()
+        val pB = (0.68f + 0.32f * sin(t * 3.0 + 1.3)).toFloat()
+        val pC = (0.52f + 0.48f * sin(t * 5.0 + 2.7)).toFloat()
 
-            canvas.drawRoundRect(rect, radius, radius, bloomPaint)
-            canvas.drawRoundRect(rect, radius, radius, interiorPaint)
-            val outerRadius = outerRect.height() / 2f
-            canvas.drawRoundRect(outerRect, outerRadius, outerRadius, outerRimPaint)
-            canvas.drawRoundRect(rect, radius, radius, glassRimPaint)
-            canvas.drawRoundRect(rect, radius, radius, haloPaint)
-            canvas.drawRoundRect(rect, radius, radius, corePaint)
-        }
-        super.onDraw(canvas)
+        strokeGrad(canvas, pillRect, radius, bloomPaint, gA, angA, cx, cy, (125 * pA).toInt())
+        strokeGrad(canvas, pillRect, radius, bloomPaint, gB, angB, cx, cy, (110 * pB).toInt())
+        strokeGrad(canvas, pillRect, radius, bloomPaint, gC, angC, cx, cy, (85 * pC).toInt())
+
+        canvas.drawRoundRect(pillRect, radius, radius, interiorPaint)
+        canvas.drawRoundRect(pillRect, radius, radius, outlineOuterPaint)
+        val ir = (radius - 1.6f * dp).coerceAtLeast(0f)
+        canvas.drawRoundRect(innerRect, ir, ir, outlineInnerPaint)
+
+        strokeGrad(canvas, pillRect, radius, ringPaint, gA, angA, cx, cy, (235 * pA).toInt())
+        strokeGrad(canvas, pillRect, radius, ringPaint, gB, angB, cx, cy, (215 * pB).toInt())
+        strokeGrad(canvas, pillRect, radius, ringPaint, gC, angC, cx, cy, (180 * pC).toInt())
+
+        val dx = sin(t * 2.0).toFloat() * 1.1f * dp
+        val dy = cos(t * 3.0).toFloat() * 0.85f * dp
+        val tw = 0.5f * dp
+        twistRect.set(pillRect.left + tw + dx, pillRect.top + tw + dy, pillRect.right - tw + dx, pillRect.bottom - tw + dy)
+        val tr = (radius - tw).coerceAtLeast(0f)
+        strokeGrad(canvas, twistRect, tr, twistPaint, gA, angA + 18f, cx + dx, cy + dy, (175 * pA).toInt())
+        strokeGrad(canvas, twistRect, tr, twistPaint, gB, angB - 22f, cx + dx, cy + dy, (160 * pB).toInt())
+
+        strokeGrad(canvas, pillRect, radius, corePaint, gA, angA, cx, cy, (255 * pA).toInt())
+        strokeGrad(canvas, pillRect, radius, corePaint, gB, angB, cx, cy, (235 * pB).toInt())
+
+        val sy = pillRect.top + 1.25f * dp
+        canvas.drawLine(pillRect.left + radius * 0.65f, sy, pillRect.right - radius * 0.65f, sy, specPaint)
     }
 
+    private fun strokeGrad(
+        canvas: Canvas, rect: RectF, r: Float, paint: Paint,
+        shader: SweepGradient, deg: Float, cx: Float, cy: Float, alpha: Int
+    ) {
+        mat.setRotate(deg, cx, cy)
+        shader.setLocalMatrix(mat)
+        paint.shader = shader
+        paint.alpha = alpha.coerceIn(0, 255)
+        canvas.drawRoundRect(rect, r, r, paint)
+    }
+
+    private fun updateAnimState() {
+        val active = isAttachedToWindow && windowVisibility == View.VISIBLE && isShown
+        if (active) {
+            if (!animator.isStarted) animator.start() else if (animator.isPaused) animator.resume()
+        } else if (animator.isRunning) {
+            animator.pause()
+        }
+    }
+
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); updateAnimState() }
+    override fun onDetachedFromWindow() { animator.cancel(); super.onDetachedFromWindow() }
+    override fun onVisibilityChanged(v: View, vis: Int) { super.onVisibilityChanged(v, vis); updateAnimState() }
+    override fun onWindowVisibilityChanged(vis: Int) { super.onWindowVisibilityChanged(vis); updateAnimState() }
+
     private companion object {
-        const val SAMPLES = 180
+        val COLORS_A = intArrayOf(
+            0x00000000, 0x48FF1E3C, 0xDCFF6B1A.toInt(), 0xFFFFDC55.toInt(),
+            0xFFFFFFFF.toInt(), 0xFF5CF4FF.toInt(), 0xDC2962FF.toInt(), 0x441B2A80, 0x00000000, 0x00000000
+        )
+        val STOPS_A = floatArrayOf(0f, 0.03f, 0.065f, 0.1f, 0.125f, 0.15f, 0.185f, 0.225f, 0.265f, 1f)
+        val COLORS_B = intArrayOf(
+            0x00000000, 0x48223BFF, 0xDE00E5FF.toInt(), 0xFFFFFFFF.toInt(),
+            0xFFFFE57F.toInt(), 0xDDFF5722.toInt(), 0x66D5004C, 0x00000000, 0x00000000
+        )
+        val STOPS_B = floatArrayOf(0f, 0.035f, 0.075f, 0.11f, 0.135f, 0.165f, 0.205f, 0.24f, 1f)
+        val COLORS_C = intArrayOf(
+            0x00000000, 0x55FF3D00, 0xCCFFD740.toInt(), 0xFFFFFFFF.toInt(),
+            0xDD40F0FF.toInt(), 0x662979FF, 0x00000000, 0x00000000
+        )
+        val STOPS_C = floatArrayOf(0f, 0.025f, 0.055f, 0.08f, 0.105f, 0.13f, 0.16f, 1f)
+        val SPEC_COLORS = intArrayOf(0x00FFFFFF, 0x55FFFFFF, 0xCCFFFFFF.toInt(), 0x55FFFFFF, 0x00FFFFFF)
+        val SPEC_STOPS = floatArrayOf(0f, 0.32f, 0.5f, 0.68f, 1f)
+    }
+}
+''',
+
+    "app/src/main/java/com/onni/browser/LiquidUi.kt": r'''package com.onni.browser
+
+import android.app.Activity
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.LinearGradient
+import android.graphics.Outline
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.graphics.drawable.ClipDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.PixelCopy
+import android.view.View
+import android.view.ViewOutlineProvider
+import android.widget.SeekBar
+import android.widget.TextView
+import java.util.WeakHashMap
+
+object LiquidUi {
+
+    private val styledRows = WeakHashMap<View, Boolean>()
+
+    fun glass(card: View, activity: Activity, cornerDp: Float) {
+        try {
+            val density = card.resources.displayMetrics.density
+            val cornerPx = cornerDp * density
+            val strokePx = density.coerceAtLeast(1f)
+            val dm = activity.resources.displayMetrics
+            val decor = activity.window?.decorView
+            val winW = (decor?.width?.takeIf { it > 0 } ?: dm.widthPixels).coerceAtLeast(1)
+            val winH = (decor?.height?.takeIf { it > 0 } ?: dm.heightPixels).coerceAtLeast(1)
+            val sw = (winW / 6).coerceAtLeast(1)
+            val sh = (winH / 6).coerceAtLeast(1)
+
+            var backdrop: Bitmap? = null
+            var capW = winW
+            var capH = winH
+
+            val drawable = object : Drawable() {
+                private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                private val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x4D1E2024 }
+                private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = strokePx
+                }
+                private val rect = RectF()
+                private val dst = RectF()
+                private val path = Path()
+                private val loc = IntArray(2)
+                private var lastRimH = -1f
+
+                override fun draw(canvas: Canvas) {
+                    try {
+                        val b = bounds
+                        if (b.isEmpty) return
+                        rect.set(b)
+                        path.reset()
+                        path.addRoundRect(rect, cornerPx, cornerPx, Path.Direction.CW)
+                        val saved = canvas.save()
+                        canvas.clipPath(path)
+                        val bmp = backdrop
+                        if (bmp != null && !bmp.isRecycled) {
+                            card.getLocationInWindow(loc)
+                            val dx = -loc[0].toFloat()
+                            val dy = -loc[1].toFloat()
+                            dst.set(dx, dy, dx + capW, dy + capH)
+                            canvas.drawBitmap(bmp, null, dst, bmpPaint)
+                        }
+                        canvas.drawRect(rect, tintPaint)
+                        canvas.restoreToCount(saved)
+
+                        if (rect.height() != lastRimH) {
+                            lastRimH = rect.height()
+                            rimPaint.shader = LinearGradient(
+                                0f, rect.top, 0f, rect.bottom,
+                                0x99FFFFFF.toInt(), 0x26FFFFFF, Shader.TileMode.CLAMP
+                            )
+                        }
+                        val inset = strokePx * 0.5f
+                        rect.inset(inset, inset)
+                        val r = (cornerPx - inset).coerceAtLeast(0f)
+                        canvas.drawRoundRect(rect, r, r, rimPaint)
+                    } catch (_: Throwable) {
+                    }
+                }
+
+                override fun setAlpha(alpha: Int) { bmpPaint.alpha = alpha; invalidateSelf() }
+                override fun setColorFilter(cf: ColorFilter?) { bmpPaint.colorFilter = cf; invalidateSelf() }
+                @Suppress("DEPRECATION")
+                override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+            }
+
+            val finish: (Bitmap) -> Unit = { raw ->
+                try {
+                    val blurred = GlassBlurHelper.lightStackBlur(raw, 7)
+                    if (blurred !== raw && !raw.isRecycled) raw.recycle()
+                    backdrop = blurred
+                    card.post { try { card.invalidate() } catch (_: Throwable) {} }
+                } catch (_: Throwable) {
+                }
+            }
+
+            val fallback: () -> Unit = {
+                try {
+                    if (decor != null) {
+                        val bmp = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888)
+                        val c = Canvas(bmp)
+                        c.scale(sw.toFloat() / winW, sh.toFloat() / winH)
+                        decor.draw(c)
+                        capW = winW
+                        capH = winH
+                        finish(bmp)
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+
+            val window = activity.window
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && window != null) {
+                try {
+                    val bmp = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888)
+                    PixelCopy.request(window, bmp, { res ->
+                        if (res == PixelCopy.SUCCESS) finish(bmp) else { bmp.recycle(); fallback() }
+                    }, Handler(Looper.getMainLooper()))
+                } catch (_: Throwable) {
+                    fallback()
+                }
+            } else {
+                fallback()
+            }
+
+            card.background = drawable
+            card.outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    if (view.width > 0 && view.height > 0) {
+                        outline.setRoundRect(0, 0, view.width, view.height, cornerPx)
+                    }
+                }
+            }
+            card.clipToOutline = true
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun styleSeekBar(sb: SeekBar) {
+        val d = sb.resources.displayMetrics.density
+        val trackH = (3f * d).toInt().coerceAtLeast(1)
+        val radius = 1.5f * d
+        val thumbSize = (14f * d).toInt().coerceAtLeast(1)
+        val bg = GradientDrawable().apply { cornerRadius = radius; setColor(0x4DFFFFFF) }
+        val fg = GradientDrawable().apply { cornerRadius = radius; setColor(0xFFF26A95.toInt()) }
+        val layers = LayerDrawable(arrayOf(bg, ClipDrawable(fg, Gravity.START, ClipDrawable.HORIZONTAL))).apply {
+            setId(0, android.R.id.background)
+            setId(1, android.R.id.progress)
+            setLayerHeight(0, trackH); setLayerGravity(0, Gravity.CENTER_VERTICAL)
+            setLayerHeight(1, trackH); setLayerGravity(1, Gravity.CENTER_VERTICAL)
+        }
+        sb.progressDrawable = layers
+        sb.progressTintList = null
+        sb.progressBackgroundTintList = null
+        sb.thumbTintList = null
+        sb.thumb = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setSize(thumbSize, thumbSize)
+            setColor(0xFFF26A95.toInt())
+        }
+        sb.splitTrack = false
+        sb.background = null
+    }
+
+    fun styleTimeBubble(tv: TextView) {
+        val d = tv.resources.displayMetrics.density
+        val hPad = (10f * d).toInt()
+        val vPad = (4f * d).toInt()
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+        tv.setTextColor(Color.WHITE)
+        tv.typeface = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            Typeface.create(tv.typeface, 500, false)
+        } else {
+            Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        }
+        tv.gravity = Gravity.CENTER
+        tv.background = GradientDrawable().apply {
+            cornerRadius = 10f * d
+            setColor(0x99101014.toInt())
+        }
+        tv.setPadding(hPad, vPad, hPad, vPad)
+    }
+
+    fun styleSeekRow(row: View) {
+        val applyPadding = {
+            val resources = row.resources
+            val isLandscape = resources.configuration.orientation ==
+                Configuration.ORIENTATION_LANDSCAPE
+            val dp = if (isLandscape) 72 else 4
+            val horizontalPadding = (dp * resources.displayMetrics.density).toInt()
+            if (row.paddingLeft != horizontalPadding || row.paddingRight != horizontalPadding) {
+                row.setPadding(horizontalPadding, row.paddingTop, horizontalPadding, row.paddingBottom)
+            }
+        }
+
+        if (styledRows.put(row, true) == null) {
+            row.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                row.post { applyPadding() }
+            }
+        }
+
+        applyPadding()
     }
 }
 ''',
@@ -6440,6 +6649,7 @@ class OnniVideoPlayerOverlay(
             layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER)
         }
         addView(seekPreviewPill)
+        LiquidUi.styleTimeBubble(seekPreviewPill)
 
         brightnessFill = LiquidFillView(activity)
         val tvBrightnessIcon = TextView(activity).apply {
@@ -6585,6 +6795,8 @@ class OnniVideoPlayerOverlay(
                     if (fromUser && videoDurationSec > 0.0) {
                         val targetSec = (progress / 1000.0) * videoDurationSec
                         tvCurrentTime.text = formatTimeShort(targetSec)
+                        seekPreviewPill.text = formatTimeShort(targetSec)
+                        showPill(seekPreviewPill)
                         if (isFilmstripVisible || seekBarFilmstripTriggered) {
                             updateFilmstripScrub(targetSec, seekRealTime = true)
                         }
@@ -6596,6 +6808,7 @@ class OnniVideoPlayerOverlay(
                 }
                 override fun onStopTrackingTouch(sb: SeekBar?) {
                     isUserSeeking = false
+                    scheduleHideAdjustPills()
                     if (videoDurationSec > 0.0 && sb != null) {
                         val targetSec = (sb.progress / 1000.0) * videoDurationSec
                         seekVideoTo(targetSec)
@@ -6639,6 +6852,8 @@ class OnniVideoPlayerOverlay(
         timeSeekRow.addView(tvCurrentTime)
         timeSeekRow.addView(seekBar)
         timeSeekRow.addView(tvDuration)
+        LiquidUi.styleSeekBar(seekBar)
+        LiquidUi.styleSeekRow(timeSeekRow)
 
         actionCapsule = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -6675,6 +6890,8 @@ class OnniVideoPlayerOverlay(
             tvResetZoomValue.text = "${(zoomScale * 100f).roundToInt()}%"
             tv3dSettingsMenuValue.text = "${storage.getSettings().spatial3dWidth}% ›"
             updateNextSubtitleLabel()
+            menuBackdrop.setBackgroundColor(Color.TRANSPARENT)
+            LiquidUi.glass((menuBackdrop.getChildAt(0) as ViewGroup).getChildAt(1), activity, 18f)
             menuBackdrop.visibility = View.VISIBLE
             handler.removeCallbacks(hideControlsRunnable)
         })
@@ -6826,6 +7043,8 @@ class OnniVideoPlayerOverlay(
         menuConstraint.addView(glassMenuFrosted)
         menuConstraint.addView(glassMenuCard)
         menuBackdrop.addView(menuConstraint)
+        glassMenuFrosted.visibility = View.GONE
+        glassMenuCard.setBackgroundColor(Color.TRANSPARENT)
         addView(menuBackdrop)
 
         sound3dBackdrop = FrameLayout(activity).apply {
@@ -7171,7 +7390,7 @@ class OnniVideoPlayerOverlay(
                             pendingSeekSec = (startSeekSec + deltaSec).coerceIn(0.0, if (videoDurationSec > 0) videoDurationSec else Double.MAX_VALUE)
                             val diff = pendingSeekSec - startSeekSec
                             val sign = if (diff >= 0) "+" else "-"
-                            seekPreviewPill.text = "$sign${formatTimeShort(abs(diff))}  [${formatTimeShort(pendingSeekSec)} / ${formatTimeShort(videoDurationSec)}]"
+                            seekPreviewPill.text = formatTimeShort(pendingSeekSec)
                             showPill(seekPreviewPill)
                             if (videoDurationSec > 0.0) {
                                 tvCurrentTime.text = formatTimeShort(pendingSeekSec)
@@ -11886,7 +12105,7 @@ object DialogsAndScreens {
         card.addView(headerTv)
         card.addView(scrollView)
 
-        card.background = ClearGlass.panel(card, activity.getMainRootView())
+        LiquidUi.glass(card, activity, 18f)
 
         activity.showGlassOverlay(card, fromBottomCapsule = false)
     }
