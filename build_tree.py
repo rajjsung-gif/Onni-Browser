@@ -1,3 +1,4 @@
+```python
 #!/usr/bin/env python3
 """
 File: build_tree.py
@@ -521,15 +522,14 @@ jobs:
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="oval">
-            <size android:width="18dp" android:height="18dp" />
-            <solid android:color="#4DFF6B9E" />
+            <size android:width="20dp" android:height="20dp" />
+            <solid android:color="#40E85D88" />
         </shape>
     </item>
-    <item android:left="2dp" android:top="2dp" android:right="2dp" android:bottom="2dp">
+    <item android:left="3dp" android:top="3dp" android:right="3dp" android:bottom="3dp">
         <shape android:shape="oval">
             <size android:width="14dp" android:height="14dp" />
-            <solid android:color="#FF6B9E" />
-            <stroke android:width="1.2dp" android:color="#CCFFFFFF" />
+            <solid android:color="#E85D88" />
         </shape>
     </item>
 </layer-list>
@@ -547,7 +547,7 @@ jobs:
         <clip>
             <shape android:shape="rectangle">
                 <corners android:radius="2dp" />
-                <solid android:color="#FF6B9E" />
+                <solid android:color="#E85D88" />
             </shape>
         </clip>
     </item>
@@ -5180,6 +5180,7 @@ class OnniVideoPlayerOverlay(
     }
     private val handler = Handler(Looper.getMainLooper())
     private val pinkAccent = Color.parseColor("#FF6B9E")
+    private val sliderPinkFillColor = Color.parseColor("#E85D88")
     private val speedPresets = floatArrayOf(0.5f, 1.0f, 1.25f, 1.5f, 2.0f)
     private val aspectModes = arrayOf("Fit" to "contain", "Fill" to "cover", "Stretch" to "fill")
     private var aspectIndex = 0
@@ -5350,7 +5351,7 @@ class OnniVideoPlayerOverlay(
     private val brightnessFill: View
     private val volumePill: FrameLayout
     private val volumeFill: View
-    private val tvVolumeIcon: TextView
+    private val ivVolumeIcon: ImageView
 
     // YouTube-style minimal floating double-tap skip indicators
     private val leftSkipIndicator: FrameLayout
@@ -5360,7 +5361,8 @@ class OnniVideoPlayerOverlay(
     private val tvLeftChevron: TextView
     private val tvRightChevron: TextView
 
-    private val sliderTrackHeightPx = (118 * density).toInt()
+    private val sliderTrackWidthPx = (34 * density).toInt()
+    private val sliderTrackHeightPx = (124 * density).toInt()
 
     private val syncRunnable = object : Runnable {
         override fun run() {
@@ -5369,6 +5371,97 @@ class OnniVideoPlayerOverlay(
             maybeCaptureCleanVideoFrame()
             maybeSavePeriodicVideoHistory()
             handler.postDelayed(this, 100L)
+        }
+    }
+
+    private fun buildSliderCapsuleBg(): GradientDrawable {
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 22f * density
+            setColor(Color.parseColor("#CC14161D"))
+            setStroke((1.0f * density).toInt().coerceAtLeast(1), Color.parseColor("#26FFFFFF"))
+        }
+    }
+
+    private fun buildSunIconDrawable(sizePx: Int): android.graphics.drawable.Drawable {
+        return object : android.graphics.drawable.Drawable() {
+            private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                style = Paint.Style.FILL
+            }
+            private val strokeP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                style = Paint.Style.STROKE
+                strokeWidth = sizePx * 0.09f
+                strokeCap = Paint.Cap.ROUND
+            }
+            override fun getIntrinsicWidth(): Int = sizePx
+            override fun getIntrinsicHeight(): Int = sizePx
+            override fun draw(canvas: Canvas) {
+                val b = bounds
+                val cx = b.exactCenterX()
+                val cy = b.exactCenterY()
+                val s = minOf(b.width(), b.height()).toFloat()
+                canvas.drawCircle(cx, cy, s * 0.21f, p)
+                val rIn = s * 0.31f
+                val rOut = s * 0.43f
+                for (i in 0 until 8) {
+                    val ang = Math.toRadians(i * 45.0)
+                    val dx = Math.cos(ang).toFloat()
+                    val dy = Math.sin(ang).toFloat()
+                    canvas.drawLine(cx + dx * rIn, cy + dy * rIn, cx + dx * rOut, cy + dy * rOut, strokeP)
+                }
+            }
+            override fun setAlpha(alpha: Int) { p.alpha = alpha; strokeP.alpha = alpha }
+            override fun setColorFilter(cf: android.graphics.ColorFilter?) { p.colorFilter = cf; strokeP.colorFilter = cf }
+            @Deprecated("Deprecated in Java")
+            override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+        }
+    }
+
+    private fun buildSpeakerIconDrawable(sizePx: Int): android.graphics.drawable.Drawable {
+        return object : android.graphics.drawable.Drawable() {
+            private val fillP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                style = Paint.Style.FILL
+            }
+            private val strokeP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                style = Paint.Style.STROKE
+                strokeWidth = sizePx * 0.085f
+                strokeCap = Paint.Cap.ROUND
+            }
+            private val bodyPath = Path()
+            private val arcRect = RectF()
+            override fun getIntrinsicWidth(): Int = sizePx
+            override fun getIntrinsicHeight(): Int = sizePx
+            override fun draw(canvas: Canvas) {
+                val b = bounds
+                val ox = b.left.toFloat()
+                val oy = b.top.toFloat()
+                val s = minOf(b.width(), b.height()).toFloat()
+                bodyPath.reset()
+                bodyPath.moveTo(ox + s * 0.14f, oy + s * 0.36f)
+                bodyPath.lineTo(ox + s * 0.30f, oy + s * 0.36f)
+                bodyPath.lineTo(ox + s * 0.50f, oy + s * 0.19f)
+                bodyPath.lineTo(ox + s * 0.50f, oy + s * 0.81f)
+                bodyPath.lineTo(ox + s * 0.30f, oy + s * 0.64f)
+                bodyPath.lineTo(ox + s * 0.14f, oy + s * 0.64f)
+                bodyPath.close()
+                canvas.drawPath(bodyPath, fillP)
+                val cx = ox + s * 0.52f
+                val cy = oy + s * 0.50f
+                val r1 = s * 0.16f
+                arcRect.set(cx - r1, cy - r1, cx + r1, cy + r1)
+                canvas.drawArc(arcRect, -45f, 90f, false, strokeP)
+                val r2 = s * 0.30f
+                arcRect.set(cx - r2, cy - r2, cx + r2, cy + r2)
+                canvas.drawArc(arcRect, -48f, 96f, false, strokeP)
+            }
+            override fun setAlpha(alpha: Int) { fillP.alpha = alpha; strokeP.alpha = alpha }
+            override fun setColorFilter(cf: android.graphics.ColorFilter?) { fillP.colorFilter = cf; strokeP.colorFilter = cf }
+            @Deprecated("Deprecated in Java")
+            override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
         }
     }
 
@@ -5961,38 +6054,42 @@ class OnniVideoPlayerOverlay(
         }
         addView(seekPreviewPill)
 
+        val sliderIconSizePx = (20 * density).toInt()
+
         brightnessFill = View(activity).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 18f * density
-                setColor(pinkAccent)
+                cornerRadius = 17f * density
+                setColor(sliderPinkFillColor)
             }
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, sliderTrackHeightPx / 2, Gravity.BOTTOM)
         }
         val bTrack = FrameLayout(activity).apply {
             addView(brightnessFill)
-            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, sliderTrackHeightPx).apply {
-                topMargin = (6 * density).toInt()
+            layoutParams = LinearLayout.LayoutParams(sliderTrackWidthPx, sliderTrackHeightPx).apply {
+                topMargin = (8 * density).toInt()
+                bottomMargin = (5 * density).toInt()
             }
+        }
+        val ivBrightnessIcon = ImageView(activity).apply {
+            setImageDrawable(buildSunIconDrawable(sliderIconSizePx))
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = LinearLayout.LayoutParams(sliderIconSizePx, sliderIconSizePx)
         }
         val bInner = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding((4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
-            addView(TextView(activity).apply {
-                text = "☀"
-                textSize = 17f
-                setTextColor(Color.WHITE)
-            })
+            gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
+            setPadding(0, (12 * density).toInt(), 0, 0)
+            addView(ivBrightnessIcon)
             addView(bTrack)
         }
         brightnessPill = FrameLayout(activity).apply {
-            background = frostedGlassBg("#D914161D", 25f, "#4DFFFFFF")
+            background = buildSliderCapsuleBg()
             elevation = 8f * density
             visibility = View.VISIBLE
             alpha = 1f
             addView(bInner, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-            layoutParams = LayoutParams((50 * density).toInt(), (176 * density).toInt(), Gravity.START or Gravity.CENTER_VERTICAL).apply {
+            layoutParams = LayoutParams((44 * density).toInt(), (176 * density).toInt(), Gravity.START or Gravity.CENTER_VERTICAL).apply {
                 marginStart = (20 * density).toInt()
             }
         }
@@ -6001,36 +6098,37 @@ class OnniVideoPlayerOverlay(
         volumeFill = View(activity).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 18f * density
-                setColor(pinkAccent)
+                cornerRadius = 17f * density
+                setColor(sliderPinkFillColor)
             }
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, sliderTrackHeightPx / 2, Gravity.BOTTOM)
         }
-        tvVolumeIcon = TextView(activity).apply {
-            text = "🔊"
-            textSize = 15f
-            setTextColor(Color.WHITE)
+        ivVolumeIcon = ImageView(activity).apply {
+            setImageDrawable(buildSpeakerIconDrawable(sliderIconSizePx))
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = LinearLayout.LayoutParams(sliderIconSizePx, sliderIconSizePx)
         }
         val vTrack = FrameLayout(activity).apply {
             addView(volumeFill)
-            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, sliderTrackHeightPx).apply {
-                topMargin = (6 * density).toInt()
+            layoutParams = LinearLayout.LayoutParams(sliderTrackWidthPx, sliderTrackHeightPx).apply {
+                topMargin = (8 * density).toInt()
+                bottomMargin = (5 * density).toInt()
             }
         }
         val vInner = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding((4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
-            addView(tvVolumeIcon)
+            gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
+            setPadding(0, (12 * density).toInt(), 0, 0)
+            addView(ivVolumeIcon)
             addView(vTrack)
         }
         volumePill = FrameLayout(activity).apply {
-            background = frostedGlassBg("#D914161D", 25f, "#4DFFFFFF")
+            background = buildSliderCapsuleBg()
             elevation = 8f * density
             visibility = View.VISIBLE
             alpha = 1f
             addView(vInner, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-            layoutParams = LayoutParams((50 * density).toInt(), (176 * density).toInt(), Gravity.END or Gravity.CENTER_VERTICAL).apply {
+            layoutParams = LayoutParams((44 * density).toInt(), (176 * density).toInt(), Gravity.END or Gravity.CENTER_VERTICAL).apply {
                 marginEnd = (20 * density).toInt()
             }
         }
@@ -6140,9 +6238,9 @@ class OnniVideoPlayerOverlay(
                     if (fromUser && videoDurationSec > 0.0) {
                         val targetSec = (progress / 1000.0) * videoDurationSec
                         tvCurrentTime.text = formatTimeShort(targetSec)
-                        if (isFilmstripVisible || seekBarFilmstripTriggered) {
-                            updateFilmstripScrub(targetSec, seekRealTime = true)
-                        }
+                        videoCurrentSec = targetSec
+                        safeEvalJs("(function(){var v=${activeVideoJs()};if(v){v.currentTime=$targetSec;}})();")
+                        updateSubtitleCueForCurrentTime()
                     }
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {
@@ -6155,10 +6253,7 @@ class OnniVideoPlayerOverlay(
                         val targetSec = (sb.progress / 1000.0) * videoDurationSec
                         seekVideoTo(targetSec)
                     }
-                    // Sticky on release: if filmstrip is visible, keep it open and keep video paused
-                    if (!isFilmstripVisible) {
-                        scheduleHideControls()
-                    }
+                    scheduleHideControls()
                 }
             })
             setOnTouchListener { v, event ->
@@ -6170,18 +6265,6 @@ class OnniVideoPlayerOverlay(
                         seekBarTouchDownY = event.y
                         seekBarFilmstripTriggered = false
                         handler.removeCallbacks(hideControlsRunnable)
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        val dy = event.y - seekBarTouchDownY
-                        if (!isFilmstripVisible && dy < -14f * density) {
-                            seekBarFilmstripTriggered = true
-                            val sec = if (videoDurationSec > 0.0) {
-                                (progress / 1000.0) * videoDurationSec
-                            } else {
-                                videoCurrentSec
-                            }
-                            showFilmstripScrubber(sec)
-                        }
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                         seekBarFilmstripTriggered = false
@@ -6717,7 +6800,6 @@ class OnniVideoPlayerOverlay(
                             } catch (_: Exception) {
                             }
                             updateVerticalFill(volumeFill, newV)
-                            tvVolumeIcon.text = if (newV <= 0.025f) "🔇" else "🔊"
                             showPill(volumePill)
                         }
                         DragMode.SEEK -> {
@@ -6795,7 +6877,6 @@ class OnniVideoPlayerOverlay(
         }
         updateVerticalFill(brightnessFill, currentBrightness)
         updateVerticalFill(volumeFill, currentVolume)
-        tvVolumeIcon.text = if (currentVolume <= 0.025f) "🔇" else "🔊"
     }
 
     // --- YouTube Sticky Pull-Up Filmstrip Frame Scrubber ---
@@ -8126,7 +8207,7 @@ class OnniVideoPlayerOverlay(
 
     private fun updateVerticalFill(fillView: View, fraction: Float) {
         val clamped = fraction.coerceIn(0f, 1f)
-        if (clamped <= 0.025f) {
+        if (clamped <= 0.01f) {
             fillView.visibility = View.GONE
             val lp = fillView.layoutParams
             lp.height = 0
@@ -8134,7 +8215,7 @@ class OnniVideoPlayerOverlay(
         } else {
             fillView.visibility = View.VISIBLE
             val lp = fillView.layoutParams
-            lp.height = (sliderTrackHeightPx * clamped).roundToInt().coerceAtLeast(2)
+            lp.height = (sliderTrackHeightPx * clamped).roundToInt().coerceAtLeast(1)
             fillView.layoutParams = lp
         }
     }
@@ -8199,13 +8280,14 @@ class OnniVideoPlayerOverlay(
             volumePill.visibility = if (pill === volumePill) View.VISIBLE else View.GONE
         }
         seekPreviewPill.visibility = if (pill === seekPreviewPill) View.VISIBLE else View.GONE
+        pill.animate().cancel()
         pill.alpha = 1f
         handler.removeCallbacks(hideAdjustPillRunnable)
     }
 
     private fun scheduleHideAdjustPills() {
         handler.removeCallbacks(hideAdjustPillRunnable)
-        handler.postDelayed(hideAdjustPillRunnable, 550L)
+        handler.postDelayed(hideAdjustPillRunnable, 600L)
     }
 
     private fun restoreBaseSpeed() {
@@ -12392,3 +12474,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+```
