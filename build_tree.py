@@ -305,6 +305,16 @@ jobs:
         <item name="backgroundTint">@android:color/transparent</item>
         <item name="elevation">0dp</item>
     </style>
+
+    <style name="Animation.Onni.GlassDialog" parent="@android:style/Animation.Dialog">
+        <item name="android:windowEnterAnimation">@anim/glass_dialog_in</item>
+        <item name="android:windowExitAnimation">@anim/glass_dialog_out</item>
+    </style>
+
+    <style name="Animation.Onni.GlassPopup" parent="@android:style/Animation">
+        <item name="android:windowEnterAnimation">@anim/glass_popup_in</item>
+        <item name="android:windowExitAnimation">@anim/glass_popup_out</item>
+    </style>
 </resources>
 """,
 
@@ -2866,162 +2876,314 @@ class LiquidGlowSwitch @JvmOverloads constructor(
  */
 package com.onni.browser
 
+import android.app.Activity
+import android.app.Dialog
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.RadialGradient
-import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.BitmapShader
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.StateListDrawable
+import android.view.View
 
 object MenuGlass {
 
-    fun panel(context: Context): Drawable {
-        val density = context.resources.displayMetrics.density
-        val cornerRadius = 32f * density
-        val rimWidth = 1.2f * density
-
-        return object : Drawable() {
-            private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.FILL
-            }
-            private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = rimWidth
-            }
-            private val pinkGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.FILL
-            }
-            private val cyanGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.FILL
-            }
-            private val boundsRect = RectF()
-            private val strokeRect = RectF()
-
-            override fun onBoundsChange(bounds: Rect) {
-                super.onBoundsChange(bounds)
-                val w = bounds.width().toFloat()
-                val h = bounds.height().toFloat()
-                if (w <= 0f || h <= 0f) return
-
-                boundsRect.set(bounds.left.toFloat(), bounds.top.toFloat(), bounds.right.toFloat(), bounds.bottom.toFloat())
-                val halfStroke = rimWidth * 0.5f
-                strokeRect.set(
-                    bounds.left + halfStroke,
-                    bounds.top + halfStroke,
-                    bounds.right - halfStroke,
-                    bounds.bottom - halfStroke
-                )
-
-                fillPaint.shader = LinearGradient(
-                    boundsRect.left, boundsRect.top,
-                    boundsRect.right, boundsRect.bottom,
-                    intArrayOf(0x38FFFFFF.toInt(), 0x14FFFFFF.toInt(), 0x24FFFFFF.toInt()),
-                    floatArrayOf(0f, 0.5f, 1f),
-                    Shader.TileMode.CLAMP
-                )
-
-                strokePaint.shader = LinearGradient(
-                    strokeRect.left, strokeRect.top,
-                    strokeRect.right, strokeRect.bottom,
-                    intArrayOf(0xA0FFFFFF.toInt(), 0x40FFFFFF.toInt(), 0x15FFFFFF),
-                    floatArrayOf(0f, 0.45f, 1f),
-                    Shader.TileMode.CLAMP
-                )
-
-                val pinkRadius = maxOf(w, h) * 0.75f
-                pinkGlowPaint.shader = RadialGradient(
-                    boundsRect.right, boundsRect.top,
-                    pinkRadius,
-                    intArrayOf(0x40FF4F93.toInt(), 0x00FF4F93),
-                    floatArrayOf(0f, 1f),
-                    Shader.TileMode.CLAMP
-                )
-
-                val cyanRadius = maxOf(w, h) * 0.75f
-                cyanGlowPaint.shader = RadialGradient(
-                    boundsRect.left, boundsRect.bottom,
-                    cyanRadius,
-                    intArrayOf(0x354DD0E1.toInt(), 0x004DD0E1),
-                    floatArrayOf(0f, 1f),
-                    Shader.TileMode.CLAMP
-                )
-            }
-
-            override fun draw(canvas: Canvas) {
-                if (boundsRect.isEmpty) return
-                val count = canvas.save()
-                canvas.clipRect(boundsRect)
-                canvas.drawRoundRect(boundsRect, cornerRadius, cornerRadius, fillPaint)
-                canvas.drawRoundRect(boundsRect, cornerRadius, cornerRadius, pinkGlowPaint)
-                canvas.drawRoundRect(boundsRect, cornerRadius, cornerRadius, cyanGlowPaint)
-                canvas.drawRoundRect(strokeRect, cornerRadius - rimWidth * 0.5f, cornerRadius - rimWidth * 0.5f, strokePaint)
-                canvas.restoreToCount(count)
-            }
-
-            override fun setAlpha(alpha: Int) {
-                fillPaint.alpha = alpha
-                strokePaint.alpha = alpha
-                pinkGlowPaint.alpha = alpha
-                cyanGlowPaint.alpha = alpha
-                invalidateSelf()
-            }
-
-            override fun setColorFilter(colorFilter: ColorFilter?) {
-                fillPaint.colorFilter = colorFilter
-                strokePaint.colorFilter = colorFilter
-                pinkGlowPaint.colorFilter = colorFilter
-                cyanGlowPaint.colorFilter = colorFilter
-                invalidateSelf()
-            }
-
-            @Deprecated("Deprecated in Java")
-            override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    fun capture(source: View): Bitmap? {
+        return try {
+            val srcW = source.width
+            val srcH = source.height
+            if (srcW <= 0 || srcH <= 0) return null
+            val w = Math.max(1, srcW / 8)
+            val h = Math.max(1, srcH / 8)
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val cvs = Canvas(bmp)
+            cvs.scale(w.toFloat() / srcW, h.toFloat() / srcH)
+            source.draw(cvs)
+            GlassBlurHelper.lightStackBlur(bmp, 4)
+        } catch (_: Throwable) {
+            null
         }
     }
+
+    fun glass(host: View, source: View, backdrop: Bitmap?, cornerDp: Float): Drawable {
+        return GlassDrawable(host.resources.displayMetrics.density, host, source, backdrop, cornerDp)
+    }
+
+    fun tile(context: Context, tint: Int, cornerDp: Float): Drawable {
+        return GlassDrawable(context.resources.displayMetrics.density, null, null, null, cornerDp, tint = tint)
+    }
+
+    fun chip(context: Context, tint: Int): Drawable = tile(context, tint, 100f)
 
     fun section(context: Context): Drawable {
-        val density = context.resources.displayMetrics.density
-        return GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 20f * density
-            setColor(0x1FFFFFFF)
-            setStroke((1f * density + 0.5f).toInt(), 0x26FFFFFF)
-        }
-    }
-
-    fun chip(context: Context): Drawable {
-        val density = context.resources.displayMetrics.density
-        return GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(0x24FFFFFF)
-            setStroke((1f * density + 0.5f).toInt(), 0x40FFFFFF)
-        }
+        return GlassDrawable(context.resources.displayMetrics.density, null, null, null, 24f, isSection = true)
     }
 
     fun rowPress(context: Context): Drawable {
         val density = context.resources.displayMetrics.density
         val pressedDrawable = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = 16f * density
-            setColor(0x33FFFFFF)
+            cornerRadius = 18f * density
+            setColor(0x38FFFFFF.toInt())
+            setStroke((1f * density).toInt(), 0x66FFFFFF.toInt())
         }
-        val normalDrawable = ColorDrawable(Color.TRANSPARENT)
-        return StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_pressed), pressedDrawable)
-            addState(intArrayOf(android.R.attr.state_focused), pressedDrawable)
-            addState(intArrayOf(), normalDrawable)
+        val sld = StateListDrawable()
+        sld.addState(intArrayOf(android.R.attr.state_pressed), pressedDrawable)
+        sld.addState(intArrayOf(android.R.attr.state_focused), pressedDrawable)
+        sld.addState(intArrayOf(), ColorDrawable(Color.TRANSPARENT))
+        return sld
+    }
+
+    fun showDialog(activity: Activity, dialog: Dialog) {
+        val source = activity.window.decorView
+        val bmp = capture(source)
+        dialog.show()
+        val w = dialog.window ?: return
+        val decor = w.decorView
+        val density = activity.resources.displayMetrics.density
+        val px20 = (20 * density).toInt()
+        val px12 = (12 * density).toInt()
+        w.setBackgroundDrawable(InsetDrawable(glass(decor, source, bmp, 34f), px20, px12, px20, px12))
+        decor.setPadding(px20, px12, px20, px12)
+        w.setDimAmount(0.35f)
+        w.setWindowAnimations(R.style.Animation_Onni_GlassDialog)
+    }
+
+    private class GlassDrawable(
+        private val density: Float,
+        private val host: View?,
+        private val source: View?,
+        private val backdrop: Bitmap?,
+        private val cornerDp: Float,
+        private val tint: Int? = null,
+        private val isSection: Boolean = false
+    ) : Drawable() {
+
+        private val rectF = RectF()
+        private val insetRectF = RectF()
+        private val posHost = IntArray(2)
+        private val posSource = IntArray(2)
+        private val matrix1 = Matrix()
+        private val matrix2 = Matrix()
+        private val sheenMatrix = Matrix()
+        private val rimMatrix = Matrix()
+        private val tileMatrix = Matrix()
+        private val radialMatrix = Matrix()
+
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+        private val backdropShader = backdrop?.let { BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
+        private val refractionShader = backdrop?.let { BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
+        private val satFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(1.6f) })
+
+        private val sheenGradient = LinearGradient(0f, 0f, 1f, 1f, intArrayOf(0x2EFFFFFF.toInt(), 0x05FFFFFF.toInt(), 0x14FFFFFF.toInt()), null, Shader.TileMode.CLAMP)
+        private val rimGradient = LinearGradient(0f, 0f, 1f, 1f, intArrayOf(0xF2FFFFFF.toInt(), 0x30FFFFFF.toInt(), 0x14FFFFFF.toInt(), 0xA6FFFFFF.toInt()), null, Shader.TileMode.CLAMP)
+        private val faintRimGradient = LinearGradient(0f, 0f, 1f, 1f, intArrayOf(0x7FFFFFFF, 0x18FFFFFF.toInt(), 0x0AFFFFFF.toInt(), 0x53FFFFFF.toInt()), null, Shader.TileMode.CLAMP)
+
+        private val tileGradient = tint?.let {
+            val tBase = it and 0x00FFFFFF
+            LinearGradient(0f, 0f, 0f, 1f, intArrayOf(tBase or 0x40000000, tBase or (0x99 shl 24)), null, Shader.TileMode.CLAMP)
         }
+        private val radialGradient = RadialGradient(0.5f, 0f, 0.5f, 0x40FFFFFF.toInt(), 0x00FFFFFF.toInt(), Shader.TileMode.CLAMP)
+
+        private val tintAlpha: Int = backdrop?.let { bmp ->
+            var sum = 0f
+            for (x in 0 until 8) for (y in 0 until 8) {
+                val c = bmp.getPixel(x * (bmp.width - 1) / 7, y * (bmp.height - 1) / 7)
+                sum += (0.299f * Color.red(c) + 0.587f * Color.green(c) + 0.114f * Color.blue(c)) / 255f
+            }
+            (0x3D + (0xA6 - 0x3D) * (sum / 64f)).toInt()
+        } ?: 0x3D
+
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            if (b.isEmpty) return
+            val w = b.width().toFloat()
+            val h = b.height().toFloat()
+            val pxCorner = cornerDp * density
+            rectF.set(b)
+
+            if (backdrop != null && backdropShader != null && refractionShader != null) {
+                var xOffset = 0f
+                var yOffset = 0f
+                if (host != null && source != null) {
+                    if (host.rootView === source.rootView) {
+                        var curr: View? = host
+                        while (curr != null && curr !== source) {
+                            xOffset += curr.left - curr.scrollX
+                            yOffset += curr.top - curr.scrollY
+                            val p = curr.parent
+                            curr = if (p is View) p else null
+                        }
+                    } else {
+                        host.getLocationOnScreen(posHost)
+                        source.getLocationOnScreen(posSource)
+                        xOffset = (posHost[0] - posSource[0]).toFloat()
+                        yOffset = (posHost[1] - posSource[1]).toFloat()
+                    }
+                }
+                val scaleX = if (source != null && source.width > 0) source.width.toFloat() / backdrop.width else 1f
+                val scaleY = if (source != null && source.height > 0) source.height.toFloat() / backdrop.height else scaleX
+
+                matrix1.reset()
+                matrix1.setScale(scaleX, scaleY)
+                matrix1.postTranslate(-xOffset, -yOffset)
+                backdropShader.setLocalMatrix(matrix1)
+
+                fillPaint.reset()
+                fillPaint.isAntiAlias = true
+                fillPaint.style = Paint.Style.FILL
+                fillPaint.shader = backdropShader
+                fillPaint.colorFilter = satFilter
+                canvas.drawRoundRect(rectF, pxCorner, pxCorner, fillPaint)
+                fillPaint.colorFilter = null
+
+                matrix2.set(matrix1)
+                matrix2.postScale(1.12f, 1.12f, b.exactCenterX(), b.exactCenterY())
+                refractionShader.setLocalMatrix(matrix2)
+
+                strokePaint.reset()
+                strokePaint.isAntiAlias = true
+                strokePaint.style = Paint.Style.STROKE
+                val rimW = 16f * density
+                strokePaint.strokeWidth = rimW
+                strokePaint.shader = refractionShader
+                val insetRef = rimW / 2f
+                insetRectF.set(b.left + insetRef, b.top + insetRef, b.right - insetRef, b.bottom - insetRef)
+                val refRadius = Math.max(0f, pxCorner - insetRef)
+                canvas.drawRoundRect(insetRectF, refRadius, refRadius, strokePaint)
+            } else if (tint != null && tileGradient != null) {
+                fillPaint.reset()
+                fillPaint.isAntiAlias = true
+                fillPaint.style = Paint.Style.FILL
+                tileMatrix.setScale(w, h)
+                tileGradient.setLocalMatrix(tileMatrix)
+                fillPaint.shader = tileGradient
+                canvas.drawRoundRect(rectF, pxCorner, pxCorner, fillPaint)
+
+                radialMatrix.setScale(w, h)
+                radialGradient.setLocalMatrix(radialMatrix)
+                fillPaint.shader = radialGradient
+                canvas.drawRoundRect(rectF, pxCorner, pxCorner, fillPaint)
+            } else if (isSection) {
+                fillPaint.reset()
+                fillPaint.isAntiAlias = true
+                fillPaint.style = Paint.Style.FILL
+                fillPaint.shader = null
+                fillPaint.color = 0x14FFFFFF.toInt()
+                canvas.drawRoundRect(rectF, pxCorner, pxCorner, fillPaint)
+            } else {
+                fillPaint.reset()
+                fillPaint.isAntiAlias = true
+                fillPaint.style = Paint.Style.FILL
+                fillPaint.shader = null
+                fillPaint.color = 0xF2181B24.toInt()
+                canvas.drawRoundRect(rectF, pxCorner, pxCorner, fillPaint)
+            }
+
+            if (!isSection && tint == null) {
+                fillPaint.reset()
+                fillPaint.isAntiAlias = true
+                fillPaint.style = Paint.Style.FILL
+                fillPaint.shader = null
+                fillPaint.color = (tintAlpha shl 24) or 0x00101420
+                canvas.drawRoundRect(rectF, pxCorner, pxCorner, fillPaint)
+
+                sheenMatrix.setScale(w, h)
+                sheenGradient.setLocalMatrix(sheenMatrix)
+                fillPaint.shader = sheenGradient
+                canvas.drawRoundRect(rectF, pxCorner, pxCorner, fillPaint)
+            }
+
+            strokePaint.reset()
+            strokePaint.isAntiAlias = true
+            strokePaint.style = Paint.Style.STROKE
+            strokePaint.shader = null
+
+            val count = if (isSection) 3 else 6
+            val startAlpha = if (isSection) 0x18 else 0x30
+            val stepAlpha = if (count > 1) (startAlpha - 0x03) / (count - 1) else 0
+            val innerStrokeW = 3f * density
+            strokePaint.strokeWidth = innerStrokeW
+
+            for (i in 0 until count) {
+                val curAlpha = startAlpha - i * stepAlpha
+                strokePaint.color = (curAlpha shl 24) or 0x00FFFFFF
+                val ins = (i * 3f + 1.5f) * density
+                insetRectF.set(b.left + ins, b.top + ins, b.right - ins, b.bottom - ins)
+                val r = Math.max(0f, pxCorner - ins)
+                canvas.drawRoundRect(insetRectF, r, r, strokePaint)
+            }
+
+            rimMatrix.setScale(w, h)
+            val activeRimGradient = if (isSection) faintRimGradient else rimGradient
+            activeRimGradient.setLocalMatrix(rimMatrix)
+            strokePaint.shader = activeRimGradient
+            val rimLineWidth = 1.4f * density
+            strokePaint.strokeWidth = rimLineWidth
+            val halfRim = rimLineWidth / 2f
+            insetRectF.set(b.left + halfRim, b.top + halfRim, b.right - halfRim, b.bottom - halfRim)
+            val finalR = Math.max(0f, pxCorner - halfRim)
+            canvas.drawRoundRect(insetRectF, finalR, finalR, strokePaint)
+        }
+
+        override fun setAlpha(alphaVal: Int) {}
+        override fun setColorFilter(colorFilter: ColorFilter?) {}
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
     }
 }
+
+''',
+    "app/src/main/res/interpolator/glass_overshoot.xml": r'''<?xml version="1.0" encoding="utf-8"?>
+<overshootInterpolator xmlns:android="http://schemas.android.com/apk/res/android" android:tension="1.2" />
+''',
+    "app/src/main/res/anim/glass_dialog_in.xml": r'''<?xml version="1.0" encoding="utf-8"?>
+<set xmlns:android="http://schemas.android.com/apk/res/android" android:shareInterpolator="false">
+    <scale android:duration="340" android:interpolator="@interpolator/glass_overshoot"
+        android:fromXScale="0.86" android:toXScale="1.0" android:fromYScale="0.86" android:toYScale="1.0"
+        android:pivotX="50%" android:pivotY="50%" />
+    <alpha android:duration="160" android:fromAlpha="0" android:toAlpha="1" />
+</set>
+''',
+    "app/src/main/res/anim/glass_dialog_out.xml": r'''<?xml version="1.0" encoding="utf-8"?>
+<set xmlns:android="http://schemas.android.com/apk/res/android" android:shareInterpolator="false">
+    <scale android:duration="170" android:interpolator="@android:interpolator/fast_out_linear_in"
+        android:fromXScale="1.0" android:toXScale="0.90" android:fromYScale="1.0" android:toYScale="0.90"
+        android:pivotX="50%" android:pivotY="50%" />
+    <alpha android:duration="170" android:fromAlpha="1" android:toAlpha="0" />
+</set>
+''',
+    "app/src/main/res/anim/glass_popup_in.xml": r'''<?xml version="1.0" encoding="utf-8"?>
+<set xmlns:android="http://schemas.android.com/apk/res/android" android:shareInterpolator="false">
+    <scale android:duration="340" android:interpolator="@interpolator/glass_overshoot"
+        android:fromXScale="0.55" android:toXScale="1.0" android:fromYScale="0.55" android:toYScale="1.0"
+        android:pivotX="90%" android:pivotY="0%" />
+    <alpha android:duration="160" android:fromAlpha="0" android:toAlpha="1" />
+</set>
+''',
+    "app/src/main/res/anim/glass_popup_out.xml": r'''<?xml version="1.0" encoding="utf-8"?>
+<set xmlns:android="http://schemas.android.com/apk/res/android" android:shareInterpolator="false">
+    <scale android:duration="170" android:interpolator="@android:interpolator/fast_out_linear_in"
+        android:fromXScale="1.0" android:toXScale="0.70" android:fromYScale="1.0" android:toYScale="0.70"
+        android:pivotX="90%" android:pivotY="0%" />
+    <alpha android:duration="170" android:fromAlpha="1" android:toAlpha="0" />
+</set>
 ''',
 
     "app/src/main/java/com/onni/browser/MorpheLiquidGlassBar.kt": r'''/**
@@ -7638,7 +7800,7 @@ class SettingsActivity : AppCompatActivity() {
             MaterialAlertDialogBuilder(this)
                 .setTitle("Search Engine")
                 .setItems(engines) { _, idx -> binding.tvSearchEngineValue.text = engines[idx] }
-                .show()
+                .create().also { MenuGlass.showDialog(this, it) }
         }
         binding.rowThemePreset.setOnClickListener {
             val presets = ThemeConfig.PRESETS
@@ -7649,7 +7811,7 @@ class SettingsActivity : AppCompatActivity() {
                     storage.saveThemeConfig(presets[idx])
                     binding.tvThemeModeValue.text = presets[idx].name
                     Toast.makeText(this, "Applied ${presets[idx].name}", Toast.LENGTH_SHORT).show()
-                }.show()
+                }.create().also { MenuGlass.showDialog(this, it) }
         }
         binding.rowCustomTheme.setOnClickListener {
             showCustomThemeDialog()
@@ -7859,7 +8021,7 @@ class SettingsActivity : AppCompatActivity() {
                 update3dSoundSummary()
                 Toast.makeText(this, "3D Sound settings saved", Toast.LENGTH_SHORT).show()
             }
-            .show()
+            .create().also { MenuGlass.showDialog(this, it) }
     }
 
     private fun showSubtitleStyleDialog() {
@@ -8199,7 +8361,7 @@ class SettingsActivity : AppCompatActivity() {
                 updateSubtitleSummary()
                 Toast.makeText(this, "Subtitle style saved", Toast.LENGTH_SHORT).show()
             }
-            .show()
+            .create().also { MenuGlass.showDialog(this, it) }
     }
 
     private fun showCustomThemeDialog() {
@@ -8317,7 +8479,7 @@ class SettingsActivity : AppCompatActivity() {
                 binding.tvThemeModeValue.text = working.name
                 Toast.makeText(this, "Custom theme saved!", Toast.LENGTH_SHORT).show()
             }
-            .show()
+            .create().also { MenuGlass.showDialog(this, it) }
     }
 }
 ''',
@@ -9974,7 +10136,8 @@ object DialogsAndScreens {
             .setCancelable(true)
             .setNegativeButton("Block") { _, _ -> onBlock() }
             .setPositiveButton("Allow") { _, _ -> onAllow() }
-            .show()
+            .create()
+            .also { MenuGlass.showDialog(activity, it) }
     }
 
     fun showShieldScreen(activity: AppCompatActivity, storage: BrowserStorage) {
@@ -10011,11 +10174,12 @@ object DialogsAndScreens {
 
         val density = activity.resources.displayMetrics.density
         var cardIdx = 0
+        val shieldTints = intArrayOf(0xFF1F7F9B.toInt(), 0xFF5B4BB7.toInt(), 0xFF2F5FB3.toInt(), 0xFF9B3F6E.toInt())
         fun addShieldCard(title: String, subtitle: String, checked: Boolean, onToggle: (Boolean) -> Unit) {
             val card = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = GlassBlurHelper.buildBentoGlassDrawable(activity, Color.parseColor("#334DD0E1"), 22f)
+                background = MenuGlass.tile(activity, shieldTints[cardIdx % shieldTints.size], 34f)
                 setPadding(36, 28, 28, 28)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
@@ -10031,7 +10195,7 @@ object DialogsAndScreens {
             })
             texts.addView(TextView(activity).apply {
                 text = subtitle; textSize = 12f
-                setTextColor(theme.accentGlowColor)
+                setTextColor(Color.parseColor("#D9FFFFFF"))
                 setPadding(0, 6, 0, 0)
             })
             val sw = LiquidGlowSwitch(activity).apply {
@@ -10172,7 +10336,7 @@ object DialogsAndScreens {
 
     fun showLongPressContextSheet(activity: MainActivity, targetUrl: String) {
         val density = activity.resources.displayMetrics.density
-        val liveBlur = GlassBlurHelper.captureViewBlur(activity.getMainRootView())
+        val backdrop = MenuGlass.capture(activity.getMainRootView())
 
         val card = ConstraintLayout(activity).apply {
             id = View.generateViewId()
@@ -10191,7 +10355,7 @@ object DialogsAndScreens {
             orientation = LinearLayout.VERTICAL
             val p = (12f * density + 0.5f).toInt()
             setPadding(p, p, p, p)
-            background = MenuGlass.panel(activity)
+            background = MenuGlass.glass(this, activity.getMainRootView(), backdrop, 36f)
             layoutParams = ConstraintLayout.LayoutParams(
                 ConstraintLayout.LayoutParams.MATCH_CONSTRAINT,
                 ConstraintLayout.LayoutParams.WRAP_CONTENT
@@ -10203,21 +10367,6 @@ object DialogsAndScreens {
             }
         }
 
-        val frostedBg = FrostedGlassView(activity).apply {
-            id = View.generateViewId()
-            glassMode = FrostedGlassView.GlassMode.SHEET
-            cornerRadiusPx = 32f * density
-            setLiveBackdrop(liveBlur)
-            refreshTheme()
-            layoutParams = ConstraintLayout.LayoutParams(0, 0).apply {
-                topToTop = contentLinear.id
-                bottomToBottom = contentLinear.id
-                startToStart = contentLinear.id
-                endToEnd = contentLinear.id
-            }
-        }
-
-        card.addView(frostedBg)
         card.addView(contentLinear)
 
         val isDataImage = targetUrl.trim().startsWith("data:image/")
@@ -10339,7 +10488,7 @@ object DialogsAndScreens {
 
     fun showGlassMenuSheet(activity: MainActivity) {
         val density = activity.resources.displayMetrics.density
-        val liveBlur = GlassBlurHelper.captureViewBlur(activity.getMainRootView())
+        val backdrop = MenuGlass.capture(activity.getMainRootView())
         val b = com.onni.browser.databinding.DialogGlassMenuBinding.inflate(android.view.LayoutInflater.from(activity))
         b.root.layoutParams = android.widget.FrameLayout.LayoutParams(
             (310f * density + 0.5f).toInt(),
@@ -10350,19 +10499,17 @@ object DialogsAndScreens {
         }
 
         b.switchDesktopSite.setCheckedImmediate(activity.currentTab()?.isDesktopMode == true)
-        b.menuFrostedBg.glassMode = FrostedGlassView.GlassMode.SHEET
-        b.menuFrostedBg.cornerRadiusPx = 32f * density
-        b.menuFrostedBg.setLiveBackdrop(liveBlur)
-        b.menuFrostedBg.refreshTheme()
+        b.menuFrostedBg.visibility = View.GONE
 
-        b.menuContentLinear.background = MenuGlass.panel(activity)
+        b.menuContentLinear.background =
+            MenuGlass.glass(b.menuContentLinear, activity.getMainRootView(), backdrop, 36f)
         b.menuActionsCard.background = MenuGlass.section(activity)
         b.menuExitCard.background = MenuGlass.section(activity)
 
-        b.chipClear.background = MenuGlass.chip(activity)
-        b.chipHistory.background = MenuGlass.chip(activity)
-        b.chipBookmarks.background = MenuGlass.chip(activity)
-        b.chipSettings.background = MenuGlass.chip(activity)
+        b.chipClear.background = MenuGlass.chip(activity, 0xFFFF4F93.toInt())
+        b.chipHistory.background = MenuGlass.chip(activity, 0xFF8B6CFF.toInt())
+        b.chipBookmarks.background = MenuGlass.chip(activity, 0xFFFFA53D.toInt())
+        b.chipSettings.background = MenuGlass.chip(activity, 0xFF35C8E0.toInt())
 
         b.tileClearHistory.background = MenuGlass.rowPress(activity)
         b.tileHistory.background = MenuGlass.rowPress(activity)
@@ -10608,23 +10755,24 @@ object DialogsAndScreens {
             activity.dismissTabGridOverlay()
         }
         b.btnTabMoreMenu.setOnClickListener { anchor ->
+            val dp = activity.resources.displayMetrics.density
+            val windowRoot = activity.window.decorView
+            val backdrop = MenuGlass.capture(windowRoot)
             val popupView = LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = 32f
-                    setColor(Color.parseColor("#E6161922"))
-                    setStroke(2, theme.rimHighlightColor)
-                }
-                setPadding(16, 16, 16, 16)
+                background = MenuGlass.glass(this, windowRoot, backdrop, 30f)
+                val pad = (10 * dp).toInt()
+                setPadding(pad, pad, pad, pad)
             }
-            val popup = PopupWindow(popupView, 480, ViewGroup.LayoutParams.WRAP_CONTENT, true)
+            val popupWidth = (220 * dp).toInt()
+            val popup = PopupWindow(popupView, popupWidth, ViewGroup.LayoutParams.WRAP_CONTENT, true)
+            popup.animationStyle = R.style.Animation_Onni_GlassPopup
             fun addRow(iconRes: Int, label: String, color: Int, onClick: () -> Unit) {
                 val row = LinearLayout(activity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    background = GlassBlurHelper.buildGlassPressDrawable(20f)
-                    setPadding(24, 28, 24, 28)
+                    background = MenuGlass.rowPress(activity)
+                    setPadding((14 * dp).toInt(), (13 * dp).toInt(), (14 * dp).toInt(), (13 * dp).toInt())
                     setOnClickListener { popup.dismiss(); onClick() }
                 }
                 row.addView(ImageView(activity).apply { setImageResource(iconRes) })
@@ -10644,7 +10792,7 @@ object DialogsAndScreens {
                 activity.closeAllTabs(showingPrivate)
                 activity.dismissTabGridOverlay()
             }
-            popup.showAsDropDown(anchor, -380, 10)
+            popup.showAsDropDown(anchor, anchor.width - popupWidth, (6 * dp).toInt())
         }
         refreshModeUI()
         activity.showTabGridOverlay(b.root)
