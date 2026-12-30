@@ -11825,11 +11825,12 @@ object DialogsAndScreens {
                                 val entry = items[idx]
                                 val rowFrame = h.itemView as FrameLayout
                                 rowFrame.removeAllViews()
-                                val onDeleteRow = {
+                                val onDeleteRow: () -> Unit = {
                                     val remaining = storage.getHistory(isVideoPage).filterNot { it.id == entry.id }
                                     storage.clearHistory(isVideoPage)
                                     remaining.asReversed().forEach { storage.addHistory(it) }
                                     historyPager.adapter?.notifyItemChanged(position)
+                                    Unit
                                 }
                                 if (isVideoPage) {
                                     rowFrame.addView(buildVideoHistoryCardRow(
