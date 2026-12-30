@@ -3810,9 +3810,13 @@ class FrostedGlassView @JvmOverloads constructor(
 }
 ''',
 
-    "app/src/main/java/com/onni/browser/PrismGlowSearchContainer.kt": """/**
+    "app/src/main/java/com/onni/browser/PrismGlowSearchContainer.kt": r'''/**
  * File: app/src/main/java/com/onni/browser/PrismGlowSearchContainer.kt
  * Project: Onni Browser (com.onni.browser)
+ * Purpose: Dispersive-glass neon ring around the search pill: broken spectral
+ *          glints, a breathing white hotspot and a soft bloom. Colours are laid
+ *          out by distance along the pill, so the light travels at an even pace
+ *          on the long edges and the round ends alike. Seamless 6s loop.
  */
 package com.onni.browser
 
@@ -3821,13 +3825,21 @@ import android.content.Context
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PathMeasure
 import android.graphics.RectF
 import android.graphics.SweepGradient
+import android.os.Build
 import android.util.AttributeSet
 import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.exp
+import kotlin.math.floor
+import kotlin.math.sin
 
 class PrismGlowSearchContainer @JvmOverloads constructor(
     context: Context,
@@ -3838,83 +3850,150 @@ class PrismGlowSearchContainer @JvmOverloads constructor(
     private val density = resources.displayMetrics.density
     private val insetPx = 12f * density
     private val rect = RectF()
-    private val shaderMatrix = Matrix()
-    private var angle = 0f
+    private val outerRect = RectF()
+    private var phase = 0f
 
-    private var interiorColor = Color.argb(150, 18, 20, 28)
-
-    private val arcColors = intArrayOf(
-        Color.TRANSPARENT,
-        Color.parseColor("#FF4DD0E1"),
-        Color.parseColor("#FF2979FF"),
-        Color.parseColor("#FFFFFFFF"),
-        Color.parseColor("#FFFFE082"),
-        Color.parseColor("#FFFF4D7D"),
-        Color.TRANSPARENT,
-        Color.TRANSPARENT
-    )
-
-    private val arcPositions = floatArrayOf(
-        0.00f, 0.04f, 0.07f, 0.10f, 0.12f, 0.16f, 0.19f, 1.00f
-    )
-
-    private var bloomShader: SweepGradient? = null
-    private var coreShader: SweepGradient? = null
+    // Outline sampled once per size change: angle (for the sweep) + distance (for colour)
+    private val stopAt = FloatArray(SAMPLES + 1)
+    private val alongAt = FloatArray(SAMPLES + 1)
+    private val colors = IntArray(SAMPLES + 1)
 
     private val interiorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = interiorColor
+        color = Color.argb(150, 18, 20, 28)
     }
-
-    private val baseGlassRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val glassRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.2f * density
-        color = Color.parseColor("#26FFFFFF")
+        strokeWidth = 1.1f * density
+        color = Color.parseColor("#2EFFFFFF")
     }
-
-    private val bloomPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val outerRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 7f * density
-        alpha = 200
-        maskFilter = BlurMaskFilter(9f * density, BlurMaskFilter.Blur.NORMAL)
+        strokeWidth = 1f * density
+        color = Color.parseColor("#17FFFFFF")
     }
+    private val bloomPaint = stroke(7f, 7f, 150)
+    private val haloPaint = stroke(3.6f, 2.6f, 215)
+    private val corePaint = stroke(1.7f, 0.5f, 255)
 
-    private val coreArcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private fun stroke(widthDp: Float, blurDp: Float, a: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 2.0f * density
-        maskFilter = BlurMaskFilter(1.5f * density, BlurMaskFilter.Blur.NORMAL)
+        strokeWidth = widthDp * density
+        alpha = a
+        maskFilter = BlurMaskFilter(blurDp * density, BlurMaskFilter.Blur.NORMAL)
     }
 
-    private val animator = ValueAnimator.ofFloat(0f, 360f).apply {
-        duration = 4500L
+    private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+        duration = 6000L
         repeatCount = ValueAnimator.INFINITE
         interpolator = LinearInterpolator()
         addUpdateListener { va ->
-            angle = va.animatedValue as Float
+            phase = va.animatedValue as Float
             invalidate()
         }
     }
 
     init {
         setWillNotDraw(false)
-        setLayerType(LAYER_TYPE_SOFTWARE, null)
+        // Blur masks on paths are hardware accelerated from Android 9
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) setLayerType(LAYER_TYPE_SOFTWARE, null)
     }
 
     fun applyGlassInterior(color: Int) {
-        interiorColor = color
-        interiorPaint.color = interiorColor
+        interiorPaint.color = color
         invalidate()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         rect.set(insetPx, insetPx, w - insetPx, h - insetPx)
-        val cx = w / 2f
-        val cy = h / 2f
-        bloomShader = SweepGradient(cx, cy, arcColors, arcPositions)
-        coreShader = SweepGradient(cx, cy, arcColors, arcPositions)
-        bloomPaint.shader = bloomShader
-        coreArcPaint.shader = coreShader
+        outerRect.set(rect)
+        outerRect.inset(-3.5f * density, -3.5f * density)
+        if (rect.width() <= 0f || rect.height() <= 0f) return
+        buildSamples(w / 2f, h / 2f)
+    }
+
+    private fun buildSamples(cx: Float, cy: Float) {
+        val radius = rect.height() / 2f
+        val outline = Path().apply { addRoundRect(rect, radius, radius, Path.Direction.CW) }
+        val measure = PathMeasure(outline, false)
+        val length = measure.length
+        val pos = FloatArray(2)
+        val points = ArrayList<Pair<Float, Float>>(SAMPLES)
+        for (i in 0 until SAMPLES) {
+            val s = i / SAMPLES.toFloat()
+            measure.getPosTan(s * length, pos, null)
+            var turn = (atan2(pos[1] - cy, pos[0] - cx) / (2.0 * PI)).toFloat()
+            if (turn < 0f) turn += 1f
+            points.add(turn to s)
+        }
+        points.sortBy { it.first }
+        for (i in 0 until SAMPLES) {
+            stopAt[i] = points[i].first
+            alongAt[i] = points[i].second
+        }
+        stopAt[0] = 0f
+        stopAt[SAMPLES] = 1f
+        alongAt[SAMPLES] = alongAt[0]
+    }
+
+    /** Shortest distance between two positions on the closed outline (0..0.5). */
+    private fun gap(a: Float, b: Float): Float {
+        val d = abs(a - b) % 1f
+        return if (d > 0.5f) 1f - d else d
+    }
+
+    private fun bell(d: Float, width: Float) = exp(-(d * d) / (width * width))
+
+    private fun frac(v: Float) = v - floor(v)
+
+    private fun updateColors() {
+        val turn = (2.0 * PI).toFloat()
+        // Hotspot eases in and out on its way round; all terms loop seamlessly
+        val hot = frac(phase + 0.055f * sin(turn * phase * 2f))
+        val swell = 0.5f + 0.5f * sin(turn * phase * 2f - 1.2f)
+        val hotWidth = 0.028f + 0.05f * swell * swell
+
+        for (i in 0..SAMPLES) {
+            val s = alongAt[i]
+            var r = 0.07f
+            var g = 0.09f
+            var b = 0.20f
+            var a = 0.30f
+
+            fun add(at: Float, width: Float, cr: Float, cg: Float, cb: Float, power: Float) {
+                val v = bell(gap(s, frac(at)), width) * power
+                r += cr * v
+                g += cg * v
+                b += cb * v
+                a += v
+            }
+
+            // White-hot core, warm on the leading side and cool behind
+            add(hot, hotWidth, 1f, 0.98f, 0.94f, 0.75f + 0.45f * swell)
+            add(hot + hotWidth * 1.25f, 0.030f, 1f, 0.72f, 0.22f, 0.80f)
+            add(hot - hotWidth * 1.35f, 0.034f, 0.20f, 0.55f, 1f, 0.90f)
+
+            // Counter-lit prism group on the far side
+            val far = hot + 0.5f + 0.06f * sin(turn * phase)
+            add(far - 0.030f, 0.020f, 1f, 0.34f, 0.10f, 0.75f)
+            add(far, 0.015f, 1f, 0.95f, 0.80f, 0.85f)
+            add(far + 0.028f, 0.024f, 0.15f, 0.50f, 1f, 0.80f)
+
+            // Small flecks drifting the other way
+            add(0.18f - phase, 0.013f, 0.35f, 0.90f, 1f, 0.65f)
+            add(0.21f - phase, 0.011f, 1f, 0.30f, 0.50f, 0.55f)
+            add(0.71f - phase, 0.012f, 1f, 0.62f, 0.18f, 0.60f)
+            add(0.44f + phase * 2f, 0.010f, 0.72f, 0.55f, 1f, 0.50f)
+
+            val peak = maxOf(1f, r, g, b)
+            colors[i] = Color.argb(
+                (a.coerceIn(0f, 1f) * 255).toInt(),
+                (r / peak * 255).toInt(),
+                (g / peak * 255).toInt(),
+                (b / peak * 255).toInt()
+            )
+        }
     }
 
     override fun onAttachedToWindow() {
@@ -3927,24 +4006,37 @@ class PrismGlowSearchContainer @JvmOverloads constructor(
         super.onDetachedFromWindow()
     }
 
-    override fun onDraw(canvas: Canvas) {
-        val w = width.toFloat()
-        val h = height.toFloat()
-        if (w > 0f && h > 0f) {
-            val radius = rect.height() / 2f
-            shaderMatrix.setRotate(angle, w / 2f, h / 2f)
-            bloomShader?.setLocalMatrix(shaderMatrix)
-            coreShader?.setLocalMatrix(shaderMatrix)
+    // Don't burn battery while the start page is hidden behind a web page
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        if (isVisible) animator.resume() else animator.pause()
+    }
 
-            canvas.drawRoundRect(rect, radius, radius, interiorPaint)
-            canvas.drawRoundRect(rect, radius, radius, baseGlassRimPaint)
+    override fun onDraw(canvas: Canvas) {
+        if (rect.width() > 0f && rect.height() > 0f) {
+            val radius = rect.height() / 2f
+            updateColors()
+            val shader = SweepGradient(width / 2f, height / 2f, colors, stopAt)
+            bloomPaint.shader = shader
+            haloPaint.shader = shader
+            corePaint.shader = shader
+
             canvas.drawRoundRect(rect, radius, radius, bloomPaint)
-            canvas.drawRoundRect(rect, radius, radius, coreArcPaint)
+            canvas.drawRoundRect(rect, radius, radius, interiorPaint)
+            val outerRadius = outerRect.height() / 2f
+            canvas.drawRoundRect(outerRect, outerRadius, outerRadius, outerRimPaint)
+            canvas.drawRoundRect(rect, radius, radius, glassRimPaint)
+            canvas.drawRoundRect(rect, radius, radius, haloPaint)
+            canvas.drawRoundRect(rect, radius, radius, corePaint)
         }
         super.onDraw(canvas)
     }
+
+    private companion object {
+        const val SAMPLES = 180
+    }
 }
-""",
+''',
 
     "app/src/main/java/com/onni/browser/SplashActivity.kt": """/**
  * File: app/src/main/java/com/onni/browser/SplashActivity.kt
@@ -3994,16 +4086,13 @@ class SplashActivity : AppCompatActivity() {
 }
 """,
 
-    "app/src/main/java/com/onni/browser/SwipeableBottomBar.kt": """/**
+    "app/src/main/java/com/onni/browser/SwipeableBottomBar.kt": r'''/**
  * File: app/src/main/java/com/onni/browser/SwipeableBottomBar.kt
  * Project: Onni Browser (com.onni.browser)
- * Purpose: Morphe-style LiquidGlassBubble bottom bar with asymmetric front/back
- *          spring physics (leading edge accelerates faster than trailing edge),
- *          velocity-proportional vertical squash, clean neutral glass fill with
- *          crisp 3D top-lit specular border (LinearGradient #99FFFFFF to
- *          #26FFFFFF, zero neon/cloudy glow), live AGSL droplet uniform updates
- *          sent to parent MorpheLiquidGlassBar, 1.22x hover zoom, CLOCK_TICK
- *          haptics, and Menu swipe-up gesture.
+ * Purpose: iOS-26-style liquid glass selection bubble. Leading/trailing edge
+ *          springs (response + damping fraction) integrated in fixed 240Hz
+ *          sub-steps, press "lift", velocity stretch, rubber-band at the ends
+ *          and continuous icon magnification driven by the bubble position.
  */
 package com.onni.browser
 
@@ -4014,7 +4103,9 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.SweepGradient
 import android.util.AttributeSet
+import android.view.Choreographer
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.ViewConfiguration
@@ -4022,8 +4113,8 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.dynamicanimation.animation.SpringAnimation
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 
@@ -4038,24 +4129,14 @@ class SwipeableBottomBar @JvmOverloads constructor(
     private val density = resources.displayMetrics.density
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
-    // Morphe LiquidGlassBubble physics constants
-    private val frontStiffness = FRONT_STIFFNESS
-    private val frontDamping = FRONT_DAMPING
-    private val backStiffness = BACK_STIFFNESS
-    private val backDamping = BACK_DAMPING
-    private val fullStretchSpeedPx = FULL_STRETCH_SPEED_DP * density
-    private val maxSquashPx = SQUASH_DP * density
-    private val minWidthPx = MIN_WIDTH_DP * density
-
-    private var left = 0f
-    private var right = 0f
-    private var leftVel = 0f
-    private var rightVel = 0f
-    private var targetLeft = 0f
-    private var targetRight = 0f
+    private val lift = Spring(0.30f, 0.62f)
+    private val edgeL = Spring(0.36f, 0.78f)
+    private val edgeR = Spring(0.36f, 0.78f)
     private var bubbleInitialized = false
+    private var fingerDown = false
+    private var dragging = false
     private var lastFrameNanos = 0L
-    private var animating = false
+    private var frameScheduled = false
 
     private var downX = 0f
     private var downY = 0f
@@ -4072,9 +4153,19 @@ class SwipeableBottomBar @JvmOverloads constructor(
         style = Paint.Style.STROKE
         strokeWidth = 1.15f * density
     }
+    // Faint spectral edge that only shows while the glass is lifted
+    private val prismRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.8f * density
+    }
 
     private val normalWhite = Color.parseColor("#F5F7FA")
     private val activeWhite = Color.WHITE
+
+    private val frameCallback = Choreographer.FrameCallback { now ->
+        frameScheduled = false
+        step(now)
+    }
 
     private val settleRunnable = Runnable {
         moveBubbleToSlot(selectedIndex, animate = true)
@@ -4100,13 +4191,12 @@ class SwipeableBottomBar @JvmOverloads constructor(
     private fun slotBounds(index: Int): Pair<Float, Float> {
         if (childCount == 0 || width <= 0) return 0f to 0f
         val safeIdx = index.coerceIn(0, childCount - 1)
-        val slotW = width.toFloat() / childCount
-        val slotLeft = paddingLeft + safeIdx * ((width - paddingLeft - paddingRight).toFloat() / childCount)
-        val slotRight = slotLeft + ((width - paddingLeft - paddingRight).toFloat() / childCount)
-        val inset = (slotRight - slotLeft) * 0.08f
+        val slotW = (width - paddingLeft - paddingRight).toFloat() / childCount
+        val slotLeft = paddingLeft + safeIdx * slotW
+        val inset = slotW * 0.06f
         val l = (slotLeft + inset).coerceAtLeast(4f * density)
-        val r = (slotRight - inset).coerceAtMost(width - 4f * density)
-        return if (r - l >= minWidthPx) l to r else (slotW * safeIdx) to (slotW * (safeIdx + 1))
+        val r = (slotLeft + slotW - inset).coerceAtMost(width - 4f * density)
+        return l to r
     }
 
     private fun moveBubbleToSlot(index: Int, animate: Boolean) {
@@ -4115,23 +4205,80 @@ class SwipeableBottomBar @JvmOverloads constructor(
     }
 
     private fun setBubbleTarget(newLeft: Float, newRight: Float, animate: Boolean) {
-        targetLeft = newLeft
-        targetRight = newRight
+        edgeL.target = newLeft
+        edgeR.target = newRight
         if (!bubbleInitialized || !animate) {
-            left = newLeft
-            right = newRight
-            leftVel = 0f
-            rightVel = 0f
+            edgeL.snap()
+            edgeR.snap()
             bubbleInitialized = true
-            animating = false
-            lastFrameNanos = 0L
             invalidate()
             return
         }
-        if (!animating) {
-            animating = true
+        // The edge in the direction of travel is quicker, the other one trails
+        val movingRight = newLeft + newRight >= edgeL.value + edgeR.value
+        val lead = if (movingRight) edgeR else edgeL
+        val trail = if (movingRight) edgeL else edgeR
+        if (dragging) {
+            lead.tune(0.17f, 0.86f)
+            trail.tune(0.25f, 0.82f)
+        } else {
+            lead.tune(0.32f, 0.74f)
+            trail.tune(0.46f, 0.80f)
+        }
+        scheduleFrame()
+    }
+
+    private fun scheduleFrame() {
+        if (frameScheduled) return
+        frameScheduled = true
+        Choreographer.getInstance().postFrameCallback(frameCallback)
+    }
+
+    private fun step(now: Long) {
+        var dt = if (lastFrameNanos == 0L) 1f / 120f
+        else ((now - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, MAX_STEP_SECONDS)
+        lastFrameNanos = now
+
+        // Stay lifted while touched or still travelling, then drop with a soft bounce
+        val travel = abs((edgeL.target + edgeR.target) - (edgeL.value + edgeR.value)) * 0.5f
+        lift.target = if (fingerDown || travel > 6f * density) 1f else 0f
+
+        while (dt > 0f) {
+            val h = min(dt, SUB_STEP_SECONDS)
+            edgeL.step(h)
+            edgeR.step(h)
+            lift.step(h)
+            dt -= h
+        }
+
+        val rest = 0.3f
+        val settled = edgeL.isAtRest(rest, 4f) && edgeR.isAtRest(rest, 4f) && lift.isAtRest(0.004f, 0.05f)
+        if (settled) {
+            edgeL.snap()
+            edgeR.snap()
+            lift.snap()
             lastFrameNanos = 0L
-            postInvalidateOnAnimation()
+        } else {
+            scheduleFrame()
+        }
+        applyIconScales()
+        invalidate()
+    }
+
+    /** Icons swell according to how much of the lifted glass is over them. */
+    private fun applyIconScales() {
+        if (childCount == 0 || width <= 0) return
+        val slotW = (width - paddingLeft - paddingRight).toFloat() / childCount
+        val center = (edgeL.value + edgeR.value) * 0.5f
+        val raised = lift.value.coerceIn(0f, 1.2f)
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            val childCenter = paddingLeft + slotW * (i + 0.5f)
+            val x = (1f - abs(center - childCenter) / slotW).coerceIn(0f, 1f)
+            val near = x * x * (3f - 2f * x)
+            val scale = 1f + near * (0.05f + 0.19f * raised) - (1f - near) * 0.05f * raised.coerceAtMost(1f)
+            child.scaleX = scale
+            child.scaleY = scale
         }
     }
 
@@ -4139,14 +4286,15 @@ class SwipeableBottomBar @JvmOverloads constructor(
         super.onSizeChanged(w, h, oldw, oldh)
         if (h > 0) {
             bubbleRimPaint.shader = LinearGradient(
-                0f, 6f * density, 0f, h - 6f * density,
-                Color.parseColor("#99FFFFFF"),
+                0f, 4f * density, 0f, h - 4f * density,
+                Color.parseColor("#B3FFFFFF"),
                 Color.parseColor("#26FFFFFF"),
                 Shader.TileMode.CLAMP
             )
         }
         if (w > 0 && childCount > 0) {
             moveBubbleToSlot(selectedIndex.coerceIn(0, childCount - 1), animate = false)
+            applyIconScales()
         }
     }
 
@@ -4181,27 +4329,20 @@ class SwipeableBottomBar @JvmOverloads constructor(
             }
             activeIndex = newIndex
             for (i in 0 until childCount) {
-                val child = getChildAt(i)
-                val isHovered = (i == activeIndex)
-                val isSelected = (activeIndex < 0 && i == selectedIndex)
-                val targetScale = when {
-                    activeIndex < 0 -> if (isSelected) 1.05f else 1.0f
-                    isHovered -> 1.22f
-                    else -> 0.94f
-                }
-                tintChild(i, isHovered || isSelected)
-                SpringAnimation(child, SpringAnimation.SCALE_X, targetScale).apply {
-                    spring.dampingRatio = 0.72f
-                    spring.stiffness = 380f
-                    start()
-                }
-                SpringAnimation(child, SpringAnimation.SCALE_Y, targetScale).apply {
-                    spring.dampingRatio = 0.72f
-                    spring.stiffness = 380f
-                    start()
-                }
+                tintChild(i, i == activeIndex || (activeIndex < 0 && i == selectedIndex))
             }
         }
+    }
+
+    private fun press() {
+        fingerDown = true
+        scheduleFrame()
+    }
+
+    private fun release() {
+        fingerDown = false
+        dragging = false
+        scheduleFrame()
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
@@ -4211,6 +4352,8 @@ class SwipeableBottomBar @JvmOverloads constructor(
                 downX = ev.x
                 downY = ev.y
                 menuSwipeTriggered = false
+                dragging = false
+                press()
                 val idx = indexForX(ev.x)
                 moveBubbleToSlot(idx, animate = true)
                 updateMagnification(idx)
@@ -4225,6 +4368,7 @@ class SwipeableBottomBar @JvmOverloads constructor(
                         performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         onMenuSwipeUp?.invoke()
                     }
+                    release()
                     scheduleSettle()
                     return true
                 }
@@ -4233,6 +4377,7 @@ class SwipeableBottomBar @JvmOverloads constructor(
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                release()
                 scheduleSettle()
             }
         }
@@ -4248,17 +4393,28 @@ class SwipeableBottomBar @JvmOverloads constructor(
                     menuSwipeTriggered = true
                     performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     onMenuSwipeUp?.invoke()
+                    release()
                     scheduleSettle()
                     return true
                 }
+                dragging = true
+                fingerDown = true
                 val (slotL, slotR) = slotBounds(idx)
                 val halfW = (slotR - slotL) * 0.5f
-                val clampedCx = event.x.coerceIn(halfW + 4f * density, width - halfW - 4f * density)
-                setBubbleTarget(clampedCx - halfW, clampedCx + halfW, animate = true)
+                val minCx = halfW + 4f * density
+                val maxCx = width - halfW - 4f * density
+                // Rubber band: past the ends the glass follows with resistance
+                val cx = when {
+                    event.x < minCx -> minCx - rubberBand(minCx - event.x)
+                    event.x > maxCx -> maxCx + rubberBand(event.x - maxCx)
+                    else -> event.x
+                }
+                setBubbleTarget(cx - halfW, cx + halfW, animate = true)
                 updateMagnification(idx)
                 return true
             }
             MotionEvent.ACTION_UP -> {
+                release()
                 val idx = indexForX(event.x)
                 if (!menuSwipeTriggered && idx in 0 until childCount) {
                     if (idx == 2) selectedIndex = 2
@@ -4269,11 +4425,17 @@ class SwipeableBottomBar @JvmOverloads constructor(
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
+                release()
                 scheduleSettle()
                 return true
             }
         }
         return true
+    }
+
+    private fun rubberBand(over: Float): Float {
+        val limit = 10f * density
+        return limit * (1f - exp(-over / (limit * 3f)))
     }
 
     private fun scheduleSettle() {
@@ -4283,109 +4445,114 @@ class SwipeableBottomBar @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         removeCallbacks(settleRunnable)
-        animating = false
+        Choreographer.getInstance().removeFrameCallback(frameCallback)
+        frameScheduled = false
+        fingerDown = false
+        dragging = false
+        lastFrameNanos = 0L
+        edgeL.snap()
+        edgeR.snap()
+        lift.snap()
         super.onDetachedFromWindow()
-    }
-
-    private fun stepSpring(pos: Float, vel: Float, target: Float, k: Float, c: Float, dt: Float): Pair<Float, Float> {
-        val force = -k * (pos - target) - c * vel
-        val nextVel = vel + force * dt
-        val nextPos = pos + nextVel * dt
-        return nextPos to nextVel
-    }
-
-    private fun stepPhysics(): Float {
-        if (!bubbleInitialized || !animating) return 0f
-        val now = System.nanoTime()
-        val dt = if (lastFrameNanos == 0L) {
-            0.016f
-        } else {
-            ((now - lastFrameNanos) / 1_000_000_000f).coerceIn(0.001f, MAX_STEP_SECONDS)
-        }
-        lastFrameNanos = now
-
-        val movingRight = (targetLeft + targetRight) >= (left + right)
-        val leftK = if (movingRight) backStiffness else frontStiffness
-        val leftC = if (movingRight) backDamping else frontDamping
-        val rightK = if (movingRight) frontStiffness else backStiffness
-        val rightC = if (movingRight) frontDamping else backDamping
-
-        val (nl, nlv) = stepSpring(left, leftVel, targetLeft, leftK, leftC, dt)
-        val (nr, nrv) = stepSpring(right, rightVel, targetRight, rightK, rightC, dt)
-        left = nl
-        leftVel = nlv
-        right = nr
-        rightVel = nrv
-
-        if (right - left < minWidthPx) {
-            val mid = (left + right) * 0.5f
-            left = mid - minWidthPx * 0.5f
-            right = mid + minWidthPx * 0.5f
-        }
-
-        val arrived = abs(targetLeft - left) < ARRIVED_DISTANCE &&
-            abs(targetRight - right) < ARRIVED_DISTANCE &&
-            abs(leftVel) < ARRIVED_SPEED &&
-            abs(rightVel) < ARRIVED_SPEED
-
-        if (arrived) {
-            left = targetLeft
-            right = targetRight
-            leftVel = 0f
-            rightVel = 0f
-            animating = false
-            lastFrameNanos = 0L
-            return 0f
-        }
-
-        val speed = max(abs(leftVel), abs(rightVel))
-        val stretch = min(1f, speed / fullStretchSpeedPx)
-        postInvalidateOnAnimation()
-        return maxSquashPx * stretch
     }
 
     override fun onDraw(canvas: Canvas) {
         if (childCount > 0 && height > 0 && width > 0) {
             if (!bubbleInitialized) {
                 moveBubbleToSlot(selectedIndex.coerceIn(0, childCount - 1), animate = false)
+                applyIconScales()
             }
-            val squash = stepPhysics()
-            val vPad = 6f * density
-            val top = (vPad + squash).coerceAtMost(height * 0.35f)
-            val bottom = (height - vPad - squash).coerceAtLeast(height * 0.65f)
-            bubbleRect.set(left, top, right, bottom)
-            val radius = bubbleRect.height() * 0.5f
+            val raised = lift.value.coerceIn(-0.2f, 1.2f)
+            val speed = max(abs(edgeL.velocity), abs(edgeR.velocity))
+            val stretch = min(1f, speed / (FULL_STRETCH_SPEED_DP * density))
 
-            // Notify parent MorpheLiquidGlassBar so 3D AGSL bubble magnification moves in lockstep
+            // Lifted: the drop grows toward the bar edges. Fast: it flattens.
+            val vPad = (7f - 4.6f * raised + SQUASH_DP * stretch * stretch) * density
+            val grow = 5f * density * raised
+            bubbleRect.set(
+                (edgeL.value - grow).coerceAtLeast(2f * density),
+                vPad,
+                (edgeR.value + grow).coerceAtMost(width - 2f * density),
+                height - vPad
+            )
+            if (bubbleRect.width() < bubbleRect.height() * 0.6f) {
+                val cx = bubbleRect.centerX()
+                bubbleRect.left = cx - bubbleRect.height() * 0.3f
+                bubbleRect.right = cx + bubbleRect.height() * 0.3f
+            }
+            val radius = bubbleRect.height() * 0.5f
+            val shown = raised.coerceIn(0f, 1f)
+
+            // Keep the parent's AGSL lens magnification in lockstep with the drop
             (parent as? MorpheLiquidGlassBar)?.updateBubbleUniforms(
                 bubbleRect.left,
                 bubbleRect.top,
                 bubbleRect.right,
                 bubbleRect.bottom,
-                if (animating || activeIndex >= 0) 1f else 0.55f
+                0.55f + 0.45f * shown
             )
 
-            // Clean neutral Morphe glass bubble fill + crisp 3D top-lit specular border
+            bubbleFillPaint.color = Color.argb((30 + 14 * shown).toInt(), 255, 255, 255)
             canvas.drawRoundRect(bubbleRect, radius, radius, bubbleFillPaint)
+            if (shown > 0.01f) {
+                prismRimPaint.shader = SweepGradient(
+                    bubbleRect.centerX(), bubbleRect.centerY(),
+                    PRISM_COLORS, PRISM_STOPS
+                )
+                prismRimPaint.alpha = (150 * shown).toInt()
+                canvas.drawRoundRect(bubbleRect, radius, radius, prismRimPaint)
+            }
             canvas.drawRoundRect(bubbleRect, radius, radius, bubbleRimPaint)
         }
         super.onDraw(canvas)
     }
 
+    /** Damped spring described like SwiftUI: response (seconds) + damping fraction. */
+    private class Spring(response: Float, damping: Float) {
+        var value = 0f
+        var velocity = 0f
+        var target = 0f
+        private var k = 0f
+        private var c = 0f
+
+        init {
+            tune(response, damping)
+        }
+
+        fun tune(response: Float, damping: Float) {
+            val omega = (2.0 * Math.PI).toFloat() / response
+            k = omega * omega
+            c = 2f * damping * omega
+        }
+
+        fun step(dt: Float) {
+            velocity += (-k * (value - target) - c * velocity) * dt
+            value += velocity * dt
+        }
+
+        fun snap() {
+            value = target
+            velocity = 0f
+        }
+
+        fun isAtRest(distance: Float, speed: Float) =
+            abs(target - value) < distance && abs(velocity) < speed
+    }
+
     companion object {
-        private const val FRONT_STIFFNESS = 420f
-        private const val FRONT_DAMPING = 29f
-        private const val BACK_STIFFNESS = 250f
-        private const val BACK_DAMPING = 24f
-        private const val FULL_STRETCH_SPEED_DP = 900f
-        private const val SQUASH_DP = 2.2f
-        private const val MIN_WIDTH_DP = 8f
-        private const val ARRIVED_DISTANCE = 0.35f
-        private const val ARRIVED_SPEED = 2f
-        private const val MAX_STEP_SECONDS = 0.033f
+        private const val FULL_STRETCH_SPEED_DP = 1400f
+        private const val SQUASH_DP = 3.2f
+        private const val MAX_STEP_SECONDS = 0.05f
+        private const val SUB_STEP_SECONDS = 1f / 240f
+
+        private val PRISM_COLORS = intArrayOf(
+            0x00FFFFFF, 0xFF6FD6FF.toInt(), 0x00FFFFFF, 0x00FFFFFF, 0xFFFFC27A.toInt(),
+            0x00FFFFFF, 0xFFB79CFF.toInt(), 0x00FFFFFF
+        )
+        private val PRISM_STOPS = floatArrayOf(0f, 0.13f, 0.28f, 0.48f, 0.62f, 0.76f, 0.88f, 1f)
     }
 }
-""",
+''',
 
     "app/src/main/java/com/onni/browser/OnniVideoPlayerOverlay.kt": r'''/**
  * File: app/src/main/java/com/onni/browser/OnniVideoPlayerOverlay.kt
@@ -7063,7 +7230,7 @@ class OnniVideoPlayerOverlay(
 }
 ''',
 
-    "app/src/main/java/com/onni/browser/SettingsActivity.kt": """/**
+    "app/src/main/java/com/onni/browser/SettingsActivity.kt": r'''/**
  * File: app/src/main/java/com/onni/browser/SettingsActivity.kt
  * Project: Onni Browser (com.onni.browser)
  */
@@ -7108,6 +7275,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.switchDesktopDefault.setCheckedImmediate(storage.getSettings().desktopModeDefault)
         updateSubtitleSummary()
         update3dSoundSummary()
+        AuraGlass.styleBackdrop(binding.ivSettingsBg)
         applyBentoCardsAndAnimate()
 
         val openUrlAndFinish: (String) -> Unit = { url ->
@@ -7192,7 +7360,7 @@ class SettingsActivity : AppCompatActivity() {
         val t = storage.getThemeConfig()
         binding.tvThemeModeValue.text = t.name
         val density = resources.displayMetrics.density
-        val r = 24f * density
+        val r = 34f * density
 
         val lavender = Color.parseColor("#33B388FF")
         val cyan = Color.parseColor("#2E4DD0E1")
@@ -7216,8 +7384,9 @@ class SettingsActivity : AppCompatActivity() {
         )
 
         cards.forEachIndexed { idx, (view, glowColor) ->
-            val bento = GlassBlurHelper.buildMilkyBentoGlassDrawable(this, glowColor, cornerDp = 24f)
+            val bento = AuraGlass.card(this, glowColor, cornerDp = 34f, phase = idx * 0.13f)
             val press = GlassBlurHelper.buildGlassPressDrawable(r)
+            AuraGlass.attachPressSpring(view)
             view.background = LayerDrawable(arrayOf(bento, press))
             GlassBlurHelper.animateBentoEntrance(view, idx)
         }
@@ -7811,7 +7980,7 @@ class SettingsActivity : AppCompatActivity() {
             .show()
     }
 }
-""",
+''',
 
     "app/src/main/java/com/onni/browser/MainActivity.kt": r'''/**
  * File: app/src/main/java/com/onni/browser/MainActivity.kt
@@ -9402,6 +9571,7 @@ object DialogsAndScreens {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         }
+        AuraGlass.styleBackdrop(bg)
         outer.addView(bg)
         outer.addView(content)
         return outer to content
@@ -9519,8 +9689,8 @@ object DialogsAndScreens {
         onDelete: () -> Unit
     ): LinearLayout {
         val density = activity.resources.displayMetrics.density
-        val bentoBg = GlassBlurHelper.buildMilkyBentoGlassDrawable(activity, glowColor, cornerDp = 24f)
-        val pressBg = GlassBlurHelper.buildGlassPressDrawable(24f * density)
+        val bentoBg = AuraGlass.card(activity, glowColor, cornerDp = 30f, phase = index * 0.17f)
+        val pressBg = GlassBlurHelper.buildGlassPressDrawable(30f * density)
         val card = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -9535,6 +9705,7 @@ object DialogsAndScreens {
             }
             setOnClickListener { onClick() }
         }
+        AuraGlass.attachPressSpring(card)
         val texts = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -9574,7 +9745,7 @@ object DialogsAndScreens {
         val card = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            background = GlassBlurHelper.buildMilkyBentoGlassDrawable(activity, glowColor, cornerDp = 28f)
+            background = AuraGlass.card(activity, glowColor, cornerDp = 44f)
             setPadding((32 * density).toInt(), (36 * density).toInt(), (32 * density).toInt(), (36 * density).toInt())
             layoutParams = FrameLayout.LayoutParams(
                 (280 * density).toInt(),
@@ -10035,7 +10206,7 @@ object DialogsAndScreens {
         }
         val searchBox = EditText(activity).apply {
             hint = "Search history..."; visibility = View.GONE
-            background = GlassBlurHelper.buildMilkyBentoGlassDrawable(activity, lavenderGlow, cornerDp = 20f)
+            background = AuraGlass.card(activity, lavenderGlow, cornerDp = 26f)
             setTextColor(Color.WHITE)
             setHintTextColor(Color.parseColor("#D9FFFFFF"))
             setPadding(40, 22, 40, 22)
@@ -10124,7 +10295,7 @@ object DialogsAndScreens {
         val bottomBar = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            background = GlassBlurHelper.buildMilkyBentoGlassDrawable(activity, lavenderGlow, cornerDp = 28f)
+            background = AuraGlass.card(activity, lavenderGlow, cornerDp = 40f)
             setPadding((10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt())
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -10155,8 +10326,8 @@ object DialogsAndScreens {
         fun updateTabUI(pageIndex: Int) {
             val onVideos = pageIndex == 1
             tvHeaderTitle.text = if (onVideos) "Watch History" else "Site History"
-            btnSites.setBackgroundResource(if (!onVideos) R.drawable.bg_pill_cyan_active else 0)
-            btnVideos.setBackgroundResource(if (onVideos) R.drawable.bg_pill_cyan_active else 0)
+            AuraGlass.selectSegment(btnSites, !onVideos)
+            AuraGlass.selectSegment(btnVideos, onVideos)
         }
 
         historyPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
@@ -10353,6 +10524,292 @@ object DialogsAndScreens {
         reload()
         dialog.setContentView(outerRoot)
         dialog.show()
+    }
+}
+''',
+
+    "app/src/main/java/com/onni/browser/AuraGlass.kt": r'''/**
+ * File: app/src/main/java/com/onni/browser/AuraGlass.kt
+ * Project: Onni Browser (com.onni.browser)
+ * Purpose: Theme for Settings, History, Bookmarks and Downloads: soft colour
+ *          "aura" glass with slowly drifting blooms, a feathered inner light
+ *          edge, film grain, a dimmed grainy backdrop and springy press.
+ */
+package com.onni.browser
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.LinearGradient
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.RadialGradient
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.TextView
+import androidx.dynamicanimation.animation.SpringAnimation
+import androidx.dynamicanimation.animation.SpringForce
+import java.util.Random
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.sin
+
+object AuraGlass {
+
+    /** base = smoke tint, main = large bloom, accent = second bloom, light = edge glow */
+    private class Palette(val base: Int, val main: Int, val accent: Int, val light: Int)
+
+    private val ember = Palette(0xB03A1A12.toInt(), 0xE6FF8A2A.toInt(), 0xCCD93A2B.toInt(), 0xFFFFE2B8.toInt())
+    private val rose = Palette(0xB0401A2C.toInt(), 0xE6F4548A.toInt(), 0xB3FF9EC4.toInt(), 0xFFFFE3EE.toInt())
+    private val ocean = Palette(0xB0141C3C.toInt(), 0xD93F63C8.toInt(), 0xB36FD0DC.toInt(), 0xFFDDF1FF.toInt())
+    private val orchid = Palette(0xB0261A40.toInt(), 0xD98C5CF0.toInt(), 0xB3F07AD0.toInt(), 0xFFEFE4FF.toInt())
+
+    /** The screens already pass a glow colour per card; its RGB picks the palette. */
+    private fun paletteFor(glow: Int) = when (glow and 0x00FFFFFF) {
+        0x00FFAB40 -> ember
+        0x00FF4081 -> rose
+        0x00B388FF -> orchid
+        else -> ocean
+    }
+
+    private val grain: Bitmap by lazy {
+        val size = 96
+        val random = Random(7L)
+        val pixels = IntArray(size * size) {
+            val v = if (random.nextBoolean()) 255 else 0
+            Color.argb(random.nextInt(22), v, v, v)
+        }
+        Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)
+    }
+
+    private fun grainPaint() = Paint().apply {
+        shader = BitmapShader(grain, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+    }
+
+    fun card(context: Context, glowColor: Int, cornerDp: Float = 32f, phase: Float = 0f): Drawable =
+        AuraCard(context.resources.displayMetrics.density, paletteFor(glowColor), cornerDp, phase)
+
+    private class AuraCard(
+        private val density: Float,
+        private val palette: Palette,
+        private val cornerDp: Float,
+        private val phase: Float
+    ) : Drawable() {
+
+        private val rect = RectF()
+        private val edge = RectF()
+        private val clip = Path()
+        private val move = Matrix()
+        private var radius = 0f
+        private var opacity = 255
+
+        private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.base }
+        private val mainPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val noisePaint = grainPaint()
+        private val featherPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = palette.light
+        }
+        private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.2f * density
+        }
+        private var mainShader: Shader? = null
+        private var accentShader: Shader? = null
+
+        private val tick = Runnable { invalidateSelf() }
+
+        override fun onBoundsChange(bounds: Rect) {
+            rect.set(bounds)
+            if (rect.width() <= 0f || rect.height() <= 0f) return
+            radius = min(cornerDp * density, rect.height() / 2f)
+            clip.reset()
+            clip.addRoundRect(rect, radius, radius, Path.Direction.CW)
+            val reach = rect.width().coerceAtLeast(rect.height())
+            mainShader = bloom(palette.main, reach * 0.78f)
+            accentShader = bloom(palette.accent, reach * 0.55f)
+            mainPaint.shader = mainShader
+            accentPaint.shader = accentShader
+            sheenPaint.shader = LinearGradient(
+                0f, rect.top, 0f, rect.bottom,
+                intArrayOf(0x33FFFFFF, 0x00FFFFFF, 0x00FFFFFF, 0x1FFFFFFF),
+                floatArrayOf(0f, 0.34f, 0.74f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            rimPaint.shader = LinearGradient(
+                rect.left, rect.top, rect.right, rect.bottom,
+                intArrayOf(0xD9FFFFFF.toInt(), 0x26FFFFFF, 0x80FFFFFF.toInt()),
+                null,
+                Shader.TileMode.CLAMP
+            )
+        }
+
+        private fun bloom(color: Int, size: Float) = RadialGradient(
+            0f, 0f, size.coerceAtLeast(1f),
+            intArrayOf(color, color and 0x00FFFFFF),
+            null,
+            Shader.TileMode.CLAMP
+        )
+
+        private fun place(shader: Shader?, x: Float, y: Float) {
+            move.setTranslate(rect.left + rect.width() * x, rect.top + rect.height() * y)
+            shader?.setLocalMatrix(move)
+        }
+
+        override fun draw(canvas: Canvas) {
+            if (rect.width() <= 0f) return
+            val t = ((SystemClock.uptimeMillis() % LOOP_MS) / LOOP_MS.toFloat() + phase) * (2f * PI.toFloat())
+            place(mainShader, 0.42f + 0.22f * cos(t), 0.92f + 0.14f * sin(t))
+            place(accentShader, 0.80f - 0.18f * sin(t), 0.16f + 0.18f * cos(t))
+
+            canvas.save()
+            canvas.clipPath(clip)
+            canvas.drawRect(rect, basePaint)
+            canvas.drawRect(rect, mainPaint)
+            canvas.drawRect(rect, accentPaint)
+            canvas.drawRect(rect, sheenPaint)
+            canvas.drawRect(rect, noisePaint)
+            // Thick soft glass edge: stacked translucent strokes, no blur needed
+            for (i in 1..5) {
+                val w = i * 3.2f * density
+                featherPaint.strokeWidth = w
+                featherPaint.alpha = 17 * opacity / 255
+                canvas.drawRoundRect(rect, radius, radius, featherPaint)
+            }
+            canvas.restore()
+
+            edge.set(rect)
+            edge.inset(0.6f * density, 0.6f * density)
+            canvas.drawRoundRect(edge, radius, radius, rimPaint)
+
+            // ~30fps drift; stops by itself when the view is no longer drawn
+            unscheduleSelf(tick)
+            scheduleSelf(tick, SystemClock.uptimeMillis() + 33L)
+        }
+
+        override fun setAlpha(alpha: Int) {
+            opacity = alpha
+            basePaint.alpha = (palette.base ushr 24) * alpha / 255
+            mainPaint.alpha = alpha
+            accentPaint.alpha = alpha
+            sheenPaint.alpha = alpha
+            noisePaint.alpha = alpha
+            rimPaint.alpha = alpha
+            invalidateSelf()
+        }
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {}
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+
+        private companion object {
+            const val LOOP_MS = 9000L
+        }
+    }
+
+    /** Darkens the blurred wallpaper, adds a warm glow and grain so the cards stand out. */
+    fun styleBackdrop(image: ImageView) {
+        image.foreground = object : Drawable() {
+            private val shade = Paint()
+            private val glow = Paint()
+            private val noise = grainPaint()
+
+            override fun onBoundsChange(bounds: Rect) {
+                val w = bounds.width().toFloat()
+                val h = bounds.height().toFloat()
+                if (w <= 0f || h <= 0f) return
+                shade.shader = LinearGradient(
+                    0f, 0f, 0f, h,
+                    intArrayOf(0xCC0C0A10.toInt(), 0x80140E16.toInt(), 0xB30C0A10.toInt()),
+                    null,
+                    Shader.TileMode.CLAMP
+                )
+                glow.shader = RadialGradient(
+                    w * 0.85f, h * 0.72f, w * 0.9f,
+                    0x45FF7A3D, 0x00FF7A3D, Shader.TileMode.CLAMP
+                )
+            }
+
+            override fun draw(canvas: Canvas) {
+                canvas.drawRect(bounds, shade)
+                canvas.drawRect(bounds, glow)
+                canvas.drawRect(bounds, noise)
+            }
+
+            override fun setAlpha(alpha: Int) {}
+            override fun setColorFilter(colorFilter: ColorFilter?) {}
+
+            @Deprecated("Deprecated in Java")
+            override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+        }
+    }
+
+    /** iOS-like squish on touch. Returns false so clicks behave exactly as before. */
+    @SuppressLint("ClickableViewAccessibility")
+    fun attachPressSpring(view: View) {
+        fun spring(property: androidx.dynamicanimation.animation.DynamicAnimation.ViewProperty) =
+            SpringAnimation(view, property).apply {
+                spring = SpringForce(1f).apply {
+                    dampingRatio = 0.55f
+                    stiffness = 520f
+                }
+            }
+        val x = spring(SpringAnimation.SCALE_X)
+        val y = spring(SpringAnimation.SCALE_Y)
+        view.setOnTouchListener { _, event ->
+            val target = when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> 0.955f
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> 1f
+                else -> null
+            }
+            if (target != null) {
+                x.animateToFinalPosition(target)
+                y.animateToFinalPosition(target)
+            }
+            false
+        }
+    }
+
+    /** History / Video history switcher: selected side becomes a bright pill. */
+    fun selectSegment(segment: ViewGroup, selected: Boolean) {
+        val density = segment.resources.displayMetrics.density
+        val paddings = intArrayOf(segment.paddingLeft, segment.paddingTop, segment.paddingRight, segment.paddingBottom)
+        segment.background = if (selected) {
+            LayerDrawable(arrayOf<Drawable>(GradientDrawable().apply {
+                cornerRadius = 40f * density
+                setColor(0xF2FFFFFF.toInt())
+            }))
+        } else {
+            ColorDrawable(Color.TRANSPARENT)
+        }
+        segment.setPadding(paddings[0], paddings[1], paddings[2], paddings[3])
+        val tint = if (selected) 0xFF1B1620.toInt() else 0xE6FFFFFF.toInt()
+        for (i in 0 until segment.childCount) {
+            when (val child = segment.getChildAt(i)) {
+                is TextView -> child.setTextColor(tint)
+                is ImageView -> child.setColorFilter(tint)
+            }
+        }
     }
 }
 ''',
