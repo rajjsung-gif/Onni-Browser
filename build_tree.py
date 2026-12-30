@@ -32,7 +32,8 @@ FILES: dict[str, str] = {
 ## Architecture
 - `MorpheLiquidGlassBar`: Pure, self-contained port of Morphe's `LiquidGlassBackdrop` + `LiquidGlassEngine` + `LiquidGlassCapsule` used on `bottomCapsuleGlassBg` (`31dp` radius) and `topOmnibarGlassBg` (`24dp` radius). Samples `cachedHomeBitmap` (`bg_home`) on Start Page and directly samples the active `WebView` with a `72dp` margin into a `RenderNode` / `Bitmap` (`1/2` resolution, subtle `radius = 2` blur) on active webpages (temporarily toggling `LAYER_TYPE_NONE` only during draw to prevent black boxes). Applies an Android 13+ AGSL `RuntimeShader` for 3D convex rim refraction, subtle RGB chromatic dispersion, and live 3D bubble magnification driven by `SwipeableBottomBar`.
 - `SwipeableBottomBar`: Floating capsule with 6 equal-weight icons (`Back`, `Forward`, `Home`, `Menu`, `Downloads`, `Tabs`) and Morphe `LiquidGlassBubble` asymmetric front/back spring physics (`FRONT_STIFFNESS = 420f`, `FRONT_DAMPING = 29f`, `BACK_STIFFNESS = 250f`, `BACK_DAMPING = 24f`), neutral glass tint fill (`Color.argb(30, 255, 255, 255)`), and crisp 3D top-lit specular border (`#99FFFFFF` to `#26FFFFFF`).
-- `LiquidGlowSwitch`: Unified single-thumb dark-frosted pill toggle (`58dp x 32dp`, `16dp` radius) with a single rounded-square frosted glass thumb (`28dp x 28dp`, `9dp` radius) driven by `SpringAnimation`.
+- `LiquidGlowSwitch`: White pill toggle (`58dp x 32dp`) with pink (`#FF4F93`) ON state, stretching two-spring knob and shrinking white inner capsule.
+- `MenuGlass`: Frosted glass panel, grouped sections, icon chips and press states for the browser menu and long-press sheet.
 - `FrostedGlassView`: Optical frosted glass view retained for modal sheets (`DialogsAndScreens.kt`, `OnniVideoPlayerOverlay.kt`).
 - `OutlinedSubtitleTextView`: Custom `AppCompatTextView` supporting `NONE`, `SHADOW`, and crisp outer-stroke `OUTLINE` edge styles with 5 edge colors (`BLACK`, `NAVY`, `PINK`, `CYAN`, `GOLD`) and multicolor gradient fill support.
 - `OnniVideoPlayerOverlay`: All-in-one Aloha Pro Video Player with crisp vector icons, largest-visible `<video>`/`<iframe>` expansion, 200ms `#onni-aloha-shield`, Pro-Grade Real 3D Spatial Surround Sound, Hybrid `subtitlecat.com`-only Auto English Subtitles (Direct -> Google fallback) with multi-version switcher, O(log N) binary-search instant seek sync + 100ms half-RTT + 0.35s lip-sync, per-tab + per-video fingerprint RAM cache, Dedicated 2-Finger Subtitle Adjust Mode, fine `±0.1s` / `±0.5s` subtitle delay stepper, centered `295dp` `ConstraintLayout` frosted 3-dots menu, MX-Player `40%`-`500%` zoom, `50dp x 176dp` vertical `#FF6B9E` sliders, and top-edge `2.0x ▸▸` speed pill (`10.0x`).
@@ -1181,7 +1182,8 @@ jobs:
 """,
 
     "app/src/main/res/layout/dialog_glass_menu.xml": """<?xml version="1.0" encoding="utf-8"?>
-<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<androidx.constraintlayout.widget.ConstraintLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/glassMenuRoot"
     android:layout_width="310dp"
@@ -1196,24 +1198,21 @@ jobs:
         android:id="@+id/menuFrostedBg"
         android:layout_width="0dp"
         android:layout_height="0dp"
+        app:layout_constraintTop_toTopOf="@id/menuContentLinear"
         app:layout_constraintBottom_toBottomOf="@id/menuContentLinear"
-        app:layout_constraintEnd_toEndOf="@id/menuContentLinear"
         app:layout_constraintStart_toStartOf="@id/menuContentLinear"
-        app:layout_constraintTop_toTopOf="@id/menuContentLinear" />
+        app:layout_constraintEnd_toEndOf="@id/menuContentLinear" />
 
     <LinearLayout
         android:id="@+id/menuContentLinear"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:paddingStart="12dp"
-        android:paddingTop="12dp"
-        android:paddingEnd="12dp"
-        android:paddingBottom="14dp"
+        android:padding="12dp"
+        app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent">
+        app:layout_constraintEnd_toEndOf="parent">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -1223,147 +1222,255 @@ jobs:
             <LinearLayout
                 android:id="@+id/tileClearHistory"
                 android:layout_width="0dp"
-                android:layout_height="68dp"
-                android:layout_marginEnd="4dp"
+                android:layout_height="80dp"
                 android:layout_weight="1"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
                 android:orientation="vertical"
-                android:padding="4dp">
-                <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_menu_trash" />
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp" android:gravity="center" android:text="Clear"
-                    android:textColor="#FFFFFF" android:textSize="11sp" />
+                android:gravity="center"
+                android:clickable="true"
+                android:focusable="true">
+
+                <FrameLayout
+                    android:id="@+id/chipClear"
+                    android:layout_width="46dp"
+                    android:layout_height="46dp">
+
+                    <ImageView
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_menu_trash"
+                        android:contentDescription="Clear" />
+                </FrameLayout>
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="Clear"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11sp" />
             </LinearLayout>
 
             <LinearLayout
                 android:id="@+id/tileHistory"
                 android:layout_width="0dp"
-                android:layout_height="68dp"
-                android:layout_marginHorizontal="2dp"
+                android:layout_height="80dp"
                 android:layout_weight="1"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
                 android:orientation="vertical"
-                android:padding="4dp">
-                <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_menu_hourglass" />
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp" android:text="History"
-                    android:textColor="#FFFFFF" android:textSize="11sp" />
+                android:gravity="center"
+                android:clickable="true"
+                android:focusable="true">
+
+                <FrameLayout
+                    android:id="@+id/chipHistory"
+                    android:layout_width="46dp"
+                    android:layout_height="46dp">
+
+                    <ImageView
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_menu_hourglass"
+                        android:contentDescription="History" />
+                </FrameLayout>
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="History"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11sp" />
             </LinearLayout>
 
             <LinearLayout
                 android:id="@+id/tileBookmarks"
                 android:layout_width="0dp"
-                android:layout_height="68dp"
-                android:layout_marginHorizontal="2dp"
+                android:layout_height="80dp"
                 android:layout_weight="1"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
                 android:orientation="vertical"
-                android:padding="4dp">
-                <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_menu_bookmark" />
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp" android:text="Bookmarks"
-                    android:textColor="#FFFFFF" android:textSize="11sp" />
+                android:gravity="center"
+                android:clickable="true"
+                android:focusable="true">
+
+                <FrameLayout
+                    android:id="@+id/chipBookmarks"
+                    android:layout_width="46dp"
+                    android:layout_height="46dp">
+
+                    <ImageView
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_menu_bookmark"
+                        android:contentDescription="Bookmarks" />
+                </FrameLayout>
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="Bookmarks"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11sp" />
             </LinearLayout>
 
             <LinearLayout
                 android:id="@+id/tileSettings"
                 android:layout_width="0dp"
-                android:layout_height="68dp"
-                android:layout_marginStart="4dp"
+                android:layout_height="80dp"
                 android:layout_weight="1"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
                 android:orientation="vertical"
-                android:padding="4dp">
-                <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_menu_gear" />
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp" android:text="Settings"
-                    android:textColor="#FFFFFF" android:textSize="11sp" />
+                android:gravity="center"
+                android:clickable="true"
+                android:focusable="true">
+
+                <FrameLayout
+                    android:id="@+id/chipSettings"
+                    android:layout_width="46dp"
+                    android:layout_height="46dp">
+
+                    <ImageView
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_menu_gear"
+                        android:contentDescription="Settings" />
+                </FrameLayout>
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="Settings"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11sp" />
             </LinearLayout>
         </LinearLayout>
-
-        <View android:layout_width="match_parent" android:layout_height="1dp"
-            android:layout_marginVertical="8dp" android:background="#26FFFFFF" />
 
         <LinearLayout
             android:id="@+id/menuActionsCard"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical">
+            android:layout_marginTop="8dp"
+            android:orientation="vertical"
+            android:padding="4dp">
 
             <LinearLayout
                 android:id="@+id/rowNewPrivateTab"
                 android:layout_width="match_parent"
-                android:layout_height="44dp"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center_vertical"
+                android:layout_height="48dp"
                 android:orientation="horizontal"
-                android:paddingHorizontal="14dp">
-                <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/ic_incognito" />
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp" android:text="New private tab"
-                    android:textColor="#FFFFFF" android:textSize="14sp" />
+                android:gravity="center_vertical"
+                android:paddingHorizontal="14dp"
+                android:clickable="true"
+                android:focusable="true">
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:src="@drawable/ic_incognito"
+                    android:contentDescription="New private tab" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:text="New private tab"
+                    android:textColor="#FFFFFF"
+                    android:textSize="14sp" />
             </LinearLayout>
 
             <LinearLayout
                 android:id="@+id/rowShieldAdBlock"
                 android:layout_width="match_parent"
-                android:layout_height="44dp"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center_vertical"
+                android:layout_height="48dp"
                 android:orientation="horizontal"
-                android:paddingHorizontal="14dp">
-                <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/ic_shield" />
-                <TextView android:id="@+id/tvShieldLabel" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp" android:text="Shield / Ad-Block"
-                    android:textColor="#4DD0E1" android:textSize="14sp" />
+                android:gravity="center_vertical"
+                android:paddingHorizontal="14dp"
+                android:clickable="true"
+                android:focusable="true">
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:src="@drawable/ic_shield"
+                    android:contentDescription="Shield / Ad-Block" />
+
+                <TextView
+                    android:id="@+id/tvShieldLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:text="Shield / Ad-Block"
+                    android:textColor="#4DD0E1"
+                    android:textSize="14sp" />
             </LinearLayout>
 
             <LinearLayout
                 android:id="@+id/rowDesktopSite"
                 android:layout_width="match_parent"
-                android:layout_height="46dp"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center_vertical"
+                android:layout_height="48dp"
                 android:orientation="horizontal"
-                android:paddingHorizontal="14dp">
-                <ImageView android:layout_width="20dp" android:layout_height="20dp"
-                    android:src="@android:drawable/ic_menu_view" app:tint="#FFFFFF" />
-                <TextView android:layout_width="0dp" android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp" android:layout_weight="1"
-                    android:text="Desktop site" android:textColor="#FFFFFF" android:textSize="14sp" />
+                android:gravity="center_vertical"
+                android:paddingHorizontal="14dp"
+                android:clickable="true"
+                android:focusable="true">
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:src="@android:drawable/ic_menu_view"
+                    app:tint="#FFFFFF"
+                    android:contentDescription="Desktop site" />
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="12dp"
+                    android:text="Desktop site"
+                    android:textColor="#FFFFFF"
+                    android:textSize="14sp" />
+
                 <com.onni.browser.LiquidGlowSwitch
                     android:id="@+id/switchDesktopSite"
                     android:layout_width="58dp"
                     android:layout_height="32dp" />
             </LinearLayout>
+        </LinearLayout>
 
-            <View android:layout_width="match_parent" android:layout_height="1dp"
-                android:layout_marginVertical="4dp" android:background="#26FFFFFF" />
+        <LinearLayout
+            android:id="@+id/menuExitCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="vertical"
+            android:padding="4dp">
 
             <LinearLayout
                 android:id="@+id/rowExit"
                 android:layout_width="match_parent"
-                android:layout_height="44dp"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center_vertical"
+                android:layout_height="48dp"
                 android:orientation="horizontal"
-                android:paddingHorizontal="14dp">
-                <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/ic_power_exit" />
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp" android:text="Exit"
-                    android:textColor="#EF5350" android:textSize="14sp" />
+                android:gravity="center_vertical"
+                android:paddingHorizontal="14dp"
+                android:clickable="true"
+                android:focusable="true">
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:src="@drawable/ic_power_exit"
+                    android:contentDescription="Exit" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:text="Exit"
+                    android:textColor="#EF5350"
+                    android:textSize="14sp" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>
@@ -2502,14 +2609,12 @@ class OutlinedSubtitleTextView @JvmOverloads constructor(
  */
 package com.onni.browser
 
+import android.animation.ArgbEvaluator
 import android.content.Context
-import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.SweepGradient
 import android.util.AttributeSet
 import android.view.HapticFeedbackConstants
 import android.view.View
@@ -2523,166 +2628,401 @@ class LiquidGlowSwitch @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
 
-    private val density = resources.displayMetrics.density
-    private val defaultW = (58f * density).toInt()
-    private val defaultH = (32f * density).toInt()
+    private val density = context.resources.displayMetrics.density
 
-    private var _isChecked = false
-    var isChecked: Boolean
-        get() = _isChecked
-        set(value) {
-            if (_isChecked != value) {
-                _isChecked = value
-                springProgress.animateToFinalPosition(if (_isChecked) 1f else 0f)
-                invalidate()
-            }
-        }
+    private val defaultWidthPx = (58f * density + 0.5f).toInt()
+    private val defaultHeightPx = (32f * density + 0.5f).toInt()
+    private val borderWidthPx = 1.5f * density
+    private val knobInsetPx = 2.5f * density
+    private val shadowRadiusPx = 2f * density
+    private val shadowDyPx = 1f * density
 
-    fun setCheckedImmediate(value: Boolean) {
-        _isChecked = value
-        progress = if (value) 1f else 0f
-        springProgress.cancel()
-        invalidate()
-    }
+    private val offTrackColor = Color.WHITE
+    private val offBorderColor = 0xFFCCCCCC.toInt()
+    private val onTrackColor = 0xFFFF4F93.toInt()
+    private val onBorderColor = 0xFFFF4F93.toInt()
+    private val knobColor = Color.WHITE
+    private val shadowColor = 0x3D000000
 
-    private var onCheckedChangeListener: ((LiquidGlowSwitch, Boolean) -> Unit)? = null
-
-    fun setOnCheckedChangeListener(listener: (LiquidGlowSwitch, Boolean) -> Unit) {
-        onCheckedChangeListener = listener
-    }
-
-    private var progress = 0f
-
-    private val progressProp = object : FloatPropertyCompat<LiquidGlowSwitch>("progress") {
-        override fun getValue(v: LiquidGlowSwitch): Float = v.progress
-        override fun setValue(v: LiquidGlowSwitch, value: Float) {
-            v.progress = value.coerceIn(0f, 1f)
-            v.invalidate()
-        }
-    }
-
-    private val springProgress = SpringAnimation(this, progressProp).apply {
-        spring = SpringForce().apply {
-            dampingRatio = 0.72f
-            stiffness = 380f
-        }
-    }
-
-    private val trackRect = RectF()
-    private val thumbRect = RectF()
-    private val shaderMatrix = Matrix()
+    private val argbEvaluator = ArgbEvaluator()
 
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.parseColor("#CC10131C")
     }
-    private val trackRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.1f * density
-        color = Color.parseColor("#4DFFFFFF")
+        strokeWidth = borderWidthPx
     }
-    private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val innerCapsulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
+        color = Color.WHITE
     }
-    private val bloomPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 3.8f * density
-        maskFilter = BlurMaskFilter(5.2f * density, BlurMaskFilter.Blur.NORMAL)
-    }
-    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 1.5f * density
-    }
-    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val knobPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
+        color = knobColor
     }
 
-    private val onColors = intArrayOf(
-        Color.TRANSPARENT,
-        Color.parseColor("#FF4DD0E1"),
-        Color.parseColor("#FFFFFFFF"),
-        Color.parseColor("#FF4DD0E1"),
-        Color.TRANSPARENT
-    )
-    private val offColors = intArrayOf(
-        Color.TRANSPARENT,
-        Color.parseColor("#FFFFAB40"),
-        Color.parseColor("#FFFFFFFF"),
-        Color.parseColor("#FFFFAB40"),
-        Color.TRANSPARENT
-    )
-    private val sweepPositions = floatArrayOf(0f, 0.22f, 0.50f, 0.78f, 1f)
+    private val trackRect = RectF()
+    private val innerCapsuleRect = RectF()
+    private val knobRect = RectF()
+
+    var isChecked: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            animateToState(value)
+        }
+
+    private var onCheckedChangeListener: ((LiquidGlowSwitch, Boolean) -> Unit)? = null
+
+    var leadPos: Float = 0f
+        set(value) {
+            field = value.coerceIn(0f, 1f)
+            postInvalidateOnAnimation()
+        }
+
+    var trailPos: Float = 0f
+        set(value) {
+            field = value.coerceIn(0f, 1f)
+            postInvalidateOnAnimation()
+        }
+
+    private val leadProperty = object : FloatPropertyCompat<LiquidGlowSwitch>("leadPos") {
+        override fun getValue(view: LiquidGlowSwitch): Float = view.leadPos
+        override fun setValue(view: LiquidGlowSwitch, value: Float) {
+            view.leadPos = value
+        }
+    }
+
+    private val trailProperty = object : FloatPropertyCompat<LiquidGlowSwitch>("trailPos") {
+        override fun getValue(view: LiquidGlowSwitch): Float = view.trailPos
+        override fun setValue(view: LiquidGlowSwitch, value: Float) {
+            view.trailPos = value
+        }
+    }
+
+    private val stiffSpring = SpringAnimation(this, leadProperty).apply {
+        spring = SpringForce().apply {
+            stiffness = 520f
+            dampingRatio = 0.82f
+        }
+        setMinimumVisibleChange(0.002f)
+    }
+
+    private val softSpring = SpringAnimation(this, trailProperty).apply {
+        spring = SpringForce().apply {
+            stiffness = 240f
+            dampingRatio = 0.86f
+        }
+        setMinimumVisibleChange(0.002f)
+    }
 
     init {
+        setLayerType(LAYER_TYPE_SOFTWARE, null)
+        knobPaint.setShadowLayer(shadowRadiusPx, 0f, shadowDyPx, shadowColor)
         isClickable = true
         isFocusable = true
-        setLayerType(LAYER_TYPE_SOFTWARE, null)
         setOnClickListener {
             performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-            isChecked = !isChecked
-            onCheckedChangeListener?.invoke(this, isChecked)
+            val next = !isChecked
+            isChecked = next
+            onCheckedChangeListener?.invoke(this, next)
         }
+    }
+
+    fun setCheckedImmediate(value: Boolean) {
+        isChecked = value
+        cancelSprings()
+        val target = if (value) 1f else 0f
+        leadPos = target
+        trailPos = target
+        invalidate()
+    }
+
+    fun setOnCheckedChangeListener(listener: (LiquidGlowSwitch, Boolean) -> Unit) {
+        this.onCheckedChangeListener = listener
+    }
+
+    private fun cancelSprings() {
+        if (stiffSpring.isRunning) stiffSpring.cancel()
+        if (softSpring.isRunning) softSpring.cancel()
+    }
+
+    private fun animateToState(checked: Boolean) {
+        val target = if (checked) 1f else 0f
+        // Retargeting keeps each edge's position and velocity, so rapid taps stay smooth.
+        stiffSpring.animateToFinalPosition(target)
+        softSpring.animateToFinalPosition(target)
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val w = resolveSize(defaultW, widthMeasureSpec)
-        val h = resolveSize(defaultH, heightMeasureSpec)
-        setMeasuredDimension(w, h)
+        val wMode = MeasureSpec.getMode(widthMeasureSpec)
+        val wSize = MeasureSpec.getSize(widthMeasureSpec)
+        val hMode = MeasureSpec.getMode(heightMeasureSpec)
+        val hSize = MeasureSpec.getSize(heightMeasureSpec)
+
+        val desiredW = defaultWidthPx + paddingLeft + paddingRight
+        val desiredH = defaultHeightPx + paddingTop + paddingBottom
+
+        val width = when (wMode) {
+            MeasureSpec.EXACTLY -> wSize
+            MeasureSpec.AT_MOST -> minOf(desiredW, wSize)
+            else -> desiredW
+        }
+        val height = when (hMode) {
+            MeasureSpec.EXACTLY -> hSize
+            MeasureSpec.AT_MOST -> minOf(desiredH, hSize)
+            else -> desiredH
+        }
+        setMeasuredDimension(width, height)
     }
 
     override fun onDraw(canvas: Canvas) {
-        val w = width.toFloat()
-        val h = height.toFloat()
-        if (w <= 0f || h <= 0f) return
+        super.onDraw(canvas)
 
-        val trackPad = 1.2f * density
-        trackRect.set(trackPad, trackPad, w - trackPad, h - trackPad)
-        val trackR = trackRect.height() / 2f
-        canvas.drawRoundRect(trackRect, trackR, trackR, trackPaint)
-        canvas.drawRoundRect(trackRect, trackR, trackR, trackRimPaint)
+        val availWidth = width - paddingLeft - paddingRight
+        val availHeight = height - paddingTop - paddingBottom
+        if (availWidth <= 0 || availHeight <= 0) return
 
-        val thumbSize = (h - 4f * density).coerceAtLeast(18f * density)
-        val minLeft = 2f * density
-        val maxLeft = w - thumbSize - 2f * density
-        val thumbLeft = minLeft + (maxLeft - minLeft) * progress
-        val thumbTop = (h - thumbSize) / 2f
-        thumbRect.set(thumbLeft, thumbTop, thumbLeft + thumbSize, thumbTop + thumbSize)
-        val thumbR = 9f * density
+        val halfBorder = borderWidthPx * 0.5f
+        val left = paddingLeft.toFloat() + halfBorder
+        val top = paddingTop.toFloat() + halfBorder
+        val right = (width - paddingRight).toFloat() - halfBorder
+        val bottom = (height - paddingBottom).toFloat() - halfBorder
 
-        val cx = thumbRect.centerX()
-        val cy = thumbRect.centerY()
-        val isOn = progress >= 0.5f
+        trackRect.set(left, top, right, bottom)
+        val trackCornerRadius = (trackRect.height()) * 0.5f
 
-        val sweep = SweepGradient(cx, cy, if (isOn) onColors else offColors, sweepPositions)
-        shaderMatrix.setRotate(if (isOn) -90f else 90f, cx, cy)
-        sweep.setLocalMatrix(shaderMatrix)
+        val effectiveProgress = ((leadPos + trailPos) * 0.5f).coerceIn(0f, 1f)
 
-        bloomPaint.shader = sweep
-        rimPaint.shader = sweep
+        val currentTrackColor = argbEvaluator.evaluate(effectiveProgress, offTrackColor, onTrackColor) as Int
+        val currentBorderColor = argbEvaluator.evaluate(effectiveProgress, offBorderColor, onBorderColor) as Int
 
-        thumbPaint.color = if (isOn) {
-            Color.parseColor("#E6263445")
-        } else {
-            Color.parseColor("#D922232B")
+        trackPaint.color = currentTrackColor
+        canvas.drawRoundRect(trackRect, trackCornerRadius, trackCornerRadius, trackPaint)
+
+        val innerScale = (1f - effectiveProgress).coerceIn(0f, 1f)
+        if (innerScale > 0.001f) {
+            val cx = trackRect.centerX()
+            val cy = trackRect.centerY()
+            val halfW = (trackRect.width() * 0.5f) * innerScale
+            val halfH = (trackRect.height() * 0.5f) * innerScale
+            innerCapsuleRect.set(cx - halfW, cy - halfH, cx + halfW, cy + halfH)
+            canvas.drawRoundRect(innerCapsuleRect, halfH, halfH, innerCapsulePaint)
         }
 
-        canvas.drawRoundRect(thumbRect, thumbR, thumbR, bloomPaint)
-        canvas.drawRoundRect(thumbRect, thumbR, thumbR, thumbPaint)
-        canvas.drawRoundRect(thumbRect, thumbR, thumbR, rimPaint)
+        borderPaint.color = currentBorderColor
+        canvas.drawRoundRect(trackRect, trackCornerRadius, trackCornerRadius, borderPaint)
 
-        val step = 3.2f * density
-        val dotR = 1.0f * density
-        dotPaint.color = if (isOn) Color.parseColor("#E6FFFFFF") else Color.parseColor("#CCFFE0B2")
-        for (row in -1..1) {
-            for (col in -1..1) {
-                val isCorner = (row != 0 && col != 0)
-                if (isOn && isCorner) continue
-                canvas.drawCircle(cx + col * step, cy + row * step, dotR, dotPaint)
-            }
+        val innerTop = paddingTop.toFloat() + knobInsetPx
+        val innerBottom = (height - paddingBottom).toFloat() - knobInsetPx
+        val knobH = innerBottom - innerTop
+        if (knobH <= 0f) return
+
+        val minLeft = paddingLeft.toFloat() + knobInsetPx
+        val maxRight = (width - paddingRight).toFloat() - knobInsetPx
+        val totalTravel = maxRight - minLeft - knobH
+
+        val posLeft = minOf(leadPos, trailPos)
+        val posRight = maxOf(leadPos, trailPos)
+
+        var knobL = minLeft + posLeft * totalTravel
+        var knobR = minLeft + knobH + posRight * totalTravel
+
+        if (knobR - knobL < knobH) {
+            val center = (knobL + knobR) * 0.5f
+            knobL = center - knobH * 0.5f
+            knobR = center + knobH * 0.5f
         }
+
+        if (knobL < minLeft) {
+            val diff = minLeft - knobL
+            knobL += diff
+            knobR += diff
+        }
+        if (knobR > maxRight) {
+            val diff = knobR - maxRight
+            knobL -= diff
+            knobR -= diff
+        }
+
+        knobRect.set(knobL, innerTop, knobR, innerBottom)
+        val knobCorner = knobH * 0.5f
+        canvas.drawRoundRect(knobRect, knobCorner, knobCorner, knobPaint)
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        cancelSprings()
+        val finalPos = if (isChecked) 1f else 0f
+        leadPos = finalPos
+        trailPos = finalPos
     }
 }
 """,
+    "app/src/main/java/com/onni/browser/MenuGlass.kt": r'''/**
+ * File: app/src/main/java/com/onni/browser/MenuGlass.kt
+ * Project: Onni Browser (com.onni.browser)
+ */
+package com.onni.browser
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.RadialGradient
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
+
+object MenuGlass {
+
+    fun panel(context: Context): Drawable {
+        val density = context.resources.displayMetrics.density
+        val cornerRadius = 32f * density
+        val rimWidth = 1.2f * density
+
+        return object : Drawable() {
+            private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+            }
+            private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = rimWidth
+            }
+            private val pinkGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+            }
+            private val cyanGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+            }
+            private val boundsRect = RectF()
+            private val strokeRect = RectF()
+
+            override fun onBoundsChange(bounds: Rect) {
+                super.onBoundsChange(bounds)
+                val w = bounds.width().toFloat()
+                val h = bounds.height().toFloat()
+                if (w <= 0f || h <= 0f) return
+
+                boundsRect.set(bounds.left.toFloat(), bounds.top.toFloat(), bounds.right.toFloat(), bounds.bottom.toFloat())
+                val halfStroke = rimWidth * 0.5f
+                strokeRect.set(
+                    bounds.left + halfStroke,
+                    bounds.top + halfStroke,
+                    bounds.right - halfStroke,
+                    bounds.bottom - halfStroke
+                )
+
+                fillPaint.shader = LinearGradient(
+                    boundsRect.left, boundsRect.top,
+                    boundsRect.right, boundsRect.bottom,
+                    intArrayOf(0x38FFFFFF.toInt(), 0x14FFFFFF.toInt(), 0x24FFFFFF.toInt()),
+                    floatArrayOf(0f, 0.5f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+
+                strokePaint.shader = LinearGradient(
+                    strokeRect.left, strokeRect.top,
+                    strokeRect.right, strokeRect.bottom,
+                    intArrayOf(0xA0FFFFFF.toInt(), 0x40FFFFFF.toInt(), 0x15FFFFFF),
+                    floatArrayOf(0f, 0.45f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+
+                val pinkRadius = maxOf(w, h) * 0.75f
+                pinkGlowPaint.shader = RadialGradient(
+                    boundsRect.right, boundsRect.top,
+                    pinkRadius,
+                    intArrayOf(0x40FF4F93.toInt(), 0x00FF4F93),
+                    floatArrayOf(0f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+
+                val cyanRadius = maxOf(w, h) * 0.75f
+                cyanGlowPaint.shader = RadialGradient(
+                    boundsRect.left, boundsRect.bottom,
+                    cyanRadius,
+                    intArrayOf(0x354DD0E1.toInt(), 0x004DD0E1),
+                    floatArrayOf(0f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            }
+
+            override fun draw(canvas: Canvas) {
+                if (boundsRect.isEmpty) return
+                val count = canvas.save()
+                canvas.clipRect(boundsRect)
+                canvas.drawRoundRect(boundsRect, cornerRadius, cornerRadius, fillPaint)
+                canvas.drawRoundRect(boundsRect, cornerRadius, cornerRadius, pinkGlowPaint)
+                canvas.drawRoundRect(boundsRect, cornerRadius, cornerRadius, cyanGlowPaint)
+                canvas.drawRoundRect(strokeRect, cornerRadius - rimWidth * 0.5f, cornerRadius - rimWidth * 0.5f, strokePaint)
+                canvas.restoreToCount(count)
+            }
+
+            override fun setAlpha(alpha: Int) {
+                fillPaint.alpha = alpha
+                strokePaint.alpha = alpha
+                pinkGlowPaint.alpha = alpha
+                cyanGlowPaint.alpha = alpha
+                invalidateSelf()
+            }
+
+            override fun setColorFilter(colorFilter: ColorFilter?) {
+                fillPaint.colorFilter = colorFilter
+                strokePaint.colorFilter = colorFilter
+                pinkGlowPaint.colorFilter = colorFilter
+                cyanGlowPaint.colorFilter = colorFilter
+                invalidateSelf()
+            }
+
+            @Deprecated("Deprecated in Java")
+            override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+        }
+    }
+
+    fun section(context: Context): Drawable {
+        val density = context.resources.displayMetrics.density
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 20f * density
+            setColor(0x1FFFFFFF)
+            setStroke((1f * density + 0.5f).toInt(), 0x26FFFFFF)
+        }
+    }
+
+    fun chip(context: Context): Drawable {
+        val density = context.resources.displayMetrics.density
+        return GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(0x24FFFFFF)
+            setStroke((1f * density + 0.5f).toInt(), 0x40FFFFFF)
+        }
+    }
+
+    fun rowPress(context: Context): Drawable {
+        val density = context.resources.displayMetrics.density
+        val pressedDrawable = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 16f * density
+            setColor(0x33FFFFFF)
+        }
+        val normalDrawable = ColorDrawable(Color.TRANSPARENT)
+        return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), pressedDrawable)
+            addState(intArrayOf(android.R.attr.state_focused), pressedDrawable)
+            addState(intArrayOf(), normalDrawable)
+        }
+    }
+}
+''',
 
     "app/src/main/java/com/onni/browser/MorpheLiquidGlassBar.kt": r'''/**
  * File: app/src/main/java/com/onni/browser/MorpheLiquidGlassBar.kt
@@ -8405,58 +8745,88 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun showGlassOverlay(cardView: View, fromBottomCapsule: Boolean) {
+        val container = binding.glassOverlayContainer
+        container.animate().setListener(null)
+        container.animate().cancel()
         isOverlayDismissing = false
         activeOverlayCard = cardView
-        val container = binding.glassOverlayContainer
         container.removeAllViews()
         container.addView(cardView)
         container.alpha = 0f
         container.visibility = View.VISIBLE
-        container.animate().alpha(1f).setDuration(180L).start()
+        container.animate()
+            .alpha(1f)
+            .setDuration(180)
+            .withEndAction(null)
+            .start()
 
+        val density = resources.displayMetrics.density
         if (fromBottomCapsule) {
-            cardView.scaleX = 0.18f
-            cardView.scaleY = 0.12f
-            cardView.alpha = 0f
-            cardView.post {
-                cardView.pivotX = cardView.width / 2f
-                cardView.pivotY = cardView.height.toFloat()
-                val damping = 0.80f
-                val stiffness = 380f
-                SpringAnimation(cardView, SpringAnimation.SCALE_X, 1.0f).apply {
-                    spring = SpringForce(1.0f).apply { dampingRatio = damping; this.stiffness = stiffness }
-                    start()
-                }
-                SpringAnimation(cardView, SpringAnimation.SCALE_Y, 1.0f).apply {
-                    spring = SpringForce(1.0f).apply { dampingRatio = damping; this.stiffness = stiffness }
-                    start()
-                }
-                SpringAnimation(cardView, SpringAnimation.ALPHA, 1.0f).apply {
-                    spring = SpringForce(1.0f).apply { dampingRatio = 0.90f; this.stiffness = 420f }
-                    start()
-                }
-            }
+            cardView.scaleX = 0.72f
+            cardView.scaleY = 0.72f
+            cardView.translationY = 48f * density
         } else {
-            cardView.scaleX = 0.88f
-            cardView.scaleY = 0.88f
-            cardView.alpha = 0f
-            cardView.post {
-                cardView.pivotX = cardView.width / 2f
-                cardView.pivotY = cardView.height / 2f
-                SpringAnimation(cardView, SpringAnimation.SCALE_X, 1.0f).apply {
-                    spring = SpringForce(1.0f).apply { dampingRatio = 0.80f; stiffness = 380f }
-                    start()
+            cardView.scaleX = 0.86f
+            cardView.scaleY = 0.86f
+            cardView.translationY = 0f
+        }
+        cardView.alpha = 0f
+
+        val listener = object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                cardView.viewTreeObserver.removeOnPreDrawListener(this)
+                if (activeOverlayCard !== cardView || isOverlayDismissing) return true
+
+                if (fromBottomCapsule) {
+                    cardView.pivotX = cardView.width * 0.5f
+                    cardView.pivotY = cardView.height.toFloat()
+                } else {
+                    cardView.pivotX = cardView.width * 0.5f
+                    cardView.pivotY = cardView.height * 0.5f
                 }
-                SpringAnimation(cardView, SpringAnimation.SCALE_Y, 1.0f).apply {
-                    spring = SpringForce(1.0f).apply { dampingRatio = 0.80f; stiffness = 380f }
-                    start()
+
+                val scaleXSpring = SpringAnimation(cardView, SpringAnimation.SCALE_X).apply {
+                    spring = SpringForce(1f).apply {
+                        dampingRatio = 0.74f
+                        stiffness = 360f
+                    }
+                    setMinimumVisibleChange(0.002f)
                 }
-                SpringAnimation(cardView, SpringAnimation.ALPHA, 1.0f).apply {
-                    spring = SpringForce(1.0f).apply { dampingRatio = 0.90f; this.stiffness = 420f }
-                    start()
+
+                val scaleYSpring = SpringAnimation(cardView, SpringAnimation.SCALE_Y).apply {
+                    spring = SpringForce(1f).apply {
+                        dampingRatio = 0.74f
+                        stiffness = 360f
+                    }
+                    setMinimumVisibleChange(0.002f)
                 }
+
+                val transYSpring = SpringAnimation(cardView, SpringAnimation.TRANSLATION_Y).apply {
+                    spring = SpringForce(0f).apply {
+                        dampingRatio = 0.74f
+                        stiffness = 360f
+                    }
+                }
+
+                val alphaSpring = SpringAnimation(cardView, SpringAnimation.ALPHA).apply {
+                    spring = SpringForce(1f).apply {
+                        dampingRatio = 1.0f
+                        stiffness = 500f
+                    }
+                    setMinimumVisibleChange(0.002f)
+                }
+
+                cardView.tag = listOf(scaleXSpring, scaleYSpring, transYSpring, alphaSpring)
+
+                scaleXSpring.start()
+                scaleYSpring.start()
+                transYSpring.start()
+                alphaSpring.start()
+
+                return true
             }
         }
+        cardView.viewTreeObserver.addOnPreDrawListener(listener)
     }
 
     fun dismissGlassOverlay(onEnd: (() -> Unit)? = null) {
@@ -8466,22 +8836,38 @@ class MainActivity : AppCompatActivity() {
         }
         isOverlayDismissing = true
         val card = activeOverlayCard
-        binding.glassOverlayContainer.animate().alpha(0f).setDuration(170L).withEndAction {
-            binding.glassOverlayContainer.visibility = View.GONE
-            binding.glassOverlayContainer.removeAllViews()
-            binding.glassOverlayContainer.alpha = 1f
-            activeOverlayCard = null
-            isOverlayDismissing = false
-            onEnd?.invoke()
-        }.start()
+        val container = binding.glassOverlayContainer
 
-        card?.animate()
-            ?.scaleX(0.18f)
-            ?.scaleY(0.12f)
-            ?.alpha(0f)
-            ?.setDuration(160L)
-            ?.setInterpolator(DecelerateInterpolator())
-            ?.start()
+        if (card != null) {
+            val springs = card.tag as? List<*>
+            springs?.forEach { (it as? SpringAnimation)?.cancel() }
+
+            val density = resources.displayMetrics.density
+            val isBottomSheet = card.pivotY >= card.height
+            val targetTransY = if (isBottomSheet) 32f * density else 0f
+
+            card.animate()
+                .scaleX(0.82f)
+                .scaleY(0.82f)
+                .translationY(targetTransY)
+                .alpha(0f)
+                .setDuration(180)
+                .setInterpolator(android.view.animation.PathInterpolator(0.4f, 0f, 1f, 1f))
+                .start()
+        }
+
+        container.animate()
+            .alpha(0f)
+            .setDuration(190)
+            .withEndAction {
+                container.visibility = View.GONE
+                container.removeAllViews()
+                container.alpha = 1f
+                activeOverlayCard = null
+                isOverlayDismissing = false
+                onEnd?.invoke()
+            }
+            .start()
     }
 
     fun applyThemeLive() {
@@ -9791,7 +10177,7 @@ object DialogsAndScreens {
         val card = ConstraintLayout(activity).apply {
             id = View.generateViewId()
             layoutParams = FrameLayout.LayoutParams(
-                (300 * density).toInt(),
+                (300f * density + 0.5f).toInt(),
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER
             )
@@ -9800,24 +10186,12 @@ object DialogsAndScreens {
             elevation = 18f * density
         }
 
-        val contentId = View.generateViewId()
-        val frostedBg = FrostedGlassView(activity).apply {
+        val contentLinear = LinearLayout(activity).apply {
             id = View.generateViewId()
-            glassMode = FrostedGlassView.GlassMode.SHEET
-            cornerRadiusPx = 26f * density
-            setLiveBackdrop(liveBlur)
-            refreshTheme()
-            layoutParams = ConstraintLayout.LayoutParams(0, 0).apply {
-                topToTop = contentId
-                bottomToBottom = contentId
-                startToStart = contentId
-                endToEnd = contentId
-            }
-        }
-
-        val content = LinearLayout(activity).apply {
-            id = contentId
             orientation = LinearLayout.VERTICAL
+            val p = (12f * density + 0.5f).toInt()
+            setPadding(p, p, p, p)
+            background = MenuGlass.panel(activity)
             layoutParams = ConstraintLayout.LayoutParams(
                 ConstraintLayout.LayoutParams.MATCH_CONSTRAINT,
                 ConstraintLayout.LayoutParams.WRAP_CONTENT
@@ -9827,114 +10201,185 @@ object DialogsAndScreens {
                 startToStart = ConstraintLayout.LayoutParams.PARENT_ID
                 endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
             }
-            setPadding((12 * density).toInt(), (12 * density).toInt(), (12 * density).toInt(), (14 * density).toInt())
         }
 
-        val headerText = if (targetUrl.trim().startsWith("data:image/")) "Image Options" else targetUrl
-        content.addView(TextView(activity).apply {
-            text = headerText
-            maxLines = 2
-            ellipsize = TextUtils.TruncateAt.END
-            textSize = if (headerText == "Image Options") 15f else 12f
-            setTypeface(null, if (headerText == "Image Options") Typeface.BOLD else Typeface.NORMAL)
-            setTextColor(if (headerText == "Image Options") Color.WHITE else Color.parseColor("#4DD0E1"))
-            setPadding((12 * density).toInt(), (2 * density).toInt(), (12 * density).toInt(), (8 * density).toInt())
-        })
-
-        content.addView(View(activity).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (1 * density).toInt().coerceAtLeast(1)).apply {
-                bottomMargin = (4 * density).toInt()
+        val frostedBg = FrostedGlassView(activity).apply {
+            id = View.generateViewId()
+            glassMode = FrostedGlassView.GlassMode.SHEET
+            cornerRadiusPx = 32f * density
+            setLiveBackdrop(liveBlur)
+            refreshTheme()
+            layoutParams = ConstraintLayout.LayoutParams(0, 0).apply {
+                topToTop = contentLinear.id
+                bottomToBottom = contentLinear.id
+                startToStart = contentLinear.id
+                endToEnd = contentLinear.id
             }
-            setBackgroundColor(Color.parseColor("#26FFFFFF"))
-        })
-
-        val options = listOf(
-            "Open" to { activity.loadUrlInCurrentTab(targetUrl) },
-            "Open in new tab" to {
-                activity.createNewTab(targetUrl, isPrivate = false, switchTo = false)
-                Toast.makeText(activity, "Opened in background tab", Toast.LENGTH_SHORT).show()
-            },
-            "Open in background tab" to {
-                activity.createNewTab(targetUrl, isPrivate = false, switchTo = false)
-                Toast.makeText(activity, "Opened in background tab", Toast.LENGTH_SHORT).show()
-            },
-            "Open in new private tab" to { activity.createNewTab(targetUrl, isPrivate = true, switchTo = true) },
-            "Copy link" to { activity.copyToClipboard("Link", targetUrl) },
-            "Copy link text" to { activity.copyToClipboard("Link text", targetUrl) },
-            "Download image" to { activity.downloadUrl(targetUrl) },
-            "Show image" to { activity.loadUrlInCurrentTab(targetUrl) },
-            "Copy image" to { activity.copyToClipboard("Image", targetUrl) },
-            "Share image" to { activity.shareText(targetUrl) },
-            "Search image" to {
-                activity.createNewTab(
-                    "https://google.com" + java.net.URLEncoder.encode(targetUrl, "UTF-8"),
-                    isPrivate = false,
-                    switchTo = true
-                )
-            }
-        )
-
-        val pressRadius = 12f * density
-        val rowHeightPx = (42 * density).toInt()
-        options.forEach { (label, action) ->
-            val row = TextView(activity).apply {
-                text = label
-                textSize = 14f
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER_VERTICAL
-                background = GlassBlurHelper.buildGlassPressDrawable(pressRadius)
-                isClickable = true
-                isFocusable = true
-                setPadding((14 * density).toInt(), 0, (14 * density).toInt(), 0)
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    rowHeightPx
-                )
-                setOnClickListener {
-                    activity.dismissGlassOverlay { action.invoke() }
-                }
-            }
-            content.addView(row)
         }
 
         card.addView(frostedBg)
-        card.addView(content)
+        card.addView(contentLinear)
+
+        val isDataImage = targetUrl.trim().startsWith("data:image/")
+        val headerText = if (isDataImage) "Image Options" else targetUrl
+
+        val headerView = TextView(activity).apply {
+            text = headerText
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            val hp = (12f * density + 0.5f).toInt()
+            val bp = (8f * density + 0.5f).toInt()
+            setPadding(hp, 0, hp, bp)
+            if (isDataImage) {
+                textSize = 15f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+            } else {
+                textSize = 12f
+                setTextColor(0xFF4DD0E1.toInt())
+            }
+        }
+        contentLinear.addView(headerView)
+
+        fun createSection(): LinearLayout {
+            return LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                val p = (4f * density + 0.5f).toInt()
+                setPadding(p, p, p, p)
+                background = MenuGlass.section(activity)
+            }
+        }
+
+        fun createRow(title: String, action: () -> Unit): TextView {
+            return TextView(activity).apply {
+                text = title
+                textSize = 14f
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER_VERTICAL
+                val hp = (14f * density + 0.5f).toInt()
+                setPadding(hp, 0, hp, 0)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    (42f * density + 0.5f).toInt()
+                )
+                background = MenuGlass.rowPress(activity)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    activity.dismissGlassOverlay { action() }
+                }
+            }
+        }
+
+        val scrollContainer = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        val s1 = createSection().apply {
+            addView(createRow("Open") { activity.loadUrlInCurrentTab(targetUrl) })
+            addView(createRow("Open in new tab") {
+                activity.createNewTab(targetUrl, isPrivate = false, switchTo = false)
+                Toast.makeText(activity, "Opened in background tab", Toast.LENGTH_SHORT).show()
+            })
+            addView(createRow("Open in background tab") {
+                activity.createNewTab(targetUrl, isPrivate = false, switchTo = false)
+                Toast.makeText(activity, "Opened in background tab", Toast.LENGTH_SHORT).show()
+            })
+            addView(createRow("Open in new private tab") {
+                activity.createNewTab(targetUrl, isPrivate = true, switchTo = true)
+            })
+        }
+        scrollContainer.addView(s1)
+
+        val gap8 = (8f * density + 0.5f).toInt()
+
+        val s2 = createSection().apply {
+            addView(createRow("Copy link") { activity.copyToClipboard("Link", targetUrl) })
+            addView(createRow("Copy link text") { activity.copyToClipboard("Link text", targetUrl) })
+        }
+        val s2Lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = gap8
+        }
+        scrollContainer.addView(s2, s2Lp)
+
+        val s3 = createSection().apply {
+            addView(createRow("Download image") { activity.downloadUrl(targetUrl) })
+            addView(createRow("Show image") { activity.loadUrlInCurrentTab(targetUrl) })
+            addView(createRow("Copy image") { activity.copyToClipboard("Image", targetUrl) })
+            addView(createRow("Share image") { activity.shareText(targetUrl) })
+            addView(createRow("Search image") {
+                val encoded = java.net.URLEncoder.encode(targetUrl, "UTF-8")
+                activity.createNewTab("https://google.com$encoded", isPrivate = false, switchTo = true)
+            })
+        }
+        val s3Lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = gap8
+        }
+        scrollContainer.addView(s3, s3Lp)
+
+        val scrollView = android.widget.ScrollView(activity)
+        scrollView.addView(scrollContainer, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        val exactWidthPx = (276f * density + 0.5f).toInt()
+        val widthSpec = View.MeasureSpec.makeMeasureSpec(exactWidthPx, View.MeasureSpec.EXACTLY)
+        val heightSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        scrollContainer.measure(widthSpec, heightSpec)
+        val measuredH = scrollContainer.measuredHeight
+
+        val screenHeightPx = activity.resources.displayMetrics.heightPixels
+        val maxCap = maxOf((120f * density + 0.5f).toInt(), screenHeightPx - (190f * density + 0.5f).toInt())
+
+        val svHeight = if (measuredH > maxCap) maxCap else ViewGroup.LayoutParams.WRAP_CONTENT
+        scrollView.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, svHeight)
+
+        contentLinear.addView(scrollView)
+
         activity.showGlassOverlay(card, fromBottomCapsule = false)
     }
 
     fun showGlassMenuSheet(activity: MainActivity) {
         val density = activity.resources.displayMetrics.density
         val liveBlur = GlassBlurHelper.captureViewBlur(activity.getMainRootView())
-        val b = DialogGlassMenuBinding.inflate(LayoutInflater.from(activity))
-
-        b.root.layoutParams = FrameLayout.LayoutParams(
-            (310 * density).toInt(),
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
+        val b = com.onni.browser.databinding.DialogGlassMenuBinding.inflate(android.view.LayoutInflater.from(activity))
+        b.root.layoutParams = android.widget.FrameLayout.LayoutParams(
+            (310f * density + 0.5f).toInt(),
+            android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+            android.view.Gravity.CENTER_HORIZONTAL or android.view.Gravity.BOTTOM
         ).apply {
-            bottomMargin = (86 * density).toInt()
+            bottomMargin = (86f * density + 0.5f).toInt()
         }
 
         b.switchDesktopSite.setCheckedImmediate(activity.currentTab()?.isDesktopMode == true)
-
         b.menuFrostedBg.glassMode = FrostedGlassView.GlassMode.SHEET
-        b.menuFrostedBg.cornerRadiusPx = 28f * density
+        b.menuFrostedBg.cornerRadiusPx = 32f * density
         b.menuFrostedBg.setLiveBackdrop(liveBlur)
         b.menuFrostedBg.refreshTheme()
 
-        val r = 14f * density
-        listOf(
-            b.tileClearHistory, b.tileHistory, b.tileBookmarks, b.tileSettings,
-            b.rowNewPrivateTab, b.rowShieldAdBlock, b.rowDesktopSite, b.rowExit
-        ).forEach { v ->
-            v.background = GlassBlurHelper.buildGlassPressDrawable(r)
-        }
+        b.menuContentLinear.background = MenuGlass.panel(activity)
+        b.menuActionsCard.background = MenuGlass.section(activity)
+        b.menuExitCard.background = MenuGlass.section(activity)
+
+        b.chipClear.background = MenuGlass.chip(activity)
+        b.chipHistory.background = MenuGlass.chip(activity)
+        b.chipBookmarks.background = MenuGlass.chip(activity)
+        b.chipSettings.background = MenuGlass.chip(activity)
+
+        b.tileClearHistory.background = MenuGlass.rowPress(activity)
+        b.tileHistory.background = MenuGlass.rowPress(activity)
+        b.tileBookmarks.background = MenuGlass.rowPress(activity)
+        b.tileSettings.background = MenuGlass.rowPress(activity)
+
+        b.rowNewPrivateTab.background = MenuGlass.rowPress(activity)
+        b.rowShieldAdBlock.background = MenuGlass.rowPress(activity)
+        b.rowDesktopSite.background = MenuGlass.rowPress(activity)
+        b.rowExit.background = MenuGlass.rowPress(activity)
 
         b.tileClearHistory.setOnClickListener {
             activity.storage.clearHistory()
-            Toast.makeText(activity, "History cleared", Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(activity, "History cleared", android.widget.Toast.LENGTH_SHORT).show()
             activity.dismissGlassOverlay()
         }
+
         b.tileHistory.setOnClickListener {
             activity.dismissGlassOverlay {
                 showDualHistoryDialog(activity, activity.storage, startOnVideos = false) { url ->
@@ -9942,35 +10387,55 @@ object DialogsAndScreens {
                 }
             }
         }
+
         b.tileBookmarks.setOnClickListener {
             val tab = activity.currentTab()?.takeIf { !it.isStartPage }
             activity.dismissGlassOverlay {
-                showBookmarksDialog(
-                    activity,
-                    activity.storage,
-                    currentTabInfo = tab?.let { it.title to it.url }
-                ) { url ->
+                showBookmarksDialog(activity, activity.storage, currentTabInfo = tab?.let { it.title to it.url }) { url ->
                     activity.loadUrlInCurrentTab(url)
                 }
             }
         }
+
         b.tileSettings.setOnClickListener {
-            activity.dismissGlassOverlay { activity.openSettingsScreen() }
+            activity.dismissGlassOverlay {
+                activity.openSettingsScreen()
+            }
         }
+
         b.rowNewPrivateTab.setOnClickListener {
-            activity.dismissGlassOverlay { activity.createNewTab(isPrivate = true, switchTo = true) }
+            activity.dismissGlassOverlay {
+                activity.createNewTab(isPrivate = true, switchTo = true)
+            }
         }
+
         b.rowShieldAdBlock.setOnClickListener {
-            activity.dismissGlassOverlay { showShieldScreen(activity, activity.storage) }
+            activity.dismissGlassOverlay {
+                showShieldScreen(activity, activity.storage)
+            }
         }
+
+        b.rowExit.setOnClickListener {
+            activity.dismissGlassOverlay {
+                activity.finishAffinity()
+            }
+        }
+
         b.switchDesktopSite.setOnCheckedChangeListener { _, _ ->
-            activity.dismissGlassOverlay { activity.toggleDesktopModeCurrentTab() }
+            b.switchDesktopSite.isEnabled = false
+            b.rowDesktopSite.isEnabled = false
+            b.root.postDelayed({
+                // Runs the toggle even if the menu was closed while the switch was animating.
+                if (b.root.isAttachedToWindow) {
+                    activity.dismissGlassOverlay { activity.toggleDesktopModeCurrentTab() }
+                } else {
+                    activity.toggleDesktopModeCurrentTab()
+                }
+            }, 320L)
         }
+
         b.rowDesktopSite.setOnClickListener {
             b.switchDesktopSite.performClick()
-        }
-        b.rowExit.setOnClickListener {
-            activity.dismissGlassOverlay { activity.finishAffinity() }
         }
 
         activity.showGlassOverlay(b.root, fromBottomCapsule = true)
