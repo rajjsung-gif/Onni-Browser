@@ -1,3 +1,4 @@
+
 #!/usr/bin/env python3
 """
 File: build_tree.py
@@ -3382,15 +3383,15 @@ object ClearGlass {
             return FallbackDrawable()
         }
 
-        val scaledWidth = (srcWidth / 6).coerceAtLeast(1)
-        val scaledHeight = (srcHeight / 6).coerceAtLeast(1)
+        val scaledWidth = (srcWidth / 10).coerceAtLeast(1)
+        val scaledHeight = (srcHeight / 10).coerceAtLeast(1)
 
         val blurredBitmap: Bitmap? = try {
             val bmp = Bitmap.createBitmap(scaledWidth, scaledHeight, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
-            canvas.scale(1f / 6f, 1f / 6f)
+            canvas.scale(1f / 10f, 1f / 10f)
             source.draw(canvas)
-            GlassBlurHelper.lightStackBlur(bmp, 10)
+            GlassBlurHelper.lightStackBlur(bmp, 6)
         } catch (_: Throwable) {
             null
         }
@@ -3873,8 +3874,8 @@ class MorpheLiquidGlassBar @JvmOverloads constructor(
             val relY = (selfLoc[1] - webLoc[1]) - marginPx
             val regionW = (width + marginPx * 2).coerceAtLeast(1)
             val regionH = (height + marginPx * 2).coerceAtLeast(1)
-            val outW = (regionW / 2).coerceAtLeast(16)
-            val outH = (regionH / 2).coerceAtLeast(16)
+            val outW = (regionW / 4).coerceAtLeast(16)
+            val outH = (regionH / 4).coerceAtLeast(16)
             val scaleX = outW.toFloat() / regionW.toFloat()
             val scaleY = outH.toFloat() / regionH.toFloat()
 
@@ -3895,7 +3896,7 @@ class MorpheLiquidGlassBar @JvmOverloads constructor(
             canvas.translate(tx, ty)
             webView.draw(canvas)
 
-            val blurred = GlassBlurHelper.lightStackBlur(bmp, 2)
+            val blurred = GlassBlurHelper.lightStackBlur(bmp, 1)
             setBackdropResult(blurred, isExact = true)
         } catch (e: Exception) {
             android.util.Log.e("LiquidGlass", "backdrop capture failed", e)
@@ -5731,7 +5732,8 @@ class OnniVideoPlayerOverlay(
 
     // Filmstrip frame scrubber cache & state
     private val frameStepSec = 4.0
-    private val maxCachedFrames = 48
+    private val maxCachedFrames = 600
+    private var prefetchedUrl = ""
     private val frameCache = object : LinkedHashMap<Int, Bitmap>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Bitmap>?): Boolean {
             val shouldRemove = size > maxCachedFrames
@@ -5756,6 +5758,7 @@ class OnniVideoPlayerOverlay(
     private var filmstripScrubSec = 0.0
     private var filmstripDragLastX = 0f
     private var filmstripLastSeekMs = 0L
+    private val originalScreenBrightness: Float = activity.window.attributes.screenBrightness
     private var seekBarTouchDownX = 0f
     private var seekBarTouchDownY = 0f
     private var seekBarFilmstripTriggered = false
@@ -5865,8 +5868,8 @@ class OnniVideoPlayerOverlay(
     private inner class FilmstripTrackView(context: Context) : View(context) {
         private val cardW = 96f * density
         private val cardH = 54f * density
-        private val cardGap = 4f * density
-        private val cardRadius = 6f * density
+        private val cardGap = 0f
+        private val cardRadius = 0f
         val cardStride = cardW + cardGap
         private val verticalPad = 6f * density
 
@@ -5919,7 +5922,7 @@ class OnniVideoPlayerOverlay(
             val nearest = frameCache.entries
                 .filter { !it.value.isRecycled }
                 .minByOrNull { abs(it.key - bucket) }
-            if (nearest != null && abs(nearest.key - bucket) <= 3) {
+            if (nearest != null) {
                 return nearest.value to false
             }
             val live = latestLiveFrame
@@ -5979,24 +5982,12 @@ class OnniVideoPlayerOverlay(
                     val srcT = ((bmp.height - srcH) / 2).coerceAtLeast(0)
                     srcRect.set(srcL, srcT, srcL + srcW, srcT + srcH)
                     canvas.drawBitmap(bmp, srcRect, cardRect, bmpPaint)
-                    if (!isExact && !isCenterCard) {
-                        canvas.drawRect(cardRect, dimOverlayPaint)
-                    } else if (!isCenterCard) {
-                        canvas.drawRect(cardRect, subtleDimPaint)
-                    }
                 } else {
                     val label = formatTimeShort(bucketSec.coerceIn(0.0, if (dur > 0.0) dur else bucketSec))
                     val textY = cardRect.centerY() - (placeholderTextPaint.descent() + placeholderTextPaint.ascent()) * 0.5f
                     canvas.drawText(label, cardRect.centerX(), textY, placeholderTextPaint)
                 }
                 canvas.restore()
-
-                canvas.drawRoundRect(
-                    cardRect,
-                    cardRadius,
-                    cardRadius,
-                    if (isCenterCard) centerBorderPaint else borderPaint
-                )
             }
 
             // Crisp 2dp white vertical center playhead bar bisecting the middle frame
@@ -7300,16 +7291,6 @@ class OnniVideoPlayerOverlay(
         }
         filmstripTrackView.invalidate()
         requestFramesAroundSec(filmstripScrubSec)
-
-        if (seekRealTime) {
-            val now = System.currentTimeMillis()
-            if (now - filmstripLastSeekMs >= 80L) {
-                filmstripLastSeekMs = now
-                videoCurrentSec = filmstripScrubSec
-                safeEvalJs("(function(){var v=${activeVideoJs()};if(v){v.currentTime=$filmstripScrubSec;}})();")
-                updateSubtitleCueForCurrentTime()
-            }
-        }
     }
 
     private fun closeFilmstripAndResume() {
@@ -7346,6 +7327,7 @@ class OnniVideoPlayerOverlay(
             val src = raw?.trim('"')?.trim() ?: ""
             if (src.startsWith("http") && !src.contains(".m3u8", ignoreCase = true) && src != directVideoSrcUrl) {
                 directVideoSrcUrl = src
+                prefetchStoryboard()
             }
         }
     }
@@ -7355,60 +7337,68 @@ class OnniVideoPlayerOverlay(
         val maxBucket = if (videoDurationSec > 0.0) floor(videoDurationSec / frameStepSec).toInt() else centerBucket + 4
         val targets = (-3..3).map { centerBucket + it }.filter { it in 0..maxBucket }
 
-        // 1. Background MediaMetadataRetriever for direct video URLs
-        val srcUrl = directVideoSrcUrl
-        if (srcUrl.startsWith("http") && !isReleased) {
-            val missing = targets.filter { !frameCache.containsKey(it) && !pendingRetrieverBuckets.contains(it) }
-            if (missing.isNotEmpty()) {
-                synchronized(pendingRetrieverBuckets) {
-                    pendingRetrieverBuckets.addAll(missing)
-                }
-                frameExecutor.execute {
-                    var mmr: MediaMetadataRetriever? = null
-                    try {
-                        mmr = MediaMetadataRetriever()
-                        mmr.setDataSource(srcUrl, HashMap<String, String>())
-                        for (bucket in missing) {
-                            if (isReleased) break
-                            val timeUs = (bucket * frameStepSec * 1_000_000.0).toLong().coerceAtLeast(0L)
-                            val rawBmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                                mmr.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 160, 90)
-                            } else {
-                                mmr.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                            }
-                            if (rawBmp != null && !rawBmp.isRecycled) {
-                                val scaled = if (rawBmp.width > 180 || rawBmp.height > 110) {
-                                    val s = Bitmap.createScaledBitmap(rawBmp, 160, 90, true)
-                                    if (s != rawBmp) rawBmp.recycle()
-                                    s
-                                } else {
-                                    rawBmp
-                                }
-                                handler.post {
-                                    if (!isReleased) {
-                                        storeFrameInCache(bucket, scaled)
-                                    } else {
-                                        try { scaled.recycle() } catch (_: Exception) {}
-                                    }
-                                }
-                            }
-                        }
-                    } catch (_: Exception) {
-                    } finally {
-                        try { mmr?.release() } catch (_: Exception) {}
-                        synchronized(pendingRetrieverBuckets) {
-                            pendingRetrieverBuckets.removeAll(missing.toSet())
-                        }
-                    }
-                }
-            }
-        }
+        prefetchStoryboard()
 
         // 2. Offscreen JS <canvas> frame extraction (raw video frame, never capturing HUD overlays)
-        captureRawVideoFrameViaCanvas(centerBucket)
+        captureRawVideoFrameViaCanvas(floor(videoCurrentSec / frameStepSec).toInt().coerceAtLeast(0))
+    }
+
+    /** Loads thumbnails for the whole timeline in advance, coarse to fine. */
+    private fun prefetchStoryboard() {
+        val url = directVideoSrcUrl
+        val duration = videoDurationSec
+        if (isReleased || duration <= 0.0 || !url.startsWith("http") || url == prefetchedUrl) return
+        prefetchedUrl = url
+
+        val maxBucket = (duration / frameStepSec).toInt().coerceIn(0, 599)
+        val buckets = LinkedHashSet<Int>()
+        for (stride in intArrayOf(32, 16, 8, 4, 2, 1)) {
+            for (bucket in 0..maxBucket step stride) buckets.add(bucket)
+        }
+        val headers = HashMap<String, String>()
+        webView?.settings?.userAgentString?.let { headers["User-Agent"] = it }
+        webView?.url?.let { headers["Referer"] = it }
+        try {
+            android.webkit.CookieManager.getInstance().getCookie(url)?.let { headers["Cookie"] = it }
+        } catch (_: Exception) {
+        }
+
+        try {
+            frameExecutor.execute {
+                var mmr: MediaMetadataRetriever? = null
+                try {
+                    mmr = MediaMetadataRetriever()
+                    mmr.setDataSource(url, headers)
+                    for (bucket in buckets) {
+                        if (isReleased || directVideoSrcUrl != url || Thread.currentThread().isInterrupted) break
+                        val timeUs = (bucket * frameStepSec * 1_000_000.0).toLong()
+                        val raw = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                            mmr.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 160, 90)
+                        } else {
+                            mmr.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                        } ?: continue
+                        val bmp = if (raw.width > 180 || raw.height > 180) {
+                            val small = Bitmap.createScaledBitmap(raw, 160, 90, true)
+                            if (small !== raw) raw.recycle()
+                            small
+                        } else {
+                            raw
+                        }
+                        handler.post {
+                            if (!isReleased && directVideoSrcUrl == url) storeFrameInCache(bucket, bmp) else bmp.recycle()
+                        }
+                    }
+                } catch (_: Exception) {
+                } finally {
+                    try { mmr?.release() } catch (_: Exception) {}
+                }
+            }
+        } catch (_: Exception) {
+        }
     }
 
     private fun maybeCaptureCleanVideoFrame() {
+        prefetchStoryboard()
         if (isPaused || isFilmstripVisible || isUserSeeking || isReleased) return
         val now = System.currentTimeMillis()
         if (now - lastCanvasFrameCaptureMs < 2000L) return
@@ -8825,6 +8815,7 @@ class OnniVideoPlayerOverlay(
             saveVideoHistorySnapshot()
             activeVideoKey = newKey
             directVideoSrcUrl = ""
+            prefetchedUrl = ""
             clearFrameCache()
             probeDirectVideoSrc()
             triedSubtitleCatUrls.clear()
@@ -8923,6 +8914,12 @@ class OnniVideoPlayerOverlay(
 
     fun release() {
         isReleased = true
+        try {
+            val lp = activity.window.attributes
+            lp.screenBrightness = originalScreenBrightness
+            activity.window.attributes = lp
+        } catch (_: Exception) {
+        }
         saveVideoHistorySnapshot()
         isFetchingSubtitles = false
         subtitleRetryHandler.removeCallbacksAndMessages(null)
@@ -9949,20 +9946,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun requestFramePacedBackdropCapture() {
         if (currentTab()?.isStartPage == true) return
-        if (isBackdropCaptureInFlight) {
-            pendingScrollCapture = true
-            return
-        }
-        val now = System.currentTimeMillis()
-        val elapsed = now - lastBackdropCaptureMs
-        val minIntervalMs = 42L
-        if (elapsed >= minIntervalMs) {
-            captureBottomBarBackdrop()
-        } else {
-            pendingScrollCapture = true
-            backdropHandler.removeCallbacks(backdropCaptureRunnable)
-            backdropHandler.postDelayed(backdropCaptureRunnable, minIntervalMs - elapsed)
-        }
+        // Capture in the same frame as the scroll, so the glass never trails the page
+        backdropHandler.removeCallbacks(backdropCaptureRunnable)
+        captureBottomBarBackdrop()
     }
 
     private fun scheduleBottomBarBackdropCapture(delayMs: Long = 42L) {
@@ -10127,7 +10113,7 @@ class MainActivity : AppCompatActivity() {
         container.visibility = View.VISIBLE
         container.animate()
             .alpha(1f)
-            .setDuration(180)
+            .setDuration(if (fromBottomCapsule) 180L else 80L)
             .withEndAction(null)
             .start()
 
