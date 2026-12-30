@@ -1320,7 +1320,7 @@ jobs:
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="Bookmarks"
+                    :text="Bookmarks"
                     android:textColor="#FFFFFF"
                     android:textSize="11sp" />
             </LinearLayout>
@@ -5060,6 +5060,9 @@ class SwipeableBottomBar @JvmOverloads constructor(
  * File: app/src/main/java/com/onni/browser/OnniVideoPlayerOverlay.kt
  * Project: Onni Browser (com.onni.browser)
  * Purpose: All-in-one Aloha Pro Video Player overlay with crisp vector HUD,
+ *          YouTube-style minimal floating double-tap skip indicators, clean
+ *          62dp circular center Play/Pause button, YouTube swipe-up / drag
+ *          Filmstrip Frame Scrubber with live PixelCopy/Canvas frame cache,
  *          in-place real-time 3D Spatial Surround Sound, Hybrid subtitlecat.com-
  *          Only Auto English Subtitles (Direct subtitlecat.com -> Google fallback)
  *          with multi-version switcher, O(log N) binary-search instant seek sync
@@ -5074,8 +5077,14 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -5093,6 +5102,7 @@ import android.view.GestureDetector
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
+import android.view.PixelCopy
 import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewConfiguration
@@ -5202,12 +5212,44 @@ class OnniVideoPlayerOverlay(
     private var pendingSeekSec = 0.0
     private var speedDragStartX = 0f
 
+    // Filmstrip frame scrubber cache & state
+    private val frameStepSec = 4.0
+    private val maxCachedFrames = 48
+    private val frameCache = object : LinkedHashMap<Int, Bitmap>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Bitmap>?): Boolean {
+            val shouldRemove = size > maxCachedFrames
+            if (shouldRemove) {
+                try {
+                    val bmp = eldest?.value
+                    if (bmp != null && !bmp.isRecycled) bmp.recycle()
+                } catch (_: Exception) {
+                }
+            }
+            return shouldRemove
+        }
+    }
+    private var latestLiveFrame: Bitmap? = null
+    private var isFrameCaptureInFlight = false
+    private var lastAutoCaptureMs = 0L
+    private var lastScrubCaptureMs = 0L
+    private var isFilmstripVisible = false
+    private var filmstripScrubSec = 0.0
+    private var seekBarTouchDownX = 0f
+    private var seekBarTouchDownY = 0f
+    private var seekBarFilmstripTriggered = false
+
     private var skipAccumSeconds = 0
     private var skipLastSideRight = true
     private val resetSkipRunnable = Runnable {
         skipAccumSeconds = 0
-        leftRipple.animate().alpha(0f).setDuration(220L).withEndAction { leftRipple.visibility = View.GONE }.start()
-        rightRipple.animate().alpha(0f).setDuration(220L).withEndAction { rightRipple.visibility = View.GONE }.start()
+        leftSkipIndicator.animate().alpha(0f).setDuration(220L).withEndAction {
+            leftSkipIndicator.visibility = View.GONE
+            tvLeftChevron.translationX = 0f
+        }.start()
+        rightSkipIndicator.animate().alpha(0f).setDuration(220L).withEndAction {
+            rightSkipIndicator.visibility = View.GONE
+            tvRightChevron.translationX = 0f
+        }.start()
     }
 
     private val hideControlsRunnable = Runnable { setControlsVisible(false) }
@@ -5236,6 +5278,11 @@ class OnniVideoPlayerOverlay(
     private val tvDelayStepperValue: TextView
     private val subtitleAdjustBanner: LinearLayout
 
+    // YouTube-style Filmstrip Frame Scrubber
+    private val filmstripContainer: LinearLayout
+    private val tvFilmstripTime: TextView
+    private val filmstripTrackView: FilmstripTrackView
+
     private val menuBackdrop: FrameLayout
     private val tvSubtitleValue: TextView
     private val tvNextSubtitleValue: TextView
@@ -5262,19 +5309,165 @@ class OnniVideoPlayerOverlay(
     private val volumeFill: View
     private val tvVolumeIcon: TextView
 
-    private val leftRipple: LinearLayout
-    private val rightRipple: LinearLayout
+    // YouTube-style minimal floating double-tap skip indicators
+    private val leftSkipIndicator: FrameLayout
+    private val rightSkipIndicator: FrameLayout
     private val tvLeftSkip: TextView
     private val tvRightSkip: TextView
-    private val leftChevrons: TextView
-    private val rightChevrons: TextView
+    private val tvLeftChevron: TextView
+    private val tvRightChevron: TextView
 
     private val sliderTrackHeightPx = (118 * density).toInt()
 
     private val syncRunnable = object : Runnable {
         override fun run() {
             pollVideoState()
+            maybeAutoCaptureFrame()
             handler.postDelayed(this, 100L)
+        }
+    }
+
+    private inner class FilmstripTrackView(context: Context) : View(context) {
+        private val cardW = 96f * density
+        private val cardH = 54f * density
+        private val cardGap = 4f * density
+        private val cardRadius = 6f * density
+        private val cardStride = cardW + cardGap
+        private val verticalPad = 6f * density
+
+        private val clipPath = Path()
+        private val cardRect = RectF()
+        private val playheadRect = RectF()
+        private val srcRect = Rect()
+
+        private val bgCardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color.parseColor("#CC14161D")
+        }
+        private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1f * density
+            color = Color.parseColor("#3DFFFFFF")
+        }
+        private val centerBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.6f * density
+            color = Color.parseColor("#CCFFFFFF")
+        }
+        private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val dimOverlayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color.parseColor("#40000000")
+        }
+        private val placeholderTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#B3FFFFFF")
+            textSize = 11f * density
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        private val playheadShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color.parseColor("#80000000")
+        }
+        private val playheadPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color.WHITE
+        }
+
+        private fun lookupFrameForBucket(bucket: Int): Pair<Bitmap?, Boolean> {
+            val exact = frameCache[bucket]
+            if (exact != null && !exact.isRecycled) return exact to true
+            val nearest = frameCache.entries
+                .filter { !it.value.isRecycled }
+                .minByOrNull { abs(it.key - bucket) }
+            if (nearest != null && abs(nearest.key - bucket) <= 3) {
+                return nearest.value to false
+            }
+            val live = latestLiveFrame
+            if (live != null && !live.isRecycled) return live to false
+            return null to false
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val w = MeasureSpec.getSize(widthMeasureSpec)
+            val h = (cardH + verticalPad * 2f).roundToInt()
+            setMeasuredDimension(w, h)
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+
+            val centerX = w * 0.5f
+            val top = (h - cardH) * 0.5f
+            val bottom = top + cardH
+            val dur = videoDurationSec.coerceAtLeast(0.0)
+            val currentSec = filmstripScrubSec.coerceIn(0.0, if (dur > 0.0) dur else Double.MAX_VALUE)
+
+            val exactBucket = currentSec / frameStepSec
+            val centerBucketFloor = floor(exactBucket).toInt()
+            val fraction = (exactBucket - centerBucketFloor).toFloat()
+
+            val visibleHalfCount = ((w * 0.5f) / cardStride).toInt() + 2
+
+            for (offset in -visibleHalfCount..visibleHalfCount) {
+                val bucket = centerBucketFloor + offset
+                val bucketSec = bucket * frameStepSec
+                if (bucket < 0 || (dur > 0.0 && bucketSec > dur + frameStepSec * 0.5)) continue
+
+                val cardCenterX = centerX + (offset - fraction) * cardStride
+                val left = cardCenterX - cardW * 0.5f
+                val right = cardCenterX + cardW * 0.5f
+                if (right < -cardW * 0.25f || left > w + cardW * 0.25f) continue
+
+                cardRect.set(left, top, right, bottom)
+                val isCenterCard = abs(cardCenterX - centerX) <= cardStride * 0.45f
+
+                clipPath.reset()
+                clipPath.addRoundRect(cardRect, cardRadius, cardRadius, Path.Direction.CW)
+
+                canvas.save()
+                canvas.clipPath(clipPath)
+                canvas.drawRect(cardRect, bgCardPaint)
+
+                val (bmp, isExact) = lookupFrameForBucket(bucket)
+                if (bmp != null && !bmp.isRecycled) {
+                    val scale = maxOf(cardW / bmp.width.toFloat(), cardH / bmp.height.toFloat())
+                    val srcW = (cardW / scale).toInt().coerceIn(1, bmp.width)
+                    val srcH = (cardH / scale).toInt().coerceIn(1, bmp.height)
+                    val srcL = ((bmp.width - srcW) / 2).coerceAtLeast(0)
+                    val srcT = ((bmp.height - srcH) / 2).coerceAtLeast(0)
+                    srcRect.set(srcL, srcT, srcL + srcW, srcT + srcH)
+                    canvas.drawBitmap(bmp, srcRect, cardRect, bmpPaint)
+                    if (!isExact && !isCenterCard) {
+                        canvas.drawRect(cardRect, dimOverlayPaint)
+                    } else if (!isCenterCard) {
+                        canvas.drawRect(cardRect, Paint().apply { color = Color.parseColor("#24000000") })
+                    }
+                } else {
+                    val label = formatTimeShort(bucketSec.coerceIn(0.0, if (dur > 0.0) dur else bucketSec))
+                    val textY = cardRect.centerY() - (placeholderTextPaint.descent() + placeholderTextPaint.ascent()) * 0.5f
+                    canvas.drawText(label, cardRect.centerX(), textY, placeholderTextPaint)
+                }
+                canvas.restore()
+
+                canvas.drawRoundRect(
+                    cardRect,
+                    cardRadius,
+                    cardRadius,
+                    if (isCenterCard) centerBorderPaint else borderPaint
+                )
+            }
+
+            // Crisp 2dp white vertical center playhead bar bisecting the middle frame
+            val playheadHalfW = 1.0f * density
+            val phTop = 2f * density
+            val phBottom = h - 2f * density
+            playheadRect.set(centerX - playheadHalfW - 1f * density, phTop, centerX + playheadHalfW + 1f * density, phBottom)
+            canvas.drawRoundRect(playheadRect, 2f * density, 2f * density, playheadShadowPaint)
+            playheadRect.set(centerX - playheadHalfW, phTop, centerX + playheadHalfW, phBottom)
+            canvas.drawRoundRect(playheadRect, 1.5f * density, 1.5f * density, playheadPaint)
         }
     }
 
@@ -5304,6 +5497,19 @@ class OnniVideoPlayerOverlay(
             setImageResource(drawableRes)
             scaleType = ImageView.ScaleType.FIT_CENTER
             layoutParams = LinearLayout.LayoutParams(px, px)
+        }
+    }
+
+    private fun buildSkipGlowDrawable(): GradientDrawable {
+        return GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            gradientType = GradientDrawable.RADIAL_GRADIENT
+            gradientRadius = 72f * density
+            colors = intArrayOf(
+                Color.parseColor("#88000000"),
+                Color.parseColor("#40000000"),
+                Color.TRANSPARENT
+            )
         }
     }
 
@@ -5353,63 +5559,77 @@ class OnniVideoPlayerOverlay(
         addView(tvSubtitleCaption)
         applySubtitleStyleFromSettings()
 
-        tvLeftSkip = TextView(activity).apply {
-            text = "-10 seconds"
-            textSize = 13f
+        // YouTube-style clean minimal floating double-tap skip indicators (NO semicircle box/border)
+        val skipIndicatorSizePx = (144 * density).toInt()
+        tvLeftChevron = TextView(activity).apply {
+            text = "‹"
+            textSize = 26f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
+            setShadowLayer(8f, 0f, 1f, Color.parseColor("#B3000000"))
+            includeFontPadding = false
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = (12 * density).toInt()
+            }
         }
-        leftChevrons = TextView(activity).apply {
-            text = "◂◂◂"
-            textSize = 22f
+        tvLeftSkip = TextView(activity).apply {
+            text = "-10"
+            textSize = 20f
+            setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
+            setShadowLayer(8f, 0f, 1f, Color.parseColor("#B3000000"))
+            includeFontPadding = false
         }
-        leftRipple = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
+        val leftSkipRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
+            addView(tvLeftChevron)
+            addView(tvLeftSkip)
+            layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+        }
+        leftSkipIndicator = FrameLayout(activity).apply {
             visibility = View.GONE
             alpha = 0f
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadii = floatArrayOf(0f, 0f, 180f * density, 180f * density, 180f * density, 180f * density, 0f, 0f)
-                setColor(Color.parseColor("#4DFFFFFF"))
-            }
-            addView(leftChevrons)
-            addView(tvLeftSkip)
-            layoutParams = LayoutParams((190 * density).toInt(), LayoutParams.MATCH_PARENT, Gravity.START)
+            background = buildSkipGlowDrawable()
+            addView(leftSkipRow)
+            layoutParams = LayoutParams(skipIndicatorSizePx, skipIndicatorSizePx, Gravity.START or Gravity.CENTER_VERTICAL)
         }
-        addView(leftRipple)
+        addView(leftSkipIndicator)
 
         tvRightSkip = TextView(activity).apply {
-            text = "+10 seconds"
-            textSize = 13f
+            text = "+10"
+            textSize = 20f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
+            setShadowLayer(8f, 0f, 1f, Color.parseColor("#B3000000"))
+            includeFontPadding = false
         }
-        rightChevrons = TextView(activity).apply {
-            text = "▸▸▸"
-            textSize = 22f
+        tvRightChevron = TextView(activity).apply {
+            text = "›"
+            textSize = 26f
+            setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
+            setShadowLayer(8f, 0f, 1f, Color.parseColor("#B3000000"))
+            includeFontPadding = false
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                marginStart = (12 * density).toInt()
+            }
         }
-        rightRipple = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
+        val rightSkipRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
+            addView(tvRightSkip)
+            addView(tvRightChevron)
+            layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+        }
+        rightSkipIndicator = FrameLayout(activity).apply {
             visibility = View.GONE
             alpha = 0f
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadii = floatArrayOf(180f * density, 180f * density, 0f, 0f, 0f, 0f, 180f * density, 180f * density)
-                setColor(Color.parseColor("#4DFFFFFF"))
-            }
-            addView(rightChevrons)
-            addView(tvRightSkip)
-            layoutParams = LayoutParams((190 * density).toInt(), LayoutParams.MATCH_PARENT, Gravity.END)
+            background = buildSkipGlowDrawable()
+            addView(rightSkipRow)
+            layoutParams = LayoutParams(skipIndicatorSizePx, skipIndicatorSizePx, Gravity.END or Gravity.CENTER_VERTICAL)
         }
-        addView(rightRipple)
+        addView(rightSkipIndicator)
 
         topPill = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -5511,16 +5731,21 @@ class OnniVideoPlayerOverlay(
         }
         addView(subtitleAdjustBanner)
 
+        // YouTube-style clean 62dp circular center Play/Pause button (NO side next/prev arrows)
         ivCenterPlayPause = ImageView(activity).apply {
             setImageResource(R.drawable.ic_player_pause)
             scaleType = ImageView.ScaleType.FIT_CENTER
-            layoutParams = LayoutParams((30 * density).toInt(), (30 * density).toInt(), Gravity.CENTER)
+            layoutParams = LayoutParams((28 * density).toInt(), (28 * density).toInt(), Gravity.CENTER)
         }
         btnCenterPlayPause = FrameLayout(activity).apply {
-            background = frostedGlassBg("#99161922", 34f, "#59FFFFFF")
-            elevation = 6f * density
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#66000000"))
+                setStroke((1f * density).toInt().coerceAtLeast(1), Color.parseColor("#33FFFFFF"))
+            }
+            elevation = 4f * density
             addView(ivCenterPlayPause)
-            layoutParams = LayoutParams((68 * density).toInt(), (68 * density).toInt(), Gravity.CENTER)
+            layoutParams = LayoutParams((62 * density).toInt(), (62 * density).toInt(), Gravity.CENTER)
             setOnClickListener { v ->
                 performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 v.animate().scaleX(0.90f).scaleY(0.90f).setDuration(80L).withEndAction {
@@ -5790,6 +6015,33 @@ class OnniVideoPlayerOverlay(
         timeRow.addView(tvCurrentTime)
         timeRow.addView(tvDuration)
 
+        // YouTube Swipe-Up / Drag Filmstrip Frame Scrubber positioned directly above the seekbar
+        tvFilmstripTime = TextView(activity).apply {
+            text = "0:00"
+            textSize = 15f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setShadowLayer(8f, 0f, 1.5f, Color.parseColor("#CC000000"))
+            setPadding((10 * density).toInt(), (2 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
+        }
+        filmstripTrackView = FilmstripTrackView(activity).apply {
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, (66 * density).toInt())
+        }
+        filmstripContainer = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            visibility = View.GONE
+            alpha = 0f
+            elevation = 10f * density
+            addView(tvFilmstripTime)
+            addView(filmstripTrackView)
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
+                bottomMargin = (112 * density).toInt()
+            }
+        }
+        addView(filmstripContainer)
+
         seekBar = SeekBar(activity).apply {
             max = 1000
             progressDrawable = ContextCompat.getDrawable(activity, R.drawable.bg_seekbar_track_pink)
@@ -5802,7 +6054,11 @@ class OnniVideoPlayerOverlay(
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
                     if (fromUser && videoDurationSec > 0.0) {
-                        tvCurrentTime.text = formatTime((progress / 1000.0) * videoDurationSec)
+                        val targetSec = (progress / 1000.0) * videoDurationSec
+                        tvCurrentTime.text = formatTime(targetSec)
+                        if (seekBarFilmstripTriggered || isFilmstripVisible) {
+                            updateFilmstripScrub(targetSec)
+                        }
                     }
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) {
@@ -5812,11 +6068,41 @@ class OnniVideoPlayerOverlay(
                 override fun onStopTrackingTouch(sb: SeekBar?) {
                     isUserSeeking = false
                     if (videoDurationSec > 0.0 && sb != null) {
-                        seekVideoTo((sb.progress / 1000.0) * videoDurationSec)
+                        val targetSec = (sb.progress / 1000.0) * videoDurationSec
+                        seekVideoTo(targetSec)
                     }
+                    seekBarFilmstripTriggered = false
+                    hideFilmstripScrubber()
                     scheduleHideControls()
                 }
             })
+            setOnTouchListener { _, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        seekBarTouchDownX = event.x
+                        seekBarTouchDownY = event.y
+                        seekBarFilmstripTriggered = false
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = event.x - seekBarTouchDownX
+                        val dy = event.y - seekBarTouchDownY
+                        if (!seekBarFilmstripTriggered && (dy < -18f * density || abs(dx) > touchSlop)) {
+                            seekBarFilmstripTriggered = true
+                            val sec = if (videoDurationSec > 0.0) {
+                                (progress / 1000.0) * videoDurationSec
+                            } else {
+                                videoCurrentSec
+                            }
+                            showFilmstripScrubber(sec)
+                        }
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        seekBarFilmstripTriggered = false
+                        hideFilmstripScrubber()
+                    }
+                }
+                false
+            }
         }
 
         val actionCapsule = LinearLayout(activity).apply {
@@ -6242,6 +6528,9 @@ class OnniVideoPlayerOverlay(
                 if (dragMode == DragMode.LONG_PRESS_SPEED) {
                     restoreBaseSpeed()
                 }
+                if (dragMode == DragMode.SEEK) {
+                    hideFilmstripScrubber()
+                }
                 dragMode = DragMode.NONE
                 val midX = (event.getX(0) + event.getX(1)) / 2f
                 val midY = (event.getY(0) + event.getY(1)) / 2f
@@ -6342,9 +6631,13 @@ class OnniVideoPlayerOverlay(
                             val spanSec = if (videoDurationSec > 0) videoDurationSec.coerceAtMost(180.0) else 90.0
                             val deltaSec = (dx / width.coerceAtLeast(300)) * spanSec
                             pendingSeekSec = (startSeekSec + deltaSec).coerceIn(0.0, if (videoDurationSec > 0) videoDurationSec else Double.MAX_VALUE)
-                            val sign = if (deltaSec >= 0) "+" else "-"
-                            seekPreviewPill.text = "$sign${formatTime(abs(deltaSec))}  [${formatTime(pendingSeekSec)} / ${formatTime(videoDurationSec)}]"
-                            showPill(seekPreviewPill)
+                            showFilmstripScrubber(pendingSeekSec)
+                            updateFilmstripScrub(pendingSeekSec)
+                            if (videoDurationSec > 0.0) {
+                                tvCurrentTime.text = formatTime(pendingSeekSec)
+                                seekBar.progress = ((pendingSeekSec / videoDurationSec) * 1000.0).roundToInt().coerceIn(0, 1000)
+                            }
+                            seekPreviewPill.visibility = View.GONE
                         }
                         else -> {}
                     }
@@ -6353,6 +6646,7 @@ class OnniVideoPlayerOverlay(
                     when (dragMode) {
                         DragMode.SEEK -> {
                             seekVideoTo(pendingSeekSec)
+                            hideFilmstripScrubber()
                             scheduleHideAdjustPills()
                         }
                         DragMode.BRIGHTNESS, DragMode.VOLUME -> scheduleHideAdjustPills()
@@ -6372,6 +6666,176 @@ class OnniVideoPlayerOverlay(
         scheduleHideControls()
     }
 
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        positionSkipIndicators(w)
+    }
+
+    private fun positionSkipIndicators(parentW: Int) {
+        if (parentW <= 0) return
+        val indicatorSize = (144 * density).toInt()
+        val desiredCenterOffset = (parentW * 0.22f).roundToInt()
+        val margin = (desiredCenterOffset - indicatorSize / 2).coerceAtLeast((8 * density).toInt())
+
+        (leftSkipIndicator.layoutParams as? LayoutParams)?.let { lp ->
+            lp.marginStart = margin
+            leftSkipIndicator.layoutParams = lp
+        }
+        (rightSkipIndicator.layoutParams as? LayoutParams)?.let { lp ->
+            lp.marginEnd = margin
+            rightSkipIndicator.layoutParams = lp
+        }
+    }
+
+    // --- YouTube-style Filmstrip Frame Scrubber ---
+
+    private fun showFilmstripScrubber(initialSec: Double) {
+        filmstripScrubSec = initialSec.coerceIn(0.0, if (videoDurationSec > 0.0) videoDurationSec else Double.MAX_VALUE)
+        tvFilmstripTime.text = formatTimeShort(filmstripScrubSec)
+        filmstripTrackView.invalidate()
+
+        val lp = filmstripContainer.layoutParams as? LayoutParams
+        if (lp != null) {
+            lp.bottomMargin = if (controlsVisible || bottomHudContainer.visibility == View.VISIBLE) {
+                (112 * density).toInt()
+            } else {
+                (48 * density).toInt()
+            }
+            filmstripContainer.layoutParams = lp
+        }
+
+        if (!isFilmstripVisible) {
+            isFilmstripVisible = true
+            handler.removeCallbacks(hideControlsRunnable)
+            filmstripContainer.animate().cancel()
+            filmstripContainer.visibility = View.VISIBLE
+            filmstripContainer.translationY = 12f * density
+            filmstripContainer.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(140L)
+                .start()
+        }
+        maybeCaptureScrubSnapshot(filmstripScrubSec)
+    }
+
+    private fun updateFilmstripScrub(targetSec: Double) {
+        filmstripScrubSec = targetSec.coerceIn(0.0, if (videoDurationSec > 0.0) videoDurationSec else Double.MAX_VALUE)
+        tvFilmstripTime.text = formatTimeShort(filmstripScrubSec)
+        filmstripTrackView.invalidate()
+        maybeCaptureScrubSnapshot(filmstripScrubSec)
+    }
+
+    private fun hideFilmstripScrubber() {
+        if (!isFilmstripVisible) return
+        isFilmstripVisible = false
+        filmstripContainer.animate().cancel()
+        filmstripContainer.animate()
+            .alpha(0f)
+            .translationY(10f * density)
+            .setDuration(180L)
+            .withEndAction {
+                if (!isFilmstripVisible) {
+                    filmstripContainer.visibility = View.GONE
+                }
+            }
+            .start()
+    }
+
+    private fun maybeAutoCaptureFrame() {
+        if (isPaused || isFilmstripVisible || isUserSeeking) return
+        val now = System.currentTimeMillis()
+        if (now - lastAutoCaptureMs < 2000L) return
+        lastAutoCaptureMs = now
+        val bucket = floor(videoCurrentSec / frameStepSec).toInt().coerceAtLeast(0)
+        captureVideoFrameIntoCache(bucket)
+    }
+
+    private fun maybeCaptureScrubSnapshot(targetSec: Double) {
+        val now = System.currentTimeMillis()
+        if (now - lastScrubCaptureMs < 350L) return
+        lastScrubCaptureMs = now
+        val bucket = floor(targetSec / frameStepSec).toInt().coerceAtLeast(0)
+        if (!frameCache.containsKey(bucket)) {
+            captureVideoFrameIntoCache(bucket)
+        }
+    }
+
+    private fun captureVideoFrameIntoCache(bucket: Int) {
+        if (isFrameCaptureInFlight) return
+        val target: View = videoContainerView ?: webView ?: return
+        if (target.width <= 0 || target.height <= 0) return
+
+        val thumbW = (96f * density).roundToInt().coerceIn(96, 240)
+        val thumbH = (54f * density).roundToInt().coerceIn(54, 135)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                isFrameCaptureInFlight = true
+                val loc = IntArray(2)
+                target.getLocationInWindow(loc)
+                val rect = Rect(loc[0], loc[1], loc[0] + target.width, loc[1] + target.height)
+                val fullBmp = Bitmap.createBitmap(thumbW, thumbH, Bitmap.Config.ARGB_8888)
+                PixelCopy.request(
+                    activity.window,
+                    rect,
+                    fullBmp,
+                    { result ->
+                        isFrameCaptureInFlight = false
+                        if (result == PixelCopy.SUCCESS) {
+                            storeFrameInCache(bucket, fullBmp)
+                        } else {
+                            try { fullBmp.recycle() } catch (_: Exception) {}
+                            captureVideoFrameCanvasFallback(target, bucket, thumbW, thumbH)
+                        }
+                    },
+                    handler
+                )
+                return
+            } catch (_: Exception) {
+                isFrameCaptureInFlight = false
+            }
+        }
+        captureVideoFrameCanvasFallback(target, bucket, thumbW, thumbH)
+    }
+
+    private fun captureVideoFrameCanvasFallback(target: View, bucket: Int, thumbW: Int, thumbH: Int) {
+        try {
+            val bmp = Bitmap.createBitmap(thumbW, thumbH, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            canvas.scale(thumbW.toFloat() / target.width.toFloat(), thumbH.toFloat() / target.height.toFloat())
+            target.draw(canvas)
+            storeFrameInCache(bucket, bmp)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun storeFrameInCache(bucket: Int, bmp: Bitmap) {
+        try {
+            val prev = frameCache.put(bucket, bmp)
+            if (prev != null && prev !== bmp && !prev.isRecycled) {
+                prev.recycle()
+            }
+            latestLiveFrame = bmp
+            if (isFilmstripVisible) {
+                filmstripTrackView.invalidate()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun clearFrameCache() {
+        latestLiveFrame = null
+        val copy = frameCache.values.toList()
+        frameCache.clear()
+        for (bmp in copy) {
+            try {
+                if (!bmp.isRecycled) bmp.recycle()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     private fun enterSubtitleAdjustMode() {
         isSubtitleAdjustMode = true
         handler.removeCallbacks(hideControlsRunnable)
@@ -6379,6 +6843,7 @@ class OnniVideoPlayerOverlay(
         btnCenterPlayPause.visibility = View.GONE
         bottomHudContainer.visibility = View.GONE
         delayStepperPill.visibility = View.GONE
+        hideFilmstripScrubber()
         subtitleAdjustBanner.visibility = View.VISIBLE
         if (tvSubtitleCaption.text.isNullOrBlank()) {
             tvSubtitleCaption.text = "Subtitle Size & Position Preview"
@@ -7516,16 +7981,36 @@ class OnniVideoPlayerOverlay(
         seekVideoTo(target)
         performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
 
-        val ripple = if (isRight) rightRipple else leftRipple
+        val indicator = if (isRight) rightSkipIndicator else leftSkipIndicator
+        val otherIndicator = if (isRight) leftSkipIndicator else rightSkipIndicator
         val label = if (isRight) tvRightSkip else tvLeftSkip
-        val chevrons = if (isRight) rightChevrons else leftChevrons
-        label.text = if (isRight) "+$skipAccumSeconds seconds" else "-$skipAccumSeconds seconds"
-        chevrons.text = if (isRight) "▸▸▸" else "◂◂◂"
-        chevrons.alpha = 0.55f
-        chevrons.animate().alpha(1f).setDuration(260L).start()
+        val chevron = if (isRight) tvRightChevron else tvLeftChevron
 
-        ripple.visibility = View.VISIBLE
-        ripple.alpha = 1f
+        otherIndicator.animate().cancel()
+        otherIndicator.visibility = View.GONE
+        otherIndicator.alpha = 0f
+
+        label.text = if (isRight) "+$skipAccumSeconds" else "-$skipAccumSeconds"
+
+        // Subtle animated slide/fade on the single chevron
+        chevron.animate().cancel()
+        chevron.translationX = 0f
+        chevron.alpha = 0.45f
+        chevron.animate()
+            .translationX(if (isRight) 10f * density else -10f * density)
+            .alpha(1f)
+            .setDuration(260L)
+            .withEndAction {
+                chevron.animate()
+                    .translationX(0f)
+                    .setDuration(160L)
+                    .start()
+            }
+            .start()
+
+        indicator.animate().cancel()
+        indicator.visibility = View.VISIBLE
+        indicator.alpha = 1f
         handler.removeCallbacks(resetSkipRunnable)
         handler.postDelayed(resetSkipRunnable, 680L)
     }
@@ -7540,6 +8025,7 @@ class OnniVideoPlayerOverlay(
         } else {
             menuBackdrop.visibility = View.GONE
             sound3dBackdrop.visibility = View.GONE
+            hideFilmstripScrubber()
         }
         topPill.animate().alpha(targetAlpha).setDuration(180L).withEndAction {
             if (!controlsVisible) topPill.visibility = View.GONE
@@ -7637,6 +8123,7 @@ class OnniVideoPlayerOverlay(
         val newKey = currentVideoFingerprint()
         if (newKey != activeVideoKey) {
             activeVideoKey = newKey
+            clearFrameCache()
             triedSubtitleCatUrls.clear()
             candidateSubCatUrls.clear()
             updateNextSubtitleLabel()
@@ -7671,7 +8158,7 @@ class OnniVideoPlayerOverlay(
                 videoCurrentSec = cur
                 videoDurationSec = dur
                 isPaused = paused
-                if (!isUserSeeking) {
+                if (!isUserSeeking && dragMode != DragMode.SEEK) {
                     tvCurrentTime.text = formatTime(cur)
                     tvDuration.text = formatTime(dur)
                     if (dur > 0.0) {
@@ -7717,10 +8204,20 @@ class OnniVideoPlayerOverlay(
         else String.format(Locale.US, "%02d:%02d", m, s)
     }
 
+    private fun formatTimeShort(sec: Double): String {
+        val total = sec.coerceAtLeast(0.0).toLong()
+        val h = floor(total / 3600.0).toLong()
+        val m = (total % 3600L) / 60L
+        val s = total % 60L
+        return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+        else String.format(Locale.US, "%d:%02d", m, s)
+    }
+
     fun release() {
         isFetchingSubtitles = false
         subtitleRetryHandler.removeCallbacksAndMessages(null)
         handler.removeCallbacksAndMessages(null)
+        clearFrameCache()
         destroyHiddenSubtitleWebView()
         releaseAudioEffects()
         disconnectSameOriginHaasWidener()
