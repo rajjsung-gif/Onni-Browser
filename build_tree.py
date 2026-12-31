@@ -6666,9 +6666,6 @@ class OnniVideoPlayerOverlay(
             visibility = View.VISIBLE
             alpha = 1f
             addView(brightnessFill, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-            addView(tvBrightnessIcon, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
-                topMargin = (7 * density).toInt()
-            })
             layoutParams = LayoutParams((34 * density).toInt(), (174 * density).toInt(), Gravity.START or Gravity.CENTER_VERTICAL).apply {
                 marginStart = (26 * density).toInt()
             }
@@ -6686,9 +6683,6 @@ class OnniVideoPlayerOverlay(
             visibility = View.VISIBLE
             alpha = 1f
             addView(volumeFill, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-            addView(tvVolumeIcon, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
-                topMargin = (7 * density).toInt()
-            })
             layoutParams = LayoutParams((34 * density).toInt(), (174 * density).toInt(), Gravity.END or Gravity.CENTER_VERTICAL).apply {
                 marginEnd = (26 * density).toInt()
             }
@@ -7675,6 +7669,7 @@ class OnniVideoPlayerOverlay(
     private fun showFilmstripScrubber(initialSec: Double) {
         stopStripFling()
         stripSmoothedSec = initialSec
+        setSidePillsHidden(true)
         filmstripScrubSec = initialSec.coerceIn(0.0, if (videoDurationSec > 0.0) videoDurationSec else Double.MAX_VALUE)
         tvFilmstripTime.text = formatTimeShort(filmstripScrubSec)
         filmstripTrackView.invalidate()
@@ -7725,6 +7720,7 @@ class OnniVideoPlayerOverlay(
         if (!isFilmstripVisible) return
         stopStripFling()
         isFilmstripVisible = false
+        setSidePillsHidden(false)
         seekBarFilmstripTriggered = false
         filmstripContainer.animate().cancel()
         filmstripContainer.animate()
@@ -9057,6 +9053,23 @@ class OnniVideoPlayerOverlay(
         handler.postDelayed(hideZoomPillRunnable, 600L)
     }
 
+    private fun setSidePillsHidden(hidden: Boolean) {
+        brightnessPill.animate().cancel()
+        volumePill.animate().cancel()
+        if (hidden) {
+            brightnessPill.visibility = View.INVISIBLE
+            volumePill.visibility = View.INVISIBLE
+        } else if (controlsVisible) {
+            brightnessPill.visibility = View.VISIBLE
+            brightnessPill.alpha = 1f
+            volumePill.visibility = View.VISIBLE
+            volumePill.alpha = 1f
+        } else {
+            brightnessPill.visibility = View.GONE
+            volumePill.visibility = View.GONE
+        }
+    }
+
     private fun showPill(pill: View) {
         if (!controlsVisible) {
             brightnessPill.visibility = if (pill === brightnessPill) View.VISIBLE else View.GONE
@@ -9154,6 +9167,9 @@ class OnniVideoPlayerOverlay(
             if (!controlsVisible) volumePill.visibility = View.GONE
         }.start()
         if (visible && !isFilmstripVisible) scheduleHideControls()
+        if (isFilmstripVisible) {
+            setSidePillsHidden(true)
+        }
     }
 
     private fun scheduleHideControls() {
