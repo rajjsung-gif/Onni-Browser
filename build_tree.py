@@ -3755,6 +3755,8 @@ class MorpheLiquidGlassBar @JvmOverloads constructor(
     private val webLoc = IntArray(2)
 
     // Live Morphe bubble uniforms (in this bar's local coordinates)
+    private val isNavBar get() = id == R.id.bottomCapsuleGlassBg
+
     private var bubbleLeft = 0f
     private var bubbleTop = 0f
     private var bubbleRight = 0f
@@ -3846,7 +3848,7 @@ class MorpheLiquidGlassBar @JvmOverloads constructor(
             val outH = (h / 2).coerceAtLeast(16)
             val scaled = Bitmap.createScaledBitmap(cropped, outW, outH, true)
             if (scaled != cropped) cropped.recycle()
-            val soft = GlassBlurHelper.lightStackBlur(scaled, 2)
+            val soft = if (isNavBar) scaled else GlassBlurHelper.lightStackBlur(scaled, 2)
             setBackdropResult(soft, isExact = true)
         } catch (_: Exception) {
             setBackdropResult(bmp, isExact = false)
@@ -3873,8 +3875,8 @@ class MorpheLiquidGlassBar @JvmOverloads constructor(
             val relY = (selfLoc[1] - webLoc[1]) - marginPx
             val regionW = (width + marginPx * 2).coerceAtLeast(1)
             val regionH = (height + marginPx * 2).coerceAtLeast(1)
-            val outW = (regionW / 4).coerceAtLeast(16)
-            val outH = (regionH / 4).coerceAtLeast(16)
+            val outW = (regionW / if (isNavBar) 2 else 4).coerceAtLeast(16)
+            val outH = (regionH / if (isNavBar) 2 else 4).coerceAtLeast(16)
             val scaleX = outW.toFloat() / regionW.toFloat()
             val scaleY = outH.toFloat() / regionH.toFloat()
 
@@ -3895,7 +3897,7 @@ class MorpheLiquidGlassBar @JvmOverloads constructor(
             canvas.translate(tx, ty)
             webView.draw(canvas)
 
-            val blurred = GlassBlurHelper.lightStackBlur(bmp, 1)
+            val blurred = if (isNavBar) bmp else GlassBlurHelper.lightStackBlur(bmp, 1)
             setBackdropResult(blurred, isExact = true)
         } catch (e: Exception) {
             android.util.Log.e("LiquidGlass", "backdrop capture failed", e)
@@ -3964,6 +3966,7 @@ class MorpheLiquidGlassBar @JvmOverloads constructor(
         // Tint sits above the backdrop but below the icons
         if (child === backdropImageView) {
             val r = cornerRadiusPx.coerceAtMost(height * 0.5f)
+            neutralTintPaint.color = if (isNavBar) Color.argb(20, 14, 16, 22) else Color.argb(46, 14, 16, 22)
             canvas.drawRoundRect(boundsRect, r, r, neutralTintPaint)
         }
         return more
@@ -5939,7 +5942,8 @@ class OnniVideoPlayerOverlay(
     private var speedDragStartX = 0f
 
     // Filmstrip frame scrubber cache & state
-    private val frameStepSec = 4.0
+    private val frameStepSec: Double
+        get() = kotlin.math.max(4.0, videoDurationSec / 599.0)
     private val maxCachedFrames = 600
     private var prefetchedUrl = ""
     private val frameCache = object : LinkedHashMap<Int, Bitmap>(64, 0.75f, true) {
@@ -6153,7 +6157,7 @@ class OnniVideoPlayerOverlay(
             val top = (h - cardH) * 0.5f
             val bottom = top + cardH
             val dur = videoDurationSec.coerceAtLeast(0.0)
-            val currentSec = filmstripScrubSec.coerceIn(0.0, if (dur > 0.0) dur else Double.MAX_VALUE)
+            val currentSec = smoothedStripSec(this).coerceIn(0.0, if (dur > 0.0) dur else Double.MAX_VALUE)
 
             val exactBucket = currentSec / frameStepSec
             val centerBucketFloor = floor(exactBucket).toInt()
@@ -6754,33 +6758,7 @@ class OnniVideoPlayerOverlay(
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
                 bottomMargin = (10 * density).toInt()
             }
-            setOnTouchListener { _, event ->
-                if (!isFilmstripVisible) return@setOnTouchListener false
-                parent?.requestDisallowInterceptTouchEvent(true)
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        filmstripDragLastX = event.x
-                        handler.removeCallbacks(hideControlsRunnable)
-                        true
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        val dx = event.x - filmstripDragLastX
-                        filmstripDragLastX = event.x
-                        val stride = filmstripTrackView.cardStride.coerceAtLeast(1f)
-                        val deltaSec = (-dx / stride) * frameStepSec
-                        val maxSec = if (videoDurationSec > 0.0) videoDurationSec else Double.MAX_VALUE
-                        val newSec = (filmstripScrubSec + deltaSec).coerceIn(0.0, maxSec)
-                        updateFilmstripScrub(newSec, seekRealTime = true)
-                        true
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        // Sticky on release: keep filmstrip visible and video paused
-                        seekVideoTo(filmstripScrubSec)
-                        true
-                    }
-                    else -> false
-                }
-            }
+            setOnTouchListener { _, event -> onStripTouch(event) }
         }
         addView(filmstripContainer)
 
@@ -7371,6 +7349,7 @@ class OnniVideoPlayerOverlay(
                             } catch (_: Exception) {
                             }
                             updateVerticalFill(brightnessFill, newB)
+                            rememberBrightness(newB)
                             showPill(brightnessPill)
                         }
                         DragMode.VOLUME -> {
@@ -7381,6 +7360,7 @@ class OnniVideoPlayerOverlay(
                             } catch (_: Exception) {
                             }
                             updateVerticalFill(volumeFill, newV)
+                            rememberVolume()
                             tvVolumeIcon.text = if (newV <= 0.025f) "🔇" else "🔊"
                             showPill(volumePill)
                         }
@@ -7422,6 +7402,7 @@ class OnniVideoPlayerOverlay(
         pollVideoState()
         handler.postDelayed(syncRunnable, 100L)
         scheduleHideControls()
+        handler.post { if (!isReleased) restorePlayerLevels() }
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -7464,7 +7445,236 @@ class OnniVideoPlayerOverlay(
 
     // --- YouTube Sticky Pull-Up Filmstrip Frame Scrubber ---
 
+    private var stripSmoothedSec = -1.0
+    private var stripSmoothLastMs = 0L
+
+    private val stripScroller = android.widget.OverScroller(activity)
+    private var stripVelocityTracker: android.view.VelocityTracker? = null
+    private var stripDragStartX = 0f
+    private var stripDragStartSec = 0.0
+    private var stripFlingBaseSec = 0.0
+    private var stripFlingStride = 1f
+    private var stripFlingStepSec = 4.0
+    private var isStripFlinging = false
+
+    private var lastFrameRequestMs = 0L
+    private var frameRequestPending = false
+
+    private val stripFlingRunnable = object : Runnable {
+        override fun run() {
+            if (isReleased || !isFilmstripVisible) {
+                stopStripFling()
+                return
+            }
+            if (stripScroller.computeScrollOffset()) {
+                val dur = videoDurationSec
+                val maxSec = if (dur > 0.0) dur else Double.MAX_VALUE
+                val newSec = (stripFlingBaseSec + (stripScroller.currX / stripFlingStride) * stripFlingStepSec)
+                    .coerceIn(0.0, maxSec)
+                updateFilmstripScrub(newSec, seekRealTime = false)
+                if (!stripScroller.isFinished) {
+                    filmstripTrackView.postOnAnimation(this)
+                } else {
+                    isStripFlinging = false
+                    seekVideoTo(filmstripScrubSec)
+                    handler.removeCallbacks(hideControlsRunnable)
+                    handler.postDelayed(hideControlsRunnable, 3000L)
+                }
+            } else {
+                isStripFlinging = false
+                seekVideoTo(filmstripScrubSec)
+                handler.removeCallbacks(hideControlsRunnable)
+                handler.postDelayed(hideControlsRunnable, 3000L)
+            }
+        }
+    }
+
+    private val frameRequestRunnable = Runnable {
+        frameRequestPending = false
+        if (!isReleased && isFilmstripVisible) {
+            lastFrameRequestMs = android.os.SystemClock.uptimeMillis()
+            requestFramesAroundSec(filmstripScrubSec)
+        }
+    }
+
+    private fun stopStripFling() {
+        stripScroller.forceFinished(true)
+        filmstripTrackView.removeCallbacks(stripFlingRunnable)
+        isStripFlinging = false
+    }
+
+    fun smoothedStripSec(view: android.view.View): Double {
+        val dur = videoDurationSec
+        val maxSec = if (dur > 0.0) dur else Double.MAX_VALUE
+        val target = filmstripScrubSec.coerceIn(0.0, maxSec)
+        val now = android.os.SystemClock.uptimeMillis()
+        val maxDist = frameStepSec * 20.0
+        if (stripSmoothedSec < 0.0 || kotlin.math.abs(target - stripSmoothedSec) > maxDist) {
+            stripSmoothedSec = target
+            stripSmoothLastMs = 0L
+            return target
+        }
+        val diff = target - stripSmoothedSec
+        val stride = filmstripTrackView.cardStride.takeIf { it > 0f } ?: (72f * density)
+        val eps = kotlin.math.max(0.002, (0.5 / stride) * frameStepSec)
+        if (kotlin.math.abs(diff) <= eps) {
+            stripSmoothedSec = target
+            stripSmoothLastMs = 0L
+            return target
+        }
+        val dtSec = if (stripSmoothLastMs == 0L) {
+            0.016
+        } else {
+            ((now - stripSmoothLastMs) / 1000.0).coerceIn(0.001, 0.05)
+        }
+        stripSmoothLastMs = now
+        val alpha = 1.0 - kotlin.math.exp(-dtSec * 18.0)
+        stripSmoothedSec = (stripSmoothedSec + diff * alpha).coerceIn(0.0, maxSec)
+        if (kotlin.math.abs(target - stripSmoothedSec) <= eps) {
+            stripSmoothedSec = target
+            stripSmoothLastMs = 0L
+        } else {
+            view.postInvalidateOnAnimation()
+        }
+        return stripSmoothedSec
+    }
+
+    fun onStripTouch(event: android.view.MotionEvent): Boolean {
+        when (event.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                if (isReleased || !isFilmstripVisible) return false
+                stopStripFling()
+                handler.removeCallbacks(hideControlsRunnable)
+                filmstripTrackView.parent?.requestDisallowInterceptTouchEvent(true)
+                stripVelocityTracker?.recycle()
+                stripVelocityTracker = android.view.VelocityTracker.obtain()
+                stripVelocityTracker?.addMovement(event)
+                stripDragStartX = event.x
+                stripDragStartSec = filmstripScrubSec
+                filmstripDragLastX = event.x
+                return true
+            }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                if (isReleased || !isFilmstripVisible) return false
+                stripVelocityTracker?.addMovement(event)
+                val dx = event.x - stripDragStartX
+                val stride = filmstripTrackView.cardStride.takeIf { it > 0f } ?: (72f * density)
+                val dur = videoDurationSec
+                val maxSec = if (dur > 0.0) dur else Double.MAX_VALUE
+                val newSec = (stripDragStartSec - (dx / stride) * frameStepSec).coerceIn(0.0, maxSec)
+                filmstripDragLastX = event.x
+                updateFilmstripScrub(newSec, seekRealTime = false)
+                return true
+            }
+            android.view.MotionEvent.ACTION_UP -> {
+                filmstripTrackView.parent?.requestDisallowInterceptTouchEvent(false)
+                val tracker = stripVelocityTracker
+                stripVelocityTracker = null
+                var vx = 0f
+                val vc = android.view.ViewConfiguration.get(activity)
+                if (tracker != null) {
+                    tracker.addMovement(event)
+                    tracker.computeCurrentVelocity(1000, vc.scaledMaximumFlingVelocity.toFloat())
+                    vx = tracker.xVelocity
+                    tracker.recycle()
+                }
+                if (!isReleased && isFilmstripVisible) {
+                    if (kotlin.math.abs(vx) >= vc.scaledMinimumFlingVelocity) {
+                        val dur = videoDurationSec
+                        val maxSec = if (dur > 0.0) dur else Double.MAX_VALUE
+                        val curSec = filmstripScrubSec.coerceIn(0.0, maxSec)
+                        val stride = filmstripTrackView.cardStride.takeIf { it > 0f } ?: (72f * density)
+                        val step = frameStepSec
+                        val minPx = kotlin.math.floor((-curSec / step) * stride).toInt().coerceAtMost(0)
+                        val maxPx = if (dur > 0.0) {
+                            kotlin.math.ceil(((dur - curSec) / step) * stride).toInt().coerceAtLeast(0)
+                        } else {
+                            Int.MAX_VALUE / 2
+                        }
+                        stripFlingBaseSec = curSec
+                        stripFlingStride = stride
+                        stripFlingStepSec = step
+                        stripScroller.forceFinished(true)
+                        stripScroller.fling(0, 0, (-vx).toInt(), 0, minPx, maxPx, 0, 0)
+                        if (!stripScroller.isFinished && stripScroller.finalX != 0) {
+                            isStripFlinging = true
+                            filmstripTrackView.postOnAnimation(stripFlingRunnable)
+                            return true
+                        }
+                    }
+                    seekVideoTo(filmstripScrubSec)
+                    handler.removeCallbacks(hideControlsRunnable)
+                    handler.postDelayed(hideControlsRunnable, 3000L)
+                }
+                return true
+            }
+            android.view.MotionEvent.ACTION_CANCEL -> {
+                filmstripTrackView.parent?.requestDisallowInterceptTouchEvent(false)
+                stripVelocityTracker?.recycle()
+                stripVelocityTracker = null
+                if (!isReleased && isFilmstripVisible) {
+                    seekVideoTo(filmstripScrubSec)
+                    handler.removeCallbacks(hideControlsRunnable)
+                    handler.postDelayed(hideControlsRunnable, 3000L)
+                }
+                return true
+            }
+        }
+        return false
+    }
+
+    fun requestFramesThrottled() {
+        if (isReleased || !isFilmstripVisible) return
+        val now = android.os.SystemClock.uptimeMillis()
+        val elapsed = now - lastFrameRequestMs
+        if (elapsed >= 250L) {
+            handler.removeCallbacks(frameRequestRunnable)
+            frameRequestPending = false
+            lastFrameRequestMs = now
+            requestFramesAroundSec(filmstripScrubSec)
+        } else if (!frameRequestPending) {
+            frameRequestPending = true
+            handler.postDelayed(frameRequestRunnable, 250L - elapsed)
+        }
+    }
+
+    private fun levelPrefs() =
+        activity.getSharedPreferences("onni_player_levels", android.content.Context.MODE_PRIVATE)
+
+    fun rememberBrightness(value: Float) {
+        if (value.isNaN() || value < 0f) return
+        levelPrefs().edit().putFloat("brightness", value.coerceIn(0.005f, 1f)).apply()
+    }
+
+    fun rememberVolume() {
+        val am = audioManager ?: return
+        val current = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+        levelPrefs().edit().putInt("volume", current).apply()
+    }
+
+    fun restorePlayerLevels() {
+        val prefs = levelPrefs()
+        if (prefs.contains("brightness")) {
+            val brightness = prefs.getFloat("brightness", -1f)
+            if (!brightness.isNaN() && brightness >= 0f) {
+                val lp = activity.window.attributes
+                lp.screenBrightness = brightness.coerceIn(0.005f, 1f)
+                activity.window.attributes = lp
+            }
+        }
+        if (prefs.contains("volume")) {
+            val am = audioManager
+            val volume = prefs.getInt("volume", -1)
+            if (am != null && volume >= 0 && maxVolume >= 0) {
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, volume.coerceIn(0, maxVolume), 0)
+            }
+        }
+        syncSlidersFromSystem()
+    }
+
     private fun showFilmstripScrubber(initialSec: Double) {
+        stopStripFling()
+        stripSmoothedSec = initialSec
         filmstripScrubSec = initialSec.coerceIn(0.0, if (videoDurationSec > 0.0) videoDurationSec else Double.MAX_VALUE)
         tvFilmstripTime.text = formatTimeShort(filmstripScrubSec)
         filmstripTrackView.invalidate()
@@ -7508,11 +7718,12 @@ class OnniVideoPlayerOverlay(
             seekBar.progress = ((filmstripScrubSec / dur) * 1000.0).roundToInt().coerceIn(0, 1000)
         }
         filmstripTrackView.invalidate()
-        requestFramesAroundSec(filmstripScrubSec)
+        requestFramesThrottled()
     }
 
     private fun closeFilmstripAndResume() {
         if (!isFilmstripVisible) return
+        stopStripFling()
         isFilmstripVisible = false
         seekBarFilmstripTriggered = false
         filmstripContainer.animate().cancel()
@@ -9132,6 +9343,7 @@ class OnniVideoPlayerOverlay(
 
     fun release() {
         isReleased = true
+        rememberVolume()
         try {
             val lp = activity.window.attributes
             lp.screenBrightness = originalScreenBrightness
