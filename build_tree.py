@@ -1597,7 +1597,7 @@ jobs:
 </androidx.constraintlayout.widget.ConstraintLayout>
 """,
 
-    "app/src/main/res/layout/activity_settings.xml": """<?xml version="1.0" encoding="utf-8"?>
+    "app/src/main/res/layout/activity_settings.xml": r'''<?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/settingsRoot"
@@ -1796,6 +1796,47 @@ jobs:
                     android:textColor="#E6FFFFFF"
                     android:textSize="11sp"
                     android:textStyle="bold" />
+
+                <LinearLayout
+                    android:id="@+id/rowAppTheme"
+                    android:layout_width="match_parent"
+                    android:layout_height="76dp"
+                    android:layout_marginBottom="8dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:padding="16dp">
+
+                    <ImageView
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:src="@android:drawable/ic_menu_view"
+                        app:tint="#FFFFFF" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="14dp"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="App Theme"
+                            android:textSize="15sp"
+                            android:textStyle="bold"
+                            android:textColor="#FFFFFF" />
+
+                        <TextView
+                            android:id="@+id/tvAppThemeValue"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="Original"
+                            android:textSize="12sp"
+                            android:textColor="#E6FFFFFF" />
+                    </LinearLayout>
+                </LinearLayout>
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -2156,7 +2197,7 @@ jobs:
         </ScrollView>
     </LinearLayout>
 </FrameLayout>
-""",
+''',
 
     "app/src/main/java/com/onni/browser/TabModels.kt": """/**
  * File: app/src/main/java/com/onni/browser/TabModels.kt
@@ -2276,7 +2317,7 @@ data class BrowserSettings(
 )
 """,
 
-    "app/src/main/java/com/onni/browser/BrowserStorage.kt": """/**
+    "app/src/main/java/com/onni/browser/BrowserStorage.kt": r'''/**
  * File: app/src/main/java/com/onni/browser/BrowserStorage.kt
  * Project: Onni Browser (com.onni.browser)
  */
@@ -2289,8 +2330,9 @@ import org.json.JSONObject
 class BrowserStorage(context: Context) {
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    init { OnniThemes.current(context) }
 
-    fun getThemeConfig(): ThemeConfig = ThemeConfig(
+    fun getThemeConfig(): ThemeConfig = OnniThemes.active?.let { OnniThemes.themeConfig(it) } ?: ThemeConfig(
         name = prefs.getString(KEY_THEME_NAME, ThemeConfig.CLEAR_FROST.name) ?: ThemeConfig.CLEAR_FROST.name,
         glassTintRgb = prefs.getInt(KEY_THEME_GLASS_RGB, ThemeConfig.CLEAR_FROST.glassTintRgb),
         accentGlowColor = prefs.getInt(KEY_THEME_ACCENT, ThemeConfig.CLEAR_FROST.accentGlowColor),
@@ -2532,7 +2574,7 @@ class BrowserStorage(context: Context) {
         private const val MAX_HISTORY_ITEMS = 250
     }
 }
-""",
+''',
 
     "app/src/main/java/com/onni/browser/OutlinedSubtitleTextView.kt": """/**
  * File: app/src/main/java/com/onni/browser/OutlinedSubtitleTextView.kt
@@ -2621,7 +2663,7 @@ class OutlinedSubtitleTextView @JvmOverloads constructor(
 }
 """,
 
-    "app/src/main/java/com/onni/browser/LiquidGlowSwitch.kt": """/**
+    "app/src/main/java/com/onni/browser/LiquidGlowSwitch.kt": r'''/**
  * File: app/src/main/java/com/onni/browser/LiquidGlowSwitch.kt
  * Project: Onni Browser (com.onni.browser)
  */
@@ -2657,8 +2699,8 @@ class LiquidGlowSwitch @JvmOverloads constructor(
 
     private val offTrackColor = Color.WHITE
     private val offBorderColor = 0xFFCCCCCC.toInt()
-    private val onTrackColor = 0xFFFF4F93.toInt()
-    private val onBorderColor = 0xFFFF4F93.toInt()
+    private val onTrackColor: Int get() = OnniThemes.accent(context, 0xFFFF4F93.toInt())
+    private val onBorderColor: Int get() = OnniThemes.accent(context, 0xFFFF4F93.toInt())
     private val knobColor = Color.WHITE
     private val shadowColor = 0x3D000000
 
@@ -2877,7 +2919,7 @@ class LiquidGlowSwitch @JvmOverloads constructor(
         trailPos = finalPos
     }
 }
-""",
+''',
     "app/src/main/java/com/onni/browser/MenuGlass.kt": r'''/**
  * File: app/src/main/java/com/onni/browser/MenuGlass.kt
  * Project: Onni Browser (com.onni.browser)
@@ -2928,16 +2970,19 @@ object MenuGlass {
     }
 
     fun glass(host: View, source: View, backdrop: Bitmap?, cornerDp: Float): Drawable {
+        OnniThemes.active?.let { return OnniThemes.panel(host.context, it, cornerDp) }
         return GlassDrawable(host.resources.displayMetrics.density, host, source, backdrop, cornerDp)
     }
 
     fun tile(context: Context, tint: Int, cornerDp: Float): Drawable {
+        OnniThemes.active?.let { return OnniThemes.tile(context, it, tint, cornerDp) }
         return GlassDrawable(context.resources.displayMetrics.density, null, null, null, cornerDp, tint = tint)
     }
 
     fun chip(context: Context, tint: Int): Drawable = tile(context, tint, 100f)
 
     fun section(context: Context): Drawable {
+        OnniThemes.active?.let { return OnniThemes.tile(context, it, 0, 24f) }
         return GlassDrawable(context.resources.displayMetrics.density, null, null, null, 24f, isSection = true)
     }
 
@@ -3197,7 +3242,7 @@ class LiquidFillView(context: Context) : View(context) {
     }
 
     private val backPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0x80FF9CBB.toInt()
+        color = OnniThemes.current(context)?.let { (it.accent and 0x00FFFFFF) or 0x80000000.toInt() } ?: 0x80FF9CBB.toInt()
         style = Paint.Style.FILL
     }
 
@@ -3399,6 +3444,14 @@ object ClearGlass {
             return FallbackDrawable()
         }
 
+        OnniThemes.active?.let { skin ->
+            val base = GlassPanelDrawable(host, source, blurredBitmap)
+            val overlay = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = host.resources.displayMetrics.density * 18f
+                setColor((skin.accent and 0x00FFFFFF) or 0x40000000)
+            }
+            return android.graphics.drawable.LayerDrawable(arrayOf(base, overlay))
+        }
         return GlassPanelDrawable(host, source, blurredBitmap)
     }
 
@@ -4079,7 +4132,7 @@ class MorpheLiquidGlassBar @JvmOverloads constructor(
 }
 ''',
 
-    "app/src/main/java/com/onni/browser/GlassBlurHelper.kt": """/**
+    "app/src/main/java/com/onni/browser/GlassBlurHelper.kt": r'''/**
  * File: app/src/main/java/com/onni/browser/GlassBlurHelper.kt
  * Project: Onni Browser (com.onni.browser)
  */
@@ -4142,6 +4195,7 @@ object GlassBlurHelper {
     }
 
     fun getBlurredWallpaper(context: Context): Bitmap? {
+        OnniThemes.active?.let { return OnniThemes.blurredWallpaper(context) }
         cachedBlurredBitmap?.let { if (!it.isRecycled) return it }
         synchronized(this) {
             cachedBlurredBitmap?.let { if (!it.isRecycled) return it }
@@ -4445,7 +4499,7 @@ object GlassBlurHelper {
         return bitmap
     }
 }
-""",
+''',
 
     "app/src/main/java/com/onni/browser/FrostedGlassView.kt": r'''/**
  * File: app/src/main/java/com/onni/browser/FrostedGlassView.kt
@@ -5881,7 +5935,7 @@ class OnniVideoPlayerOverlay(
         15
     }
     private val handler = Handler(Looper.getMainLooper())
-    private val pinkAccent = Color.parseColor("#FF6B9E")
+    private val pinkAccent: Int get() = OnniThemes.accent(activity, Color.parseColor("#FF6B9E"))
     private val speedPresets = floatArrayOf(0.5f, 1.0f, 1.25f, 1.5f, 2.0f)
     private val aspectModes = arrayOf("Fit" to "contain", "Fill" to "cover", "Stretch" to "fill")
     private var aspectIndex = 0
@@ -6221,7 +6275,15 @@ class OnniVideoPlayerOverlay(
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = radiusDp * density
-            setColor(Color.parseColor(colorHex))
+            val baseColor = Color.parseColor(colorHex)
+            val skinColor = OnniThemes.current(activity)?.let { skin ->
+                val bg = skin.bg.last()
+                val r = (Color.red(bg) / 2)
+                val g = (Color.green(bg) / 2)
+                val b = (Color.blue(bg) / 2)
+                Color.argb(Color.alpha(baseColor), r, g, b)
+            } ?: baseColor
+            setColor(skinColor)
             setStroke((1.0f * density).toInt().coerceAtLeast(1), Color.parseColor(strokeHex))
         }
     }
@@ -6760,6 +6822,7 @@ class OnniVideoPlayerOverlay(
             max = 1000
             progressDrawable = ContextCompat.getDrawable(activity, R.drawable.bg_seekbar_track_pink)
             thumb = ContextCompat.getDrawable(activity, R.drawable.bg_seekbar_thumb_pink)
+            OnniThemes.current(activity)?.let { progressTintList = android.content.res.ColorStateList.valueOf(it.accent); thumbTintList = android.content.res.ColorStateList.valueOf(it.accent) }
             splitTrack = false
             layoutParams = LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -7115,6 +7178,7 @@ class OnniVideoPlayerOverlay(
                 progress = initialVal.coerceIn(0, 100)
                 progressDrawable = ContextCompat.getDrawable(activity, R.drawable.bg_seekbar_track_pink)
                 thumb = ContextCompat.getDrawable(activity, R.drawable.bg_seekbar_thumb_pink)
+                OnniThemes.current(activity)?.let { progressTintList = android.content.res.ColorStateList.valueOf(it.accent); thumbTintList = android.content.res.ColorStateList.valueOf(it.accent) }
                 splitTrack = false
                 layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                     bottomMargin = (8 * density).toInt()
@@ -9404,6 +9468,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebStorage
@@ -9465,11 +9530,15 @@ class SettingsActivity : AppCompatActivity() {
             MaterialAlertDialogBuilder(this)
                 .setTitle("Choose Glass Theme")
                 .setItems(names) { _, idx ->
+                    OnniThemes.select(this, null)
                     storage.saveThemeConfig(presets[idx])
+                    window.decorView.post { recreate() }
                     binding.tvThemeModeValue.text = presets[idx].name
                     Toast.makeText(this, "Applied ${presets[idx].name}", Toast.LENGTH_SHORT).show()
                 }.create().also { MenuGlass.showDialog(this, it) }
         }
+        binding.tvAppThemeValue.text = OnniThemes.current(this)?.title ?: "Original"
+        binding.rowAppTheme.setOnClickListener { showAppThemeDialog() }
         binding.rowCustomTheme.setOnClickListener {
             showCustomThemeDialog()
         }
@@ -9530,6 +9599,7 @@ class SettingsActivity : AppCompatActivity() {
             binding.rowSearchEngine to cyan,
             binding.rowOpenShield to cyan,
             binding.rowDesktopMode to cyan,
+            binding.rowAppTheme to lavender,
             binding.rowThemePreset to lavender,
             binding.rowCustomTheme to lavender,
             binding.rowSubtitleStyle to rose,
@@ -10021,6 +10091,149 @@ class SettingsActivity : AppCompatActivity() {
             .create().also { MenuGlass.showDialog(this, it) }
     }
 
+    private fun showAppThemeDialog() {
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            setPadding(32, 24, 32, 24)
+        }
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        scroll.addView(layout)
+
+        val dialog = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("App Theme")
+            .setView(scroll)
+            .setNegativeButton("Cancel", null)
+            .create()
+
+        val currentSkin = OnniThemes.current(this)
+
+        val origRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(24, 20, 24, 20)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = 16
+            }
+            background = GradientDrawable().apply {
+                cornerRadius = 24f
+                setColor(Color.parseColor("#26FFFFFF"))
+            }
+            isClickable = true
+            isFocusable = true
+        }
+
+        val origSwatch = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams((64 * resources.displayMetrics.density).toInt(), (44 * resources.displayMetrics.density).toInt()).apply {
+                marginEnd = 24
+            }
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.parseColor("#101218"), Color.parseColor("#2A3244"))).apply {
+                cornerRadius = 12f
+            }
+        }
+        origRow.addView(origSwatch)
+
+        val origTextLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val origTitle = TextView(this).apply {
+            text = "Original"
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+        }
+        val origSub = TextView(this).apply {
+            text = "Default app appearance"
+            textSize = 13f
+            setTextColor(Color.parseColor("#B3FFFFFF"))
+        }
+        origTextLayout.addView(origTitle)
+        origTextLayout.addView(origSub)
+        origRow.addView(origTextLayout)
+
+        if (currentSkin == null) {
+            val check = TextView(this).apply {
+                text = "✓"
+                textSize = 18f
+                setTextColor(Color.WHITE)
+                setTypeface(null, android.graphics.Typeface.BOLD)
+            }
+            origRow.addView(check)
+        }
+
+        origRow.setOnClickListener {
+            OnniThemes.select(this, null)
+            dialog.dismiss()
+            recreate()
+        }
+        layout.addView(origRow)
+
+        for (skin in OnniThemes.ALL) {
+            val skinRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(24, 20, 24, 20)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = 16
+                }
+                background = GradientDrawable().apply {
+                    cornerRadius = 24f
+                    setColor(Color.parseColor("#26FFFFFF"))
+                }
+                isClickable = true
+                isFocusable = true
+            }
+
+            val swatchView = View(this).apply {
+                layoutParams = LinearLayout.LayoutParams((64 * resources.displayMetrics.density).toInt(), (44 * resources.displayMetrics.density).toInt()).apply {
+                    marginEnd = 24
+                }
+                background = OnniThemes.swatch(this@SettingsActivity, skin)
+            }
+            skinRow.addView(swatchView)
+
+            val textLayout = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val titleView = TextView(this).apply {
+                text = skin.title
+                textSize = 16f
+                setTextColor(Color.WHITE)
+                setTypeface(null, android.graphics.Typeface.BOLD)
+            }
+            val subView = TextView(this).apply {
+                text = skin.subtitle
+                textSize = 13f
+                setTextColor(Color.parseColor("#B3FFFFFF"))
+            }
+            textLayout.addView(titleView)
+            textLayout.addView(subView)
+            skinRow.addView(textLayout)
+
+            if (currentSkin?.id == skin.id) {
+                val check = TextView(this).apply {
+                    text = "✓"
+                    textSize = 18f
+                    setTextColor(Color.WHITE)
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                }
+                skinRow.addView(check)
+            }
+
+            skinRow.setOnClickListener {
+                OnniThemes.select(this, skin.id)
+                dialog.dismiss()
+                recreate()
+            }
+            layout.addView(skinRow)
+        }
+
+        MenuGlass.showDialog(this, dialog)
+    }
+
     private fun showCustomThemeDialog() {
         var working = storage.getThemeConfig().copy(name = "Custom Glass")
         val tintOptions = listOf(
@@ -10132,7 +10345,9 @@ class SettingsActivity : AppCompatActivity() {
             .setView(container)
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Save & Apply") { _, _ ->
+                OnniThemes.select(this, null)
                 storage.saveThemeConfig(working)
+                window.decorView.post { recreate() }
                 binding.tvThemeModeValue.text = working.name
                 Toast.makeText(this, "Custom theme saved!", Toast.LENGTH_SHORT).show()
             }
@@ -10241,6 +10456,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
     private var cachedHomeBitmap: Bitmap? = null
+    private var appliedSkinVersion = -1
 
     fun putTabSubtitleCache(key: String, value: CachedTabSubtitles) {
         tabSubtitleCache[key] = value
@@ -10343,11 +10559,20 @@ class MainActivity : AppCompatActivity() {
         edgeZonePx = 28f * resources.displayMetrics.density
         touchSlop = ViewConfiguration.get(this).scaledTouchSlop
 
-        cachedHomeBitmap = try {
-            BitmapFactory.decodeResource(resources, R.drawable.bg_home)
-        } catch (_: Exception) {
-            null
+        cachedHomeBitmap = if (OnniThemes.current(this) != null) {
+            try {
+                OnniThemes.wallpaper(this)
+            } catch (_: Exception) {
+                null
+            }
+        } else {
+            try {
+                BitmapFactory.decodeResource(resources, R.drawable.bg_home)
+            } catch (_: Exception) {
+                null
+            }
         }
+        appliedSkinVersion = OnniThemes.version
 
         if (normalTabs.isEmpty()) {
             normalTabs.add(BrowserTab(isDesktopMode = storage.getSettings().desktopModeDefault))
@@ -10680,9 +10905,45 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun applyThemeLive() {
+        if (appliedSkinVersion != OnniThemes.version) {
+            cachedHomeBitmap = if (OnniThemes.current(this) != null) {
+                try {
+                    OnniThemes.wallpaper(this)
+                } catch (_: Exception) {
+                    null
+                }
+            } else {
+                try {
+                    BitmapFactory.decodeResource(resources, R.drawable.bg_home)
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            appliedSkinVersion = OnniThemes.version
+            (binding.tabViewPager.getChildAt(0) as? androidx.recyclerview.widget.RecyclerView)?.let { rv ->
+                for (i in 0 until rv.childCount) {
+                    val child = rv.getChildAt(i)
+                    val skin = OnniThemes.current(this)
+                    val color = if (skin != null) {
+                        val baseColor = OnniThemes.themeConfig(skin).backgroundColor
+                        android.graphics.Color.argb(
+                            150,
+                            android.graphics.Color.red(baseColor),
+                            android.graphics.Color.green(baseColor),
+                            android.graphics.Color.blue(baseColor)
+                        )
+                    } else {
+                        android.graphics.Color.argb(150, 18, 20, 28)
+                    }
+                    child.findViewById<android.widget.ImageView>(R.id.ivHomeBackground)?.setImageBitmap(cachedHomeBitmap)
+                    child.findViewById<PrismGlowSearchContainer>(R.id.prismSearchContainer)?.applyGlassInterior(color)
+                }
+            }
+        }
         val t = storage.getThemeConfig()
         val density = resources.displayMetrics.density
         binding.mainRoot.setBackgroundColor(t.backgroundColor)
+        binding.menuPinkDot.backgroundTintList = android.content.res.ColorStateList.valueOf(OnniThemes.accent(this, android.graphics.Color.parseColor("#FF4D7D")))
         binding.tabViewPager.setBackgroundColor(t.backgroundColor)
         binding.pageProgressBar.progressTintList = ColorStateList.valueOf(t.accentGlowColor)
 
@@ -11465,7 +11726,11 @@ class MainActivity : AppCompatActivity() {
             val tab = activeTabs[position]
             val b = holder.itemBinding
             val theme = storage.getThemeConfig()
-            b.prismSearchContainer.applyGlassInterior(Color.argb(150, 18, 20, 28))
+            val searchBg = OnniThemes.current(this@MainActivity)?.let { skin ->
+                val cfgBg = OnniThemes.themeConfig(skin).backgroundColor
+                Color.argb(150, Color.red(cfgBg), Color.green(cfgBg), Color.blue(cfgBg))
+            } ?: Color.argb(150, 18, 20, 28)
+            b.prismSearchContainer.applyGlassInterior(searchBg)
 
             cachedHomeBitmap?.let { bmp ->
                 if (!bmp.isRecycled) b.ivHomeBackground.setImageBitmap(bmp)
@@ -11810,7 +12075,11 @@ object DialogsAndScreens {
         val dialog = Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(theme.backgroundColor)
+            if (OnniThemes.active != null) {
+                background = OnniThemes.backdrop(activity)
+            } else {
+                setBackgroundColor(theme.backgroundColor)
+            }
         }
 
         val topBar = LinearLayout(activity).apply {
@@ -12003,7 +12272,7 @@ object DialogsAndScreens {
                 )
             }
             val progressFill = View(activity).apply {
-                setBackgroundColor(Color.parseColor("#FF4F93"))
+                setBackgroundColor(OnniThemes.accent(activity, Color.parseColor("#FF4F93")))
                 layoutParams = FrameLayout.LayoutParams(
                     (thumbW * progressFraction).toInt().coerceAtLeast(1),
                     (3 * density).toInt(),
@@ -12364,7 +12633,7 @@ object DialogsAndScreens {
         b.menuActionsCard.background = MenuGlass.section(activity)
         b.menuExitCard.background = MenuGlass.section(activity)
 
-        b.chipClear.background = MenuGlass.chip(activity, 0xFFFF4F93.toInt())
+        b.chipClear.background = MenuGlass.chip(activity, OnniThemes.accent(activity, 0xFFFF4F93.toInt()))
         b.chipHistory.background = MenuGlass.chip(activity, 0xFF8B6CFF.toInt())
         b.chipBookmarks.background = MenuGlass.chip(activity, 0xFFFFA53D.toInt())
         b.chipSettings.background = MenuGlass.chip(activity, 0xFF35C8E0.toInt())
@@ -12446,6 +12715,12 @@ object DialogsAndScreens {
         activity.showGlassOverlay(b.root, fromBottomCapsule = true)
     }
 
+    private fun tintForSkin(activity: MainActivity, view: android.view.View) {
+        OnniThemes.active?.let { skin ->
+            view.backgroundTintList = android.content.res.ColorStateList.valueOf(skin.accent)
+        }
+    }
+
     fun showTabGridDialog(activity: MainActivity) {
         val b = DialogTabGridBinding.inflate(LayoutInflater.from(activity))
 
@@ -12467,6 +12742,9 @@ object DialogsAndScreens {
                 b.btnModeNormal.background = null
                 b.tvModeNormal.setTextColor(Color.parseColor("#B0B8C5"))
             }
+            tintForSkin(activity, b.btnModeNormal)
+            tintForSkin(activity, b.btnModePrivate)
+            tintForSkin(activity, b.fabNewTab)
             adapter.notifyDataSetChanged()
         }
 
@@ -13010,6 +13288,636 @@ object DialogsAndScreens {
 }
 ''',
 
+    "app/src/main/java/com/onni/browser/OnniThemes.kt": r'''/**
+ * File: app/src/main/java/com/onni/browser/OnniThemes.kt
+ * Project: Onni Browser (com.onni.browser)
+ */
+package com.onni.browser
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.BlurMaskFilter
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.ComposeShader
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.PorterDuff
+import android.graphics.RadialGradient
+import android.graphics.Shader
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.LayerDrawable
+import java.util.Random
+
+object OnniThemes {
+    class Skin(
+        val id: String,
+        val title: String,
+        val subtitle: String,
+        val accent: Int,
+        val accent2: Int,
+        val bg: IntArray,
+        val shapeColor: Int,
+        val cardColors: List<IntArray>,
+        val cornerBoost: Float
+    )
+
+    private const val PREF_NAME = "onni_skin_prefs"
+    private const val KEY_SKIN_ID = "skin_id"
+
+    val ALL: List<Skin> = listOf(
+        Skin(
+            id = "rose",
+            title = "Rose Quartz",
+            subtitle = "Soft & Elegant",
+            accent = 0xFFF0487F.toInt(),
+            accent2 = 0xFFE3B4BC.toInt(),
+            bg = intArrayOf(0xFFD9A3AE.toInt(), 0xFFC27C8C.toInt(), 0xFFA95A70.toInt()),
+            shapeColor = 0xFF8E3F57.toInt(),
+            cardColors = listOf(
+                intArrayOf(0xB3D98C9C.toInt(), 0xB3B5657A.toInt()),
+                intArrayOf(0xB3E3B4BC.toInt(), 0xB3BF8290.toInt()),
+                intArrayOf(0xF2F0589A.toInt(), 0xF2D92B74.toInt())
+            ),
+            cornerBoost = 1.0f
+        ),
+        Skin(
+            id = "coral",
+            title = "Coral Sunset",
+            subtitle = "Warm Glow",
+            accent = 0xFFF4664A.toInt(),
+            accent2 = 0xFFFFE9A8.toInt(),
+            bg = intArrayOf(0xFFAFA59C.toInt(), 0xFFD59A82.toInt(), 0xFFD9684B.toInt()),
+            shapeColor = 0xFF4A3A36.toInt(),
+            cardColors = listOf(
+                intArrayOf(0xB3D8CCC4.toInt(), 0xB3B5A49B.toInt()),
+                intArrayOf(0xB3E8A58D.toInt(), 0xB3C87355.toInt()),
+                intArrayOf(0xF2FFC899.toInt(), 0xF2E67E45.toInt())
+            ),
+            cornerBoost = 1.0f
+        ),
+        Skin(
+            id = "aqua",
+            title = "Ocean Breeze",
+            subtitle = "Deep & Refreshing",
+            accent = 0xFF3FA9DE.toInt(),
+            accent2 = 0xFF96E0E2.toInt(),
+            bg = intArrayOf(0xFFA9B4B2.toInt(), 0xFF5F8197.toInt(), 0xFF27465F.toInt()),
+            shapeColor = 0xFF0B1A2E.toInt(),
+            cardColors = listOf(
+                intArrayOf(0xB3D5DFDE.toInt(), 0xB3A3B7B5.toInt()),
+                intArrayOf(0xB3648DA6.toInt(), 0xB33B5F77.toInt()),
+                intArrayOf(0xF23FA9DE.toInt(), 0xF21D5F8A.toInt())
+            ),
+            cornerBoost = 1.0f
+        ),
+        Skin(
+            id = "sunset",
+            title = "Vibrant Dusk",
+            subtitle = "Bold & Energetic",
+            accent = 0xFFFF7A1A.toInt(),
+            accent2 = 0xFFE8B02A.toInt(),
+            bg = intArrayOf(0xFFD94A1E.toInt(), 0xFFF0821F.toInt(), 0xFFE8B02A.toInt()),
+            shapeColor = 0xFF24110C.toInt(),
+            cardColors = listOf(
+                intArrayOf(0xE6E6195B.toInt(), 0xE6382830.toInt()),
+                intArrayOf(0xE6405380.toInt(), 0xE69AB9E6.toInt()),
+                intArrayOf(0xE6D9381E.toInt(), 0xE6F0821F.toInt(), 0xE6E8C27D.toInt()),
+                intArrayOf(0xE6A8380A.toInt(), 0xE61A0C08.toInt())
+            ),
+            cornerBoost = 1.5f
+        )
+    )
+
+    var version: Int = 0
+        private set
+
+    private var loadedSkin: Skin? = null
+    private var isLoaded = false
+
+    private var cachedWallpaper: Bitmap? = null
+    private var cachedWallpaperSkin: String? = null
+
+    private var cachedBlurredWallpaper: Bitmap? = null
+    private var cachedBlurredWallpaperSkin: String? = null
+
+    fun current(context: Context): Skin? {
+        if (!isLoaded) {
+            val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            val id = prefs.getString(KEY_SKIN_ID, null)
+            loadedSkin = ALL.find { it.id == id }
+            isLoaded = true
+        }
+        return loadedSkin
+    }
+
+    val active: Skin?
+        get() = loadedSkin
+
+    fun select(context: Context, id: String?) {
+        val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putString(KEY_SKIN_ID, id).apply()
+        loadedSkin = ALL.find { it.id == id }
+        isLoaded = true
+        
+        cachedWallpaper = null
+        cachedWallpaperSkin = null
+        cachedBlurredWallpaper = null
+        cachedBlurredWallpaperSkin = null
+        
+        version++
+    }
+
+    fun accent(context: Context, fallback: Int): Int {
+        return current(context)?.accent ?: fallback
+    }
+
+    @Synchronized
+    fun wallpaper(context: Context): Bitmap {
+        val skin = current(context)
+        val skinId = skin?.id ?: "original"
+        if (cachedWallpaper != null && cachedWallpaperSkin == skinId) {
+            return cachedWallpaper!!
+        }
+
+        val width = 540
+        val height = 1170
+        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+        if (skin != null) {
+            val gradient = LinearGradient(
+                0f, 0f, 0f, height.toFloat(),
+                skin.bg, null, Shader.TileMode.CLAMP
+            )
+            paint.shader = gradient
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+            paint.shader = null
+
+            val shapePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = skin.shapeColor
+                maskFilter = BlurMaskFilter(60f, BlurMaskFilter.Blur.NORMAL)
+            }
+
+            val path1 = Path().apply {
+                moveTo(-100f, -100f)
+                cubicTo(200f, 200f, 400f, 100f, 700f, 300f)
+                cubicTo(900f, 500f, 600f, 800f, 200f, 900f)
+                cubicTo(-200f, 1000f, -100f, 200f, -100f, -100f)
+                close()
+            }
+            canvas.drawPath(path1, shapePaint)
+
+            val path2 = Path().apply {
+                moveTo(width.toFloat() + 100f, height.toFloat() + 100f)
+                cubicTo(400f, 900f, 200f, 1000f, -100f, 700f)
+                cubicTo(-300f, 500f, 100f, 300f, 400f, 400f)
+                cubicTo(700f, 500f, width.toFloat() + 100f, 900f, width.toFloat() + 100f, height.toFloat() + 100f)
+                close()
+            }
+            canvas.drawPath(path2, shapePaint)
+
+            val bloom1 = RadialGradient(
+                width * 0.2f, height * 0.3f, width * 0.6f,
+                intArrayOf(skin.accent and 0x55FFFFFF, Color.TRANSPARENT),
+                null, Shader.TileMode.CLAMP
+            )
+            paint.shader = bloom1
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+
+            val bloom2 = RadialGradient(
+                width * 0.8f, height * 0.7f, width * 0.7f,
+                intArrayOf(skin.accent2 and 0x44FFFFFF, Color.TRANSPARENT),
+                null, Shader.TileMode.CLAMP
+            )
+            paint.shader = bloom2
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+            paint.shader = null
+
+            val grainSeed = if (skin.id == "sunset") 12345L else 54321L
+            val rnd = Random(grainSeed)
+            val grainPaint = Paint().apply {
+                color = Color.WHITE
+                alpha = if (skin.id == "sunset") 22 else 12
+            }
+            val grainCount = (width * height) / 35
+            for (i in 0 until grainCount) {
+                val gx = rnd.nextFloat() * width
+                val gy = rnd.nextFloat() * height
+                canvas.drawPoint(gx, gy, grainPaint)
+            }
+        } else {
+            canvas.drawColor(0xFF121212.toInt())
+        }
+
+        cachedWallpaper = bmp
+        cachedWallpaperSkin = skinId
+        return bmp
+    }
+
+    @Synchronized
+    fun blurredWallpaper(context: Context): Bitmap {
+        val skin = current(context)
+        val skinId = skin?.id ?: "original"
+        if (cachedBlurredWallpaper != null && cachedBlurredWallpaperSkin == skinId) {
+            return cachedBlurredWallpaper!!
+        }
+
+        val full = wallpaper(context)
+        val small = Bitmap.createScaledBitmap(full, 90, 195, true)
+        val up = Bitmap.createScaledBitmap(small, 180, 390, true)
+
+        cachedBlurredWallpaper = up
+        cachedBlurredWallpaperSkin = skinId
+        return up
+    }
+
+    fun backdrop(context: Context): Drawable {
+        val bitmap = wallpaper(context)
+        return object : Drawable() {
+            private val matrix = android.graphics.Matrix()
+            private val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+            private val veilPaint = android.graphics.Paint().apply {
+                color = 0x40000000
+                style = android.graphics.Paint.Style.FILL
+            }
+
+            override fun draw(canvas: android.graphics.Canvas) {
+                val bWidth = bitmap.width
+                val bHeight = bitmap.height
+                val vWidth = bounds.width()
+                val vHeight = bounds.height()
+
+                if (bWidth > 0 && bHeight > 0 && vWidth > 0 && vHeight > 0) {
+                    val scale: Float
+                    val dx: Float
+                    val dy: Float
+
+                    if (vWidth * bHeight > bWidth * vHeight) {
+                        scale = vHeight.toFloat() / bHeight.toFloat()
+                        dx = (vWidth - bWidth * scale) * 0.5f
+                        dy = 0f
+                    } else {
+                        scale = vWidth.toFloat() / bWidth.toFloat()
+                        dx = 0f
+                        dy = (vHeight - bHeight * scale) * 0.5f
+                    }
+
+                    matrix.setScale(scale, scale)
+                    matrix.postTranslate(dx, dy)
+
+                    canvas.drawBitmap(bitmap, matrix, paint)
+                    canvas.drawRect(bounds, veilPaint)
+                }
+            }
+
+            override fun setAlpha(alpha: Int) {
+                paint.alpha = alpha
+            }
+
+            override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {
+                paint.colorFilter = colorFilter
+            }
+
+            @Suppress("DEPRECATION")
+            override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+        }
+    }
+
+    fun themeConfig(skin: Skin): ThemeConfig {
+        val rgb = skin.bg.firstOrNull() ?: 0xFF121212.toInt()
+        return ThemeConfig(
+            name = skin.title,
+            glassTintRgb = rgb and 0x00FFFFFF,
+            accentGlowColor = skin.accent,
+            rimHighlightColor = skin.accent2,
+            backgroundColor = rgb,
+            glassAlpha = 45
+        )
+    }
+
+    fun card(context: Context, skin: Skin, cornerDp: Float, phase: Float): Drawable {
+        val index = kotlin.math.abs((phase * 7.7f).toInt()) % skin.cardColors.size
+        return OnniSkinDrawable(context.resources.displayMetrics.density, skin, index, cornerDp, false)
+    }
+
+    fun tile(context: Context, skin: Skin, tint: Int, cornerDp: Float): Drawable {
+        val hashIndex = kotlin.math.abs(tint.hashCode()) % skin.cardColors.size
+        return OnniSkinDrawable(context.resources.displayMetrics.density, skin, hashIndex, cornerDp, false)
+    }
+
+    fun panel(context: Context, skin: Skin, cornerDp: Float): Drawable {
+        val density = context.resources.displayMetrics.density
+        return OnniSkinDrawable(density, skin, 0, cornerDp, true)
+    }
+
+    fun swatch(context: Context, skin: Skin): Drawable {
+        val density = context.resources.displayMetrics.density
+        
+        val bgDrawable = object : Drawable() {
+            private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(0f, 0f, 0f, 100f, skin.bg, null, Shader.TileMode.CLAMP)
+            }
+            override fun draw(canvas: Canvas) {
+                val bounds = bounds
+                canvas.drawRoundRect(bounds.left.toFloat(), bounds.top.toFloat(), bounds.right.toFloat(), bounds.bottom.toFloat(), 16f * density, 16f * density, paint)
+            }
+            override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+            override fun setColorFilter(colorFilter: ColorFilter?) { paint.colorFilter = colorFilter }
+            override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+        }
+
+        val tile1 = OnniSkinDrawable(density, skin, 0, 8f, false)
+        val tile2 = OnniSkinDrawable(density, skin, 1.coerceAtMost(skin.cardColors.size - 1), 8f, false)
+
+        val layer = LayerDrawable(arrayOf(bgDrawable, tile1, tile2))
+        val inset = (12 * density).toInt()
+        val smallInset = (24 * density).toInt()
+        layer.setLayerInset(1, inset, inset, smallInset, smallInset)
+        layer.setLayerInset(2, smallInset, smallInset, inset, inset)
+
+        return layer
+    }
+}
+''',
+    "app/src/main/java/com/onni/browser/OnniSkinDrawable.kt": r'''/**
+ * File: app/src/main/java/com/onni/browser/OnniSkinDrawable.kt
+ * Project: Onni Browser (com.onni.browser)
+ */
+package com.onni.browser
+
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.ComposeShader
+import android.graphics.LinearGradient
+import android.graphics.Outline
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.drawable.Drawable
+import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+class OnniSkinDrawable(
+    private val density: Float,
+    private val skin: OnniThemes.Skin,
+    private val variant: Int,
+    private val cornerDp: Float,
+    private val panel: Boolean
+) : Drawable() {
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+    }
+
+    private val rectF = RectF()
+    private val innerRectF = RectF()
+    private var currentAlpha = 255
+    private var colorFilterVal: ColorFilter? = null
+
+    private var fillShader: Shader? = null
+    private var basePaint: Paint? = null
+    
+    // Skin-specific cached shaders/paints
+    private val rosePaints = Array(4) { Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE } }
+    private var coralHighlightShader: Shader? = null
+    private val coralHighlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private var aquaSheenShader: Shader? = null
+    private val aquaSheenPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var sunsetRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private var sunsetGrainShader: Shader? = null
+    private val sunsetGrainPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    private val darkVeilPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.argb(82, 0, 0, 0)
+    }
+
+    init {
+        if (panel) {
+            basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+            }
+        }
+    }
+
+    override fun onBoundsChange(bounds: Rect) {
+        super.onBoundsChange(bounds)
+        if (bounds.isEmpty) return
+
+        val left = bounds.left.toFloat()
+        val top = bounds.top.toFloat()
+        val right = bounds.right.toFloat()
+        val bottom = bounds.bottom.toFloat()
+
+        rectF.set(left, top, right, bottom)
+
+        val w = right - left
+        val h = bottom - top
+        val radius = min(cornerDp * skin.cornerBoost * density, h / 2f)
+
+        // Base Panel Paint Setup
+        if (panel && skin.bg.isNotEmpty() && basePaint != null) {
+            val baseColor = skin.bg[skin.bg.size - 1]
+            val tintedBase = (baseColor and 0x00FFFFFF) or 0xE0000000.toInt() // ~88% opaque
+            basePaint!!.color = tintedBase
+        }
+
+        // Fill Gradient Setup
+        val colorsList = skin.cardColors
+        val selectedColors = if (colorsList.isNotEmpty()) {
+            colorsList[abs(variant) % colorsList.size]
+        } else {
+            intArrayOf(skin.accent, skin.accent2)
+        }
+
+        val adjustedColors = IntArray(selectedColors.size) { i ->
+            val c = selectedColors[i]
+            val alphaFactor = if (panel) 0.60f else 0.80f
+            val a = ((Color.alpha(c) * alphaFactor)).roundToInt().coerceIn(0, 255)
+            Color.argb(a, Color.red(c), Color.green(c), Color.blue(c))
+        }
+
+        fillShader = LinearGradient(
+            left, top, left, bottom,
+            adjustedColors,
+            null,
+            Shader.TileMode.CLAMP
+        )
+        paint.shader = fillShader
+
+        // Skin Specific Shaders & Paints
+        when (skin.id) {
+            "rose" -> {
+                // Soft white inner edge glow + thin rim
+                for (i in rosePaints.indices) {
+                    val inset = i * density.coerceAtLeast(0.5f)
+                    rosePaints[i].apply {
+                        strokeWidth = density
+                        color = Color.argb((35 - i * 8).coerceAtLeast(5), 255, 255, 255)
+                    }
+                }
+            }
+            "coral" -> {
+                // Thin crisp white rim 1dp + soft top highlight
+                strokePaint.apply {
+                    strokeWidth = density
+                    color = Color.argb(120, 255, 255, 255)
+                }
+                coralHighlightShader = LinearGradient(
+                    left, top, left, top + h * 0.35f,
+                    intArrayOf(Color.argb(100, 255, 255, 255), Color.TRANSPARENT),
+                    null,
+                    Shader.TileMode.CLAMP
+                )
+                coralHighlightPaint.apply {
+                    strokeWidth = density * 1.5f
+                    shader = coralHighlightShader
+                }
+            }
+            "aqua" -> {
+                // Frosted top-left sheen + cool rim
+                strokePaint.apply {
+                    strokeWidth = density
+                    color = Color.argb(90, 200, 230, 255)
+                }
+                aquaSheenShader = LinearGradient(
+                    left, top, left + w * 0.6f, top + h * 0.6f,
+                    intArrayOf(Color.argb(70, 255, 255, 255), Color.TRANSPARENT),
+                    null,
+                    Shader.TileMode.CLAMP
+                )
+                aquaSheenPaint.shader = aquaSheenShader
+            }
+            "sunset" -> {
+                // THICK (3.5dp) frosted white rim + film grain
+                sunsetRimPaint.apply {
+                    strokeWidth = 3.5f * density
+                    color = Color.argb(140, 255, 240, 240)
+                }
+                if (sunsetGrainShader == null) {
+                    sunsetGrainShader = createGrainShader()
+                }
+                sunsetGrainPaint.shader = sunsetGrainShader
+                sunsetGrainPaint.alpha = 40
+            }
+        }
+    }
+
+    override fun draw(canvas: Canvas) {
+        val bounds = bounds
+        if (bounds.isEmpty) return
+
+        val w = bounds.width().toFloat()
+        val h = bounds.height().toFloat()
+        val radius = min(cornerDp * skin.cornerBoost * density, h / 2f)
+
+        val useSaveLayer = currentAlpha < 255
+        val saveCount = if (useSaveLayer) {
+            canvas.saveLayerAlpha(rectF, currentAlpha)
+        } else {
+            canvas.save()
+        }
+
+        // 1. Panel base
+        if (panel && basePaint != null) {
+            canvas.drawRoundRect(rectF, radius, radius, basePaint!!)
+        }
+
+        // 2. Main Glass Fill
+        canvas.drawRoundRect(rectF, radius, radius, paint)
+
+        // 3. Dark veil for text contrast
+        canvas.drawRoundRect(rectF, radius, radius, darkVeilPaint)
+
+        // 4. Skin specific effects
+        when (skin.id) {
+            "rose" -> {
+                for (i in rosePaints.indices) {
+                    val inset = i * density * 0.75f
+                    innerRectF.set(
+                        rectF.left + inset,
+                        rectF.top + inset,
+                        rectF.right - inset,
+                        rectF.bottom - inset
+                    )
+                    val innerRadius = (radius - inset).coerceAtLeast(0f)
+                    canvas.drawRoundRect(innerRectF, innerRadius, innerRadius, rosePaints[i])
+                }
+            }
+            "coral" -> {
+                canvas.drawRoundRect(rectF, radius, radius, strokePaint)
+                canvas.drawRoundRect(rectF, radius, radius, coralHighlightPaint)
+            }
+            "aqua" -> {
+                canvas.drawRoundRect(rectF, radius, radius, strokePaint)
+                canvas.drawRoundRect(rectF, radius, radius, aquaSheenPaint)
+            }
+            "sunset" -> {
+                canvas.drawRoundRect(rectF, radius, radius, sunsetGrainPaint)
+                canvas.drawRoundRect(rectF, radius, radius, sunsetRimPaint)
+            }
+        }
+
+        canvas.restoreToCount(saveCount)
+    }
+
+    private fun createGrainShader(): Shader {
+        val size = 64
+        val pixels = IntArray(size * size)
+        val rnd = 12345L
+        var seed = rnd
+        for (i in pixels.indices) {
+            seed = seed * 1103515245L + 12345L
+            val v = ((seed ushr 16) and 0xFF).toInt()
+            pixels[i] = Color.argb(v, 255, 255, 255)
+        }
+        val bitmap = Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)
+        return BitmapShader(bitmap, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+    }
+
+    override fun setAlpha(alpha: Int) {
+        if (currentAlpha != alpha) {
+            currentAlpha = alpha
+            invalidateSelf()
+        }
+    }
+
+    override fun setColorFilter(colorFilter: ColorFilter?) {
+        colorFilterVal = colorFilter
+        paint.colorFilter = colorFilter
+        strokePaint.colorFilter = colorFilter
+        basePaint?.colorFilter = colorFilter
+        invalidateSelf()
+    }
+
+    override fun getOpacity(): Int {
+        return PixelFormat.TRANSLUCENT
+    }
+
+    override fun getOutline(outline: Outline) {
+        val bounds = bounds
+        val radius = min(cornerDp * skin.cornerBoost * density, bounds.height() / 2f)
+        outline.setRoundRect(bounds, radius)
+    }
+}
+''',
     "app/src/main/java/com/onni/browser/AuraGlass.kt": r'''/**
  * File: app/src/main/java/com/onni/browser/AuraGlass.kt
  * Project: Onni Browser (com.onni.browser)
@@ -13086,7 +13994,7 @@ object AuraGlass {
     }
 
     fun card(context: Context, glowColor: Int, cornerDp: Float = 32f, phase: Float = 0f): Drawable =
-        AuraCard(context.resources.displayMetrics.density, paletteFor(glowColor), cornerDp, phase)
+        OnniThemes.active?.let { OnniThemes.card(context, it, cornerDp, phase) } ?: AuraCard(context.resources.displayMetrics.density, paletteFor(glowColor), cornerDp, phase)
 
     private class AuraCard(
         private val density: Float,
@@ -13211,6 +14119,11 @@ object AuraGlass {
 
     /** Darkens the blurred wallpaper, adds a warm glow and grain so the cards stand out. */
     fun styleBackdrop(image: ImageView) {
+        OnniThemes.active?.let {
+            image.foreground = null
+            image.setImageDrawable(OnniThemes.backdrop(image.context))
+            return
+        }
         image.foreground = object : Drawable() {
             private val shade = Paint()
             private val glow = Paint()
@@ -13310,4 +14223,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-
