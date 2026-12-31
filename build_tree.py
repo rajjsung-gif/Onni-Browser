@@ -1814,6 +1814,48 @@ jobs:
                         android:layout_height="32dp" />
                 </LinearLayout>
 
+                <LinearLayout
+                    android:id="@+id/rowNavBarStyle"
+                    android:layout_width="match_parent"
+                    android:layout_height="64dp"
+                    android:layout_marginTop="8dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="16dp">
+
+                    <ImageView
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:src="@android:drawable/ic_menu_sort_by_size"
+                        app:tint="#FFFFFF" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:layout_marginStart="12dp"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Navigation Bar"
+                            android:textColor="#FFFFFF"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvNavBarStyleValue"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Current"
+                            android:textColor="#CCFFFFFF"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -9729,6 +9771,403 @@ class OnniVideoPlayerOverlay(
 }
 ''',
 
+    "app/src/main/java/com/onni/browser/HeartNavBar.kt": r'''/**
+ * File: app/src/main/java/com/onni/browser/HeartNavBar.kt
+ * Project: Onni Browser (com.onni.browser)
+ */
+package com.onni.browser
+
+import android.animation.ValueAnimator
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.drawable.Drawable
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.ViewGroup
+import android.view.ViewTreeObserver
+import android.widget.TextView
+import androidx.constraintlayout.widget.ConstraintLayout
+import androidx.core.content.ContextCompat
+import kotlin.math.abs
+
+object HeartNavPrefs {
+    private fun p(c: Context) = c.getSharedPreferences("onni_navbar", Context.MODE_PRIVATE)
+    fun enabled(c: Context): Boolean = p(c).getBoolean("enabled", false)
+    fun setEnabled(c: Context, v: Boolean) = p(c).edit().putBoolean("enabled", v).apply()
+    fun transparency(c: Context): Int = p(c).getInt("transparency", 10)
+    fun setTransparency(c: Context, v: Int) = p(c).edit().putInt("transparency", v).apply()
+}
+
+class HeartNavBar(context: Context) : View(context) {
+    lateinit var wrapper: View
+    lateinit var buttons: List<View>
+    lateinit var tabCount: TextView
+    var onMenuSwipeUp: (() -> Unit)? = null
+    var transparencyPercent: Int = 10
+
+    private val density = context.resources.displayMetrics.density
+    private fun dp(v: Float) = v * density
+
+    private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+
+    private val barPath = Path()
+    private val animPath = Path()
+    private val rectF = RectF()
+
+    private val iconRes = intArrayOf(
+        R.drawable.ic_nav_back,
+        R.drawable.ic_nav_forward,
+        R.drawable.ic_nav_home,
+        R.drawable.ic_nav_menu,
+        R.drawable.ic_nav_download
+    )
+    private val drawables = Array<Drawable?>(5) { null }
+
+    private var animIndex = -1
+    private var animProgress = 0f
+    private var animator: ValueAnimator? = null
+
+    private var downX = 0f
+    private var downY = 0f
+    private var downSlot = -1
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    private var swipeHandled = false
+
+    private var lastHash = 0
+    private val preDrawListener = ViewTreeObserver.OnPreDrawListener {
+        if (!::wrapper.isInitialized) return@OnPreDrawListener true
+        if (translationY != wrapper.translationY) translationY = wrapper.translationY
+        if (visibility != wrapper.visibility) visibility = wrapper.visibility
+
+        var hash = 17
+        hash = 31 * hash + (if (::tabCount.isInitialized) tabCount.text.hashCode() else 0)
+        hash = 31 * hash + (if (::buttons.isInitialized) buttons.fold(0) { a, b -> a * 31 + b.alpha.hashCode() } else 0)
+        hash = 31 * hash + visibility
+        if (hash != lastHash) {
+            lastHash = hash
+            invalidate()
+        }
+        true
+    }
+
+    init {
+        for (i in 0..4) {
+            runCatching {
+                drawables[i] = ContextCompat.getDrawable(context, iconRes[i])?.mutate()
+            }
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        viewTreeObserver.addOnPreDrawListener(preDrawListener)
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        viewTreeObserver.removeOnPreDrawListener(preDrawListener)
+        animator?.cancel()
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val barTop = height - dp(62f)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (event.y < barTop) return false
+                downX = event.x
+                downY = event.y
+                downSlot = (downX / (width / 6f)).toInt().coerceIn(0, 5)
+                swipeHandled = false
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (downSlot == 3 && !swipeHandled && (downY - event.y) > dp(24f)) {
+                    swipeHandled = true
+                    onMenuSwipeUp?.invoke()
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                if (!swipeHandled && downSlot >= 0) {
+                    val upSlot = (event.x / (width / 6f)).toInt().coerceIn(0, 5)
+                    if (upSlot == downSlot && abs(event.x - downX) <= touchSlop && abs(event.y - downY) <= touchSlop) {
+                        if (downSlot in buttons.indices) {
+                            buttons[downSlot].performClick()
+                            startAnim(downSlot)
+                        }
+                    }
+                }
+                downSlot = -1
+            }
+            MotionEvent.ACTION_CANCEL -> { downSlot = -1 }
+        }
+        return true
+    }
+
+    private fun startAnim(slot: Int) {
+        animator?.cancel()
+        animIndex = slot
+        animProgress = 0f
+        animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 900
+            addUpdateListener {
+                animProgress = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0 || h <= 0) return
+
+        val barH = dp(62f)
+        val barTop = h - barH
+        val radius = dp(31f)
+        val slotW = w / 6f
+
+        val alphaVal = ((100 - transparencyPercent) * 255 / 100).coerceIn(0, 255)
+        barPaint.color = 0xFFFFD9FB.toInt()
+        barPaint.alpha = alphaVal
+
+        val iconColor = if (transparencyPercent <= 55) 0xFF141018.toInt() else Color.WHITE
+
+        // Draw Base Bar
+        barPath.reset()
+        rectF.set(0f, barTop, w, h)
+        barPath.addRoundRect(rectF, radius, radius, Path.Direction.CW)
+        canvas.drawPath(barPath, barPaint)
+
+        // Draw Liquid Drop / Heart Animation Phase B, C, D background path
+        if (animIndex in 0..5 && animProgress > 0.15f) {
+            val cx = animIndex * slotW + slotW / 2f
+            animPath.reset()
+            val p = animProgress
+            when {
+                p in 0.15f..0.55f -> {
+                    val dropP = (p - 0.15f) / 0.4f
+                    buildDropPath(animPath, cx, barTop, dropP)
+                }
+                p in 0.55f..0.78f -> {
+                    val heartP = (p - 0.55f) / 0.23f
+                    val bump = kotlin.math.sin(heartP * Math.PI).toFloat() * dp(4f)
+                    val heartY = (barTop - dp(58f)) + dp(4f) * heartP - bump
+                    buildHeartPath(animPath, cx, heartY, dp(58f))
+                }
+                p > 0.78f -> {
+                    val shrinkP = (p - 0.78f) / 0.22f
+                    val heartY = (barTop - dp(54f)) + ((barTop + dp(31f)) - (barTop - dp(54f))) * shrinkP
+                    val heartSize = dp(58f) * (1f - shrinkP)
+                    buildHeartPath(animPath, cx, heartY, heartSize)
+                }
+            }
+            canvas.drawPath(animPath, barPaint)
+        }
+
+        // Draw Slots
+        for (i in 0..5) {
+            val cx = i * slotW + slotW / 2f
+            val cy = barTop + barH / 2f
+            val btnAlpha = if (::buttons.isInitialized && i < buttons.size) buttons[i].alpha else 1f
+
+            // Check if icon is in animation
+            if (i == animIndex && animProgress < 1f) {
+                drawAnimatedSlot(canvas, i, cx, cy, barTop, iconColor, btnAlpha)
+                continue
+            }
+
+            drawSlotIcon(canvas, i, cx, cy, iconColor, btnAlpha, 1f)
+        }
+    }
+
+    private fun drawAnimatedSlot(canvas: Canvas, slot: Int, cx: Float, cy: Float, barTop: Float, iconColor: Int, btnAlpha: Float) {
+        if (animProgress <= 0.15f) {
+            // Phase A: Expanding ring around slot icon
+            val p = animProgress / 0.15f
+            ringPaint.color = iconColor
+            ringPaint.alpha = ((1f - p) * 180 * btnAlpha).toInt()
+            ringPaint.strokeWidth = dp(2f)
+            canvas.drawCircle(cx, cy, dp(12f) + dp(12f) * p, ringPaint)
+            drawSlotIcon(canvas, slot, cx, cy, iconColor, btnAlpha, 1f)
+        } else if (animProgress <= 0.55f) {
+            // Phase B: Icon inside rising bulb
+            val p = (animProgress - 0.15f) / 0.40f
+            val iconY = barTop - dp(58f) * p
+            drawSlotIcon(canvas, slot, cx, iconY, iconColor, btnAlpha, 1f)
+        } else if (animProgress <= 0.78f) {
+            // Phase C: Icon inside floating heart
+            val p = (animProgress - 0.55f) / 0.23f
+            val iconY = barTop - dp(58f) + dp(4f) * p
+            drawSlotIcon(canvas, slot, cx, iconY, iconColor, btnAlpha, 1f)
+        } else {
+            val pIcon = ((animProgress - 0.78f) / 0.22f).coerceIn(0f, 1f)
+            val startY = barTop - dp(54f)
+            val iconY = startY + (cy - startY) * pIcon
+            val overshoot = kotlin.math.sin(pIcon * Math.PI).toFloat() * 0.15f
+            val scale = (pIcon + overshoot).coerceIn(0f, 1.25f).let { if (pIcon >= 1f) 1f else it.coerceAtLeast(1f) }
+
+            drawSlotIcon(canvas, slot, cx, iconY, iconColor, btnAlpha, scale)
+        }
+    }
+
+    private fun drawSlotIcon(canvas: Canvas, slot: Int, cx: Float, cy: Float, color: Int, alpha: Float, scale: Float) {
+        val aInt = (alpha * 255).toInt().coerceIn(0, 255)
+        if (slot in 0..4) {
+            val d = drawables[slot] ?: return
+            val sz = (dp(24f) * scale) / 2f
+            d.setTint(color)
+            d.alpha = aInt
+            d.setBounds((cx - sz).toInt(), (cy - sz).toInt(), (cx + sz).toInt(), (cy + sz).toInt())
+            d.draw(canvas)
+        } else if (slot == 5) {
+            val sz = dp(22f) * scale
+            val half = sz / 2f
+            strokePaint.color = color
+            strokePaint.alpha = aInt
+            strokePaint.strokeWidth = dp(2f)
+            strokePaint.style = Paint.Style.STROKE
+            rectF.set(cx - half, cy - half, cx + half, cy + half)
+            canvas.drawRoundRect(rectF, dp(5f) * scale, dp(5f) * scale, strokePaint)
+
+            textPaint.color = color
+            textPaint.alpha = aInt
+            textPaint.textSize = dp(11f) * scale
+            textPaint.isFakeBoldText = true
+            val txt = if (::tabCount.isInitialized) tabCount.text.toString() else "1"
+            val textY = cy - (textPaint.descent() + textPaint.ascent()) / 2f
+            canvas.drawText(txt, cx, textY, textPaint)
+        }
+    }
+
+    private fun buildDropPath(path: Path, cx: Float, barTop: Float, p: Float) {
+        val clampedP = p.coerceIn(0f, 1f)
+        val baseHalfWidth = dp(34f)
+        val neckHalfWidth = dp(20f) - dp(16f) * clampedP
+        val headRadius = dp(14f) + dp(8f) * clampedP
+        val headCy = barTop - dp(58f) * clampedP
+        val baseY = barTop + dp(2f)
+
+        path.reset()
+        path.moveTo(cx + baseHalfWidth, baseY)
+        path.cubicTo(
+            cx + baseHalfWidth * 0.8f, barTop - dp(4f) * clampedP,
+            cx + neckHalfWidth, headCy + headRadius,
+            cx + headRadius, headCy
+        )
+        path.cubicTo(
+            cx + headRadius, headCy - headRadius * 0.552f,
+            cx + headRadius * 0.552f, headCy - headRadius,
+            cx, headCy - headRadius
+        )
+        path.cubicTo(
+            cx - headRadius * 0.552f, headCy - headRadius,
+            cx - headRadius, headCy - headRadius * 0.552f,
+            cx - headRadius, headCy
+        )
+        path.cubicTo(
+            cx - neckHalfWidth, headCy + headRadius,
+            cx - baseHalfWidth * 0.8f, barTop - dp(4f) * clampedP,
+            cx - baseHalfWidth, baseY
+        )
+        path.close()
+    }
+
+    private fun buildHeartPath(path: Path, cx: Float, cy: Float, size: Float) {
+        if (size <= 0f) return
+        val width = size
+        val height = 0.9f * size
+        val top = cy - height / 2f
+        val bottom = cy + height / 2f
+
+        path.reset()
+        path.moveTo(cx, bottom)
+        path.cubicTo(
+            cx - width * 0.5f, cy + height * 0.1f,
+            cx - width * 0.55f, top,
+            cx - width * 0.25f, top
+        )
+        path.cubicTo(
+            cx - width * 0.1f, top,
+            cx, top + height * 0.2f,
+            cx, top + height * 0.28f
+        )
+        path.cubicTo(
+            cx, top + height * 0.2f,
+            cx + width * 0.1f, top,
+            cx + width * 0.25f, top
+        )
+        path.cubicTo(
+            cx + width * 0.55f, top,
+            cx + width * 0.5f, cy + height * 0.1f,
+            cx, bottom
+        )
+        path.close()
+    }
+
+    companion object {
+        fun apply(
+            context: Context,
+            root: ViewGroup,
+            wrapper: View,
+            buttons: List<View>,
+            tabCount: TextView,
+            onMenuSwipeUp: () -> Unit
+        ) {
+            val tag = "heartNav"
+            val found: View? = root.findViewWithTag(tag)
+            val existing = found as? HeartNavBar
+
+            if (!HeartNavPrefs.enabled(context)) {
+                if (existing != null) root.removeView(existing)
+                wrapper.alpha = 1f
+                return
+            }
+
+            val bar = existing ?: HeartNavBar(context).apply {
+                this.tag = tag
+                id = View.generateViewId()
+                elevation = dp(12f)
+                outlineProvider = null
+            }
+
+            val density = context.resources.displayMetrics.density
+            val lp = ConstraintLayout.LayoutParams(0, (150 * density).toInt()).apply {
+                startToStart = ConstraintLayout.LayoutParams.PARENT_ID
+                endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
+                bottomToBottom = ConstraintLayout.LayoutParams.PARENT_ID
+                marginStart = (16 * density).toInt()
+                marginEnd = (16 * density).toInt()
+                bottomMargin = (14 * density).toInt()
+            }
+
+            if (existing == null) {
+                val idx = root.indexOfChild(wrapper)
+                root.addView(bar, if (idx >= 0) idx + 1 else root.childCount, lp)
+            } else {
+                bar.layoutParams = lp
+            }
+
+            wrapper.alpha = 0f
+            bar.wrapper = wrapper
+            bar.buttons = buttons
+            bar.tabCount = tabCount
+            bar.onMenuSwipeUp = onMenuSwipeUp
+            bar.transparencyPercent = HeartNavPrefs.transparency(context)
+            bar.invalidate()
+        }
+    }
+}
+''',
     "app/src/main/java/com/onni/browser/SettingsActivity.kt": r'''/**
  * File: app/src/main/java/com/onni/browser/SettingsActivity.kt
  * Project: Onni Browser (com.onni.browser)
@@ -9800,6 +10239,8 @@ class SettingsActivity : AppCompatActivity() {
                 .setItems(engines) { _, idx -> binding.tvSearchEngineValue.text = engines[idx] }
                 .create().also { MenuGlass.showDialog(this, it) }
         }
+        binding.tvNavBarStyleValue.text = if (HeartNavPrefs.enabled(this)) "Heart Liquid" else "Current"
+        binding.rowNavBarStyle.setOnClickListener { showNavBarDialog() }
         binding.rowThemePreset.setOnClickListener {
             val presets = ThemeConfig.PRESETS
             val names = presets.map { it.name }.toTypedArray()
@@ -9875,6 +10316,7 @@ class SettingsActivity : AppCompatActivity() {
             binding.rowSearchEngine to cyan,
             binding.rowOpenShield to cyan,
             binding.rowDesktopMode to cyan,
+            binding.rowNavBarStyle to cyan,
             binding.rowAppTheme to lavender,
             binding.rowThemePreset to lavender,
             binding.rowCustomTheme to lavender,
@@ -10506,6 +10948,82 @@ class SettingsActivity : AppCompatActivity() {
             }
             layout.addView(skinRow)
         }
+
+        MenuGlass.showDialog(this, dialog)
+    }
+
+    private fun showNavBarDialog() {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(20, 20, 20, 20)
+        }
+
+        val rbIdCurrent = View.generateViewId()
+        val rbIdHeart = View.generateViewId()
+
+        val radioGroup = android.widget.RadioGroup(this).apply {
+            orientation = android.widget.RadioGroup.VERTICAL
+        }
+
+        val rbCurrent = android.widget.RadioButton(this).apply {
+            id = rbIdCurrent
+            text = "Current bar (default)"
+            setTextColor(Color.WHITE)
+        }
+
+        val rbHeart = android.widget.RadioButton(this).apply {
+            id = rbIdHeart
+            text = "Heart Liquid bar"
+            setTextColor(Color.WHITE)
+        }
+
+        radioGroup.addView(rbCurrent)
+        radioGroup.addView(rbHeart)
+        box.addView(radioGroup)
+
+        val tvTransparency = TextView(this).apply {
+            setPadding(0, 24, 0, 8)
+            setTextColor(Color.WHITE)
+        }
+        box.addView(tvTransparency)
+
+        val seekBar = SeekBar(this).apply {
+            max = 90
+        }
+        box.addView(seekBar)
+
+        val isEnabled = HeartNavPrefs.enabled(this)
+        if (isEnabled) {
+            radioGroup.check(rbIdHeart)
+        } else {
+            radioGroup.check(rbIdCurrent)
+        }
+
+        var currentTransparency = HeartNavPrefs.transparency(this)
+        seekBar.progress = currentTransparency
+        tvTransparency.text = "Transparency: $currentTransparency%"
+
+        seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                currentTransparency = progress
+                tvTransparency.text = "Transparency: $currentTransparency%"
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+
+        val dialog = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Navigation Bar")
+            .setView(box)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Apply") { _, _ ->
+                val selected = radioGroup.checkedRadioButtonId == rbIdHeart
+                HeartNavPrefs.setEnabled(this, selected)
+                HeartNavPrefs.setTransparency(this, currentTransparency)
+                binding.tvNavBarStyleValue.text = if (selected) "Heart Liquid" else "Current"
+                Toast.makeText(this, "Settings applied", Toast.LENGTH_SHORT).show()
+            }
+            .create()
 
         MenuGlass.showDialog(this, dialog)
     }
@@ -11247,6 +11765,7 @@ class MainActivity : AppCompatActivity() {
         binding.bottomCapsuleWrapper.outlineProvider = capsuleOutline
         binding.bottomCapsuleWrapper.clipToOutline = true
         binding.bottomCapsuleGlassBg.cornerRadiusPx = 31f * density
+        HeartNavBar.apply(this, binding.mainRoot, binding.bottomCapsuleWrapper, listOf(binding.btnBack, binding.btnForward, binding.btnHome, binding.btnMenu, binding.btnDownloads, binding.btnTabs), binding.tvTabCount) { binding.bottomNavBar.onMenuSwipeUp?.invoke() }
     }
 
     private fun extractCleanDomain(url: String): String {
