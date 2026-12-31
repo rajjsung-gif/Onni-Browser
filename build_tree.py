@@ -4195,7 +4195,6 @@ object GlassBlurHelper {
     }
 
     fun getBlurredWallpaper(context: Context): Bitmap? {
-        OnniThemes.active?.let { return OnniThemes.blurredWallpaper(context) }
         cachedBlurredBitmap?.let { if (!it.isRecycled) return it }
         synchronized(this) {
             cachedBlurredBitmap?.let { if (!it.isRecycled) return it }
@@ -5311,6 +5310,86 @@ object LiquidUi {
         }
 
         applyPadding()
+    }
+}
+''',
+
+    "app/src/main/java/com/onni/browser/SkinSparkle.kt": r'''package com.onni.browser
+
+import android.graphics.*
+import android.graphics.drawable.Drawable
+import android.os.SystemClock
+import java.lang.ref.WeakReference
+import java.util.Random
+import java.util.WeakHashMap
+import kotlin.math.sin
+
+internal object SkinSparkle {
+    private val clipPath = Path()
+    private val ptsCache = HashMap<Int, FloatArray>()
+    private val runners = WeakHashMap<Drawable, Runnable>()
+    private val sparklePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    private val glintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.STROKE
+    }
+    private val grainPaint by lazy {
+        val sz = 128
+        val px = IntArray(sz * sz)
+        val rng = Random(0x5F3759DF)
+        for (i in px.indices) px[i] = (rng.nextInt(41) shl 24) or 0x00FFFFFF
+        val bmp = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888)
+        bmp.setPixels(px, 0, sz, 0, 0, sz, sz)
+        Paint().apply {
+            shader = BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+        }
+    }
+
+    fun draw(canvas: Canvas, rect: RectF, radius: Float, density: Float, seed: Int, host: Drawable) {
+        val w = rect.width()
+        val h = rect.height()
+        if (w <= 0f || h <= 0f) return
+
+        val save = canvas.save()
+        clipPath.reset()
+        clipPath.addRoundRect(rect, radius, radius, Path.Direction.CW)
+        canvas.clipPath(clipPath)
+        canvas.drawRect(rect, grainPaint)
+
+        val count = ((w * h) / (density * density * 2500f)).toInt().coerceIn(5, 14)
+        val pts = ptsCache.getOrPut(seed) {
+            val rng = Random(seed.toLong())
+            FloatArray(14 * 3) { i ->
+                if (i % 3 == 2) rng.nextFloat() * 6.2831855f else rng.nextFloat()
+            }
+        }
+        val now = SystemClock.uptimeMillis()
+        val t = now / 600.0
+        val dotR = 1.1f * density
+        val half = 3.5f * density
+        glintPaint.strokeWidth = 0.8f * density
+
+        for (i in 0 until count) {
+            val b = i * 3
+            val x = rect.left + pts[b] * w
+            val y = rect.top + pts[b + 1] * h
+            val a = (170.0 * (sin(t + pts[b + 2]) + 1.0) * 0.5).toInt()
+            sparklePaint.alpha = a
+            canvas.drawCircle(x, y, dotR, sparklePaint)
+            if ((i and 3) == 0) {
+                glintPaint.alpha = a
+                canvas.drawLine(x - half, y, x + half, y, glintPaint)
+                canvas.drawLine(x, y - half, x, y + half, glintPaint)
+            }
+        }
+        canvas.restoreToCount(save)
+
+        val r = runners.getOrPut(host) {
+            val ref = WeakReference(host)
+            Runnable { ref.get()?.invalidateSelf() }
+        }
+        host.unscheduleSelf(r)
+        host.scheduleSelf(r, now + 50L)
     }
 }
 ''',
@@ -10561,7 +10640,7 @@ class MainActivity : AppCompatActivity() {
 
         cachedHomeBitmap = if (OnniThemes.current(this) != null) {
             try {
-                OnniThemes.wallpaper(this)
+                BitmapFactory.decodeResource(resources, R.drawable.bg_home)
             } catch (_: Exception) {
                 null
             }
@@ -10908,7 +10987,7 @@ class MainActivity : AppCompatActivity() {
         if (appliedSkinVersion != OnniThemes.version) {
             cachedHomeBitmap = if (OnniThemes.current(this) != null) {
                 try {
-                    OnniThemes.wallpaper(this)
+                    BitmapFactory.decodeResource(resources, R.drawable.bg_home)
                 } catch (_: Exception) {
                     null
                 }
@@ -10923,18 +11002,7 @@ class MainActivity : AppCompatActivity() {
             (binding.tabViewPager.getChildAt(0) as? androidx.recyclerview.widget.RecyclerView)?.let { rv ->
                 for (i in 0 until rv.childCount) {
                     val child = rv.getChildAt(i)
-                    val skin = OnniThemes.current(this)
-                    val color = if (skin != null) {
-                        val baseColor = OnniThemes.themeConfig(skin).backgroundColor
-                        android.graphics.Color.argb(
-                            150,
-                            android.graphics.Color.red(baseColor),
-                            android.graphics.Color.green(baseColor),
-                            android.graphics.Color.blue(baseColor)
-                        )
-                    } else {
-                        android.graphics.Color.argb(150, 18, 20, 28)
-                    }
+                    val color = android.graphics.Color.argb(150, 18, 20, 28)
                     child.findViewById<android.widget.ImageView>(R.id.ivHomeBackground)?.setImageBitmap(cachedHomeBitmap)
                     child.findViewById<PrismGlowSearchContainer>(R.id.prismSearchContainer)?.applyGlassInterior(color)
                 }
@@ -11726,10 +11794,7 @@ class MainActivity : AppCompatActivity() {
             val tab = activeTabs[position]
             val b = holder.itemBinding
             val theme = storage.getThemeConfig()
-            val searchBg = OnniThemes.current(this@MainActivity)?.let { skin ->
-                val cfgBg = OnniThemes.themeConfig(skin).backgroundColor
-                Color.argb(150, Color.red(cfgBg), Color.green(cfgBg), Color.blue(cfgBg))
-            } ?: Color.argb(150, 18, 20, 28)
+            val searchBg = Color.argb(150, 18, 20, 28)
             b.prismSearchContainer.applyGlassInterior(searchBg)
 
             cachedHomeBitmap?.let { bmp ->
@@ -12075,11 +12140,7 @@ object DialogsAndScreens {
         val dialog = Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            if (OnniThemes.active != null) {
-                background = OnniThemes.backdrop(activity)
-            } else {
-                setBackgroundColor(theme.backgroundColor)
-            }
+            setBackgroundColor(theme.backgroundColor)
         }
 
         val topBar = LinearLayout(activity).apply {
@@ -13598,7 +13659,7 @@ object OnniThemes {
             glassTintRgb = rgb and 0x00FFFFFF,
             accentGlowColor = skin.accent,
             rimHighlightColor = skin.accent2,
-            backgroundColor = rgb,
+            backgroundColor = 0xFF101218.toInt(),
             glassAlpha = 45
         )
     }
@@ -13875,6 +13936,8 @@ class OnniSkinDrawable(
             }
         }
 
+        SkinSparkle.draw(canvas, rectF, radius, density, variant * 97 + h.toInt(), this)
+
         canvas.restoreToCount(saveCount)
     }
 
@@ -14119,11 +14182,6 @@ object AuraGlass {
 
     /** Darkens the blurred wallpaper, adds a warm glow and grain so the cards stand out. */
     fun styleBackdrop(image: ImageView) {
-        OnniThemes.active?.let {
-            image.foreground = null
-            image.setImageDrawable(OnniThemes.backdrop(image.context))
-            return
-        }
         image.foreground = object : Drawable() {
             private val shade = Paint()
             private val glow = Paint()
