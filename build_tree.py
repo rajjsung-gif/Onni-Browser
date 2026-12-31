@@ -5931,7 +5931,7 @@ class OnniVideoPlayerOverlay(
     private var lastTwoFingerMidY = 0f
     private var wasTwoFingerGesture = false
 
-    private enum class DragMode { NONE, BRIGHTNESS, VOLUME, SEEK, LONG_PRESS_SPEED }
+    private enum class DragMode { NONE, BRIGHTNESS, VOLUME, SEEK, LONG_PRESS_SPEED, FRAMES, IDLE }
     private var dragMode = DragMode.NONE
     private var downX = 0f
     private var downY = 0f
@@ -7323,16 +7323,22 @@ class OnniVideoPlayerOverlay(
                     val dx = event.x - downX
                     val dy = event.y - downY
                     if (dragMode == DragMode.NONE && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
-                        dragMode = if (abs(dx) > abs(dy)) {
-                            DragMode.SEEK
-                        } else if (downX < width / 2f) {
-                            DragMode.BRIGHTNESS
-                        } else {
-                            DragMode.VOLUME
+                        dragMode = when {
+                            abs(dx) > abs(dy) -> DragMode.SEEK
+                            downX < width * 0.3f -> DragMode.BRIGHTNESS
+                            downX > width * 0.7f -> DragMode.VOLUME
+                            else -> DragMode.FRAMES
                         }
                     }
 
                     when (dragMode) {
+                        DragMode.FRAMES -> {
+                            if (dy < -24f * density) {
+                                setControlsVisible(true)
+                                showFilmstripScrubber(videoCurrentSec)
+                                dragMode = DragMode.IDLE
+                            }
+                        }
                         DragMode.BRIGHTNESS -> {
                             val delta = (-dy / (height * 0.65f).coerceAtLeast(200f))
                             val newB = (startBrightness + delta).coerceIn(0.0f, 1.0f)
@@ -13304,3 +13310,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
