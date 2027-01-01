@@ -1,4 +1,3 @@
-
 #!/usr/bin/env python3
 """
 File: build_tree.py
@@ -4095,6 +4094,13 @@ class MorpheLiquidGlassBar @JvmOverloads constructor(
             val r = cornerRadiusPx.coerceAtMost(height * 0.5f)
             neutralTintPaint.color = if (isNavBar) Color.argb(20, 14, 16, 22) else Color.argb(46, 14, 16, 22)
             canvas.drawRoundRect(boundsRect, r, r, neutralTintPaint)
+            if (isNavBar) {
+                val o = HeartNavPrefs.liquidOpacity(context)
+                if (o > 0) {
+                    neutralTintPaint.color = Color.argb(o * 255 / 100, 18, 20, 28)
+                    canvas.drawRoundRect(boundsRect, r, r, neutralTintPaint)
+                }
+            }
         }
         return more
     }
@@ -6406,6 +6412,7 @@ class OnniVideoPlayerOverlay(
     private val filmstripTrackView: FilmstripTrackView
 
     private val menuBackdrop: FrameLayout
+    private lateinit var menuSheet: OnniMenuSheet
     private val tvSubtitleValue: TextView
     private val tvNextSubtitleValue: TextView
     private val tvDelayValue: TextView
@@ -7179,8 +7186,8 @@ class OnniVideoPlayerOverlay(
                 tv3dSettingsMenuValue.text = "${storage.getSettings().spatial3dWidth}% ›"
                 updateNextSubtitleLabel()
                 menuBackdrop.setBackgroundColor(Color.TRANSPARENT)
-                LiquidUi.glass((((menuBackdrop.getChildAt(0) as ViewGroup).getChildAt(0) as ViewGroup).getChildAt(1)), activity, 18f)
                 menuBackdrop.visibility = View.VISIBLE
+                menuSheet.present()
                 handler.removeCallbacks(hideControlsRunnable)
             }
         }
@@ -7200,48 +7207,18 @@ class OnniVideoPlayerOverlay(
                 scheduleHideControls()
             }
         }
-        val contentId = View.generateViewId()
-        val menuConstraint = ConstraintLayout(activity).apply {
-            layoutParams = LayoutParams((295 * density).toInt(), LayoutParams.WRAP_CONTENT, Gravity.CENTER)
-            isClickable = true
-            isFocusable = true
-        }
-        val glassMenuFrosted = FrostedGlassView(activity).apply {
-            glassMode = FrostedGlassView.GlassMode.SHEET
-            cornerRadiusPx = 24f * density
-            refreshTheme()
-            layoutParams = ConstraintLayout.LayoutParams(0, 0).apply {
-                topToTop = contentId
-                bottomToBottom = contentId
-                startToStart = contentId
-                endToEnd = contentId
+        menuSheet = OnniMenuSheet(activity).apply {
+            content.setPadding((12 * density).toInt(), 0, (12 * density).toInt(), (10 * density).toInt())
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            ).apply { bottomMargin = (8 * density).toInt() }
+            onDismiss = {
+                menuBackdrop.visibility = View.GONE
+                scheduleHideControls()
             }
         }
-        val glassMenuCard = LinearLayout(activity).apply {
-            id = contentId
-            orientation = LinearLayout.VERTICAL
-            background = frostedGlassBg("#B3181B24", 24f, "#4DFFFFFF")
-            setPadding((16 * density).toInt(), (10 * density).toInt(), (16 * density).toInt(), (12 * density).toInt())
-            layoutParams = ConstraintLayout.LayoutParams(
-                ConstraintLayout.LayoutParams.MATCH_CONSTRAINT,
-                ConstraintLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topToTop = ConstraintLayout.LayoutParams.PARENT_ID
-                bottomToBottom = ConstraintLayout.LayoutParams.PARENT_ID
-                startToStart = ConstraintLayout.LayoutParams.PARENT_ID
-                endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
-            }
-        }
-        glassMenuCard.addView(View(activity).apply {
-            background = GradientDrawable().apply {
-                cornerRadius = 3f * density
-                setColor(Color.parseColor("#66FFFFFF"))
-            }
-            layoutParams = LinearLayout.LayoutParams((36 * density).toInt(), (4 * density).toInt()).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                bottomMargin = (8 * density).toInt()
-            }
-        })
 
         fun addMenuRow(iconRes: Int, label: String, initialValue: String, onClick: () -> Unit): TextView {
             val valView = TextView(activity).apply {
@@ -7253,7 +7230,7 @@ class OnniVideoPlayerOverlay(
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 background = GlassBlurHelper.buildGlassPressDrawable(14f * density)
-                setPadding((8 * density).toInt(), (9 * density).toInt(), (8 * density).toInt(), (9 * density).toInt())
+                setPadding((8 * density).toInt(), (13 * density).toInt(), (8 * density).toInt(), (13 * density).toInt())
                 setOnClickListener {
                     performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     onClick()
@@ -7261,8 +7238,7 @@ class OnniVideoPlayerOverlay(
                 addView(vectorIcon(iconRes, 20))
                 addView(TextView(activity).apply {
                     text = label
-                    textSize = 14f
-                    setTypeface(null, Typeface.BOLD)
+                    textSize = 15f
                     setTextColor(Color.WHITE)
                     layoutParams = LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
                         marginStart = (12 * density).toInt()
@@ -7270,7 +7246,7 @@ class OnniVideoPlayerOverlay(
                 })
                 addView(valView)
             }
-            glassMenuCard.addView(row)
+            menuSheet.content.addView(row)
             return valView
         }
 
@@ -7340,20 +7316,7 @@ class OnniVideoPlayerOverlay(
             setControlsVisible(false)
             btnUnlockPill.visibility = View.VISIBLE
         }
-        val scrollView = ScrollView(activity).apply {
-            isVerticalScrollBarEnabled = false
-            layoutParams = FrameLayout.LayoutParams((295 * density).toInt(), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply {
-                topMargin = (12 * density).toInt()
-                bottomMargin = (12 * density).toInt()
-            }
-        }
-        menuConstraint.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)
-        menuConstraint.addView(glassMenuFrosted)
-        menuConstraint.addView(glassMenuCard)
-        scrollView.addView(menuConstraint)
-        menuBackdrop.addView(scrollView)
-        glassMenuFrosted.visibility = View.GONE
-        glassMenuCard.setBackgroundColor(Color.TRANSPARENT)
+        menuBackdrop.addView(menuSheet)
         addView(menuBackdrop)
 
         sound3dBackdrop = FrameLayout(activity).apply {
@@ -9561,8 +9524,69 @@ class OnniVideoPlayerOverlay(
             "});" +
             "}catch(e){}" +
             "}" +
+            """
+function isolate(doc) {
+    if (!window.__onniHiddenNodes) {
+        window.__onniHiddenNodes = [];
+    }
+    var target = doc.querySelector('[data-onni-expanded]');
+    if (!target && window.__onniActiveVideo) {
+        var v = window.__onniActiveVideo;
+        var d = v.ownerDocument;
+        if (d === doc || (d && d.contains && d.contains(doc))) {
+            target = v;
+        }
+    }
+    if (!target) {
+        var mediaList = doc.querySelectorAll('video, iframe');
+        var maxArea = 0;
+        for (var i = 0; i < mediaList.length; i++) {
+            var m = mediaList[i];
+            var rect = m.getBoundingClientRect();
+            var area = rect.width * rect.height;
+            if (area > maxArea) {
+                maxArea = area;
+                target = m;
+            }
+        }
+    }
+    if (!target) {
+        return;
+    }
+    var cur = target;
+    while (cur && cur !== doc.body && cur !== doc.documentElement && cur.parentNode) {
+        var parent = cur.parentNode;
+        var siblings = parent.children;
+        for (var j = 0; j < siblings.length; j++) {
+            var sib = siblings[j];
+            if (sib === cur) {
+                continue;
+            }
+            if (sib.contains(target)) {
+                continue;
+            }
+            var tag = sib.tagName;
+            if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'LINK' || tag === 'META' || tag === 'NOSCRIPT' || tag === 'HEAD' || tag === 'VIDEO' || tag === 'AUDIO' || tag === 'SOURCE' || tag === 'TRACK') {
+                continue;
+            }
+            var id = sib.id;
+            if (id && id.indexOf('onni') === 0) {
+                continue;
+            }
+            if (sib.getAttribute('data-onni-hidden') !== '1') {
+                sib.setAttribute('data-onni-hidden', '1');
+                sib.setAttribute('data-onni-prev-display', sib.style.display || '');
+                sib.style.setProperty('display', 'none', 'important');
+                window.__onniHiddenNodes.push(sib);
+            }
+        }
+        cur = parent;
+    }
+}
+""" +
             "function runAll(){" +
             "hideInDoc(document);" +
+            "try{isolate(document);}catch(e){}" +
             "document.querySelectorAll('iframe').forEach(function(fr){try{if(fr.contentDocument)hideInDoc(fr.contentDocument);}catch(e){}});" +
             "}" +
             "runAll();" +
@@ -9757,6 +9781,8 @@ object HeartNavPrefs {
     fun setEnabled(c: Context, v: Boolean) = p(c).edit().putBoolean("enabled", v).apply()
     fun transparency(c: Context): Int = p(c).getInt("transparency", 10)
     fun setTransparency(c: Context, v: Int) = p(c).edit().putInt("transparency", v).apply()
+    fun liquidOpacity(c: Context): Int = p(c).getInt("liquid_opacity", 0)
+    fun setLiquidOpacity(c: Context, v: Int) = p(c).edit().putInt("liquid_opacity", v).apply()
 }
 
 class HeartNavBar(context: Context) : View(context) {
@@ -9770,6 +9796,10 @@ class HeartNavBar(context: Context) : View(context) {
     private fun dp(v: Float) = v * density
 
     private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val heartPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0xFFFF7D7D.toInt()
+    }
     private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
@@ -9918,16 +9948,16 @@ class HeartNavBar(context: Context) : View(context) {
                     val heartP = (p - 0.55f) / 0.23f
                     val bump = kotlin.math.sin(heartP * Math.PI).toFloat() * dp(4f)
                     val heartY = (barTop - dp(58f)) + dp(4f) * heartP - bump
-                    buildHeartPath(animPath, cx, heartY, dp(58f))
+                    buildHeartPath(animPath, cx, heartY, dp(50f))
                 }
                 p > 0.78f -> {
                     val shrinkP = (p - 0.78f) / 0.22f
                     val heartY = (barTop - dp(54f)) + ((barTop + dp(31f)) - (barTop - dp(54f))) * shrinkP
-                    val heartSize = dp(58f) * (1f - shrinkP)
+                    val heartSize = dp(50f) * (1f - shrinkP)
                     buildHeartPath(animPath, cx, heartY, heartSize)
                 }
             }
-            canvas.drawPath(animPath, barPaint)
+            canvas.drawPath(animPath, heartPaint)
         }
 
         // Draw Slots
@@ -9959,12 +9989,12 @@ class HeartNavBar(context: Context) : View(context) {
             // Phase B: Icon inside rising bulb
             val p = (animProgress - 0.15f) / 0.40f
             val iconY = barTop - dp(58f) * p
-            drawSlotIcon(canvas, slot, cx, iconY, iconColor, btnAlpha, 1f)
+            drawSlotIcon(canvas, slot, cx, iconY, 0xFF5A1E1E.toInt(), btnAlpha, 1f)
         } else if (animProgress <= 0.78f) {
             // Phase C: Icon inside floating heart
             val p = (animProgress - 0.55f) / 0.23f
             val iconY = barTop - dp(58f) + dp(4f) * p
-            drawSlotIcon(canvas, slot, cx, iconY, iconColor, btnAlpha, 1f)
+            drawSlotIcon(canvas, slot, cx, iconY, 0xFF5A1E1E.toInt(), btnAlpha, 1f)
         } else {
             val pIcon = ((animProgress - 0.78f) / 0.22f).coerceIn(0f, 1f)
             val startY = barTop - dp(54f)
@@ -9972,7 +10002,7 @@ class HeartNavBar(context: Context) : View(context) {
             val overshoot = kotlin.math.sin(pIcon * Math.PI).toFloat() * 0.15f
             val scale = (pIcon + overshoot).coerceIn(0f, 1.25f).let { if (pIcon >= 1f) 1f else it.coerceAtLeast(1f) }
 
-            drawSlotIcon(canvas, slot, cx, iconY, iconColor, btnAlpha, scale)
+            drawSlotIcon(canvas, slot, cx, iconY, if (iconY < barTop) 0xFF5A1E1E.toInt() else iconColor, btnAlpha, scale)
         }
     }
 
@@ -10040,32 +10070,46 @@ class HeartNavBar(context: Context) : View(context) {
 
     private fun buildHeartPath(path: Path, cx: Float, cy: Float, size: Float) {
         if (size <= 0f) return
-        val width = size
-        val height = 0.9f * size
-        val top = cy - height / 2f
-        val bottom = cy + height / 2f
-
         path.reset()
-        path.moveTo(cx, bottom)
+        val w = size
+        val h = size * 1.02f
+        val left = cx - w / 2f
+        val top = cy - h / 2f
+
+        path.moveTo(left + 0.5f * w, top + 0.25f * h)
         path.cubicTo(
-            cx - width * 0.5f, cy + height * 0.1f,
-            cx - width * 0.55f, top,
-            cx - width * 0.25f, top
+            left + 0.44f * w, top + 0.07f * h,
+            left + 0.34f * w, top + 0.0f * h,
+            left + 0.22f * w, top + 0.0f * h
         )
         path.cubicTo(
-            cx - width * 0.1f, top,
-            cx, top + height * 0.2f,
-            cx, top + height * 0.28f
+            left + 0.08f * w, top + 0.0f * h,
+            left + 0.0f * w, top + 0.11f * h,
+            left + 0.0f * w, top + 0.26f * h
         )
         path.cubicTo(
-            cx, top + height * 0.2f,
-            cx + width * 0.1f, top,
-            cx + width * 0.25f, top
+            left + 0.0f * w, top + 0.55f * h,
+            left + 0.27f * w, top + 0.80f * h,
+            left + 0.47f * w, top + 0.98f * h
+        )
+        path.quadTo(
+            left + 0.5f * w, top + 1.0f * h,
+            left + 0.53f * w, top + 0.98f * h
         )
         path.cubicTo(
-            cx + width * 0.55f, top,
-            cx + width * 0.5f, cy + height * 0.1f,
-            cx, bottom
+            left + 0.73f * w, top + 0.80f * h,
+            left + 1.0f * w, top + 0.55f * h,
+            left + 1.0f * w, top + 0.26f * h
+        )
+        path.cubicTo(
+            left + 1.0f * w, top + 0.11f * h,
+            left + 0.92f * w, top + 0.0f * h,
+            left + 0.78f * w, top + 0.0f * h
+        )
+        path.cubicTo(
+            left + 0.66f * w, top + 0.0f * h,
+            left + 0.56f * w, top + 0.07f * h,
+            left + 0.5f * w, top + 0.25f * h
         )
         path.close()
     }
@@ -10956,17 +11000,39 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         var currentTransparency = HeartNavPrefs.transparency(this)
-        seekBar.progress = currentTransparency
-        tvTransparency.text = "Transparency: $currentTransparency%"
+        var currentLiquid = HeartNavPrefs.liquidOpacity(this)
+        var isUpdating = false
 
-        seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                currentTransparency = progress
-                tvTransparency.text = "Transparency: $currentTransparency%"
+        fun refresh() {
+            isUpdating = true
+            val isHeart = radioGroup.checkedRadioButtonId == rbIdHeart
+            seekBar.max = if (isHeart) 90 else 100
+            val v = if (isHeart) currentTransparency else currentLiquid
+            seekBar.progress = v
+            val label = if (isHeart) "Bar transparency" else "Liquid bar opacity"
+            tvTransparency.text = "$label: $v%"
+            isUpdating = false
+        }
+
+        radioGroup.setOnCheckedChangeListener { _, _ -> refresh() }
+
+        seekBar.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser || isUpdating) return
+                val isHeart = radioGroup.checkedRadioButtonId == rbIdHeart
+                if (isHeart) {
+                    currentTransparency = progress
+                } else {
+                    currentLiquid = progress
+                }
+                val label = if (isHeart) "Bar transparency" else "Liquid bar opacity"
+                tvTransparency.text = "$label: $progress%"
             }
-            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {}
         })
+
+        refresh()
 
         val dialog = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("Navigation Bar")
@@ -10976,6 +11042,7 @@ class SettingsActivity : AppCompatActivity() {
                 val selected = radioGroup.checkedRadioButtonId == rbIdHeart
                 HeartNavPrefs.setEnabled(this, selected)
                 HeartNavPrefs.setTransparency(this, currentTransparency)
+                HeartNavPrefs.setLiquidOpacity(this, currentLiquid)
                 binding.tvNavBarStyleValue.text = if (selected) "Heart Liquid" else "Current"
                 Toast.makeText(this, "Settings applied", Toast.LENGTH_SHORT).show()
             }
@@ -11129,9 +11196,13 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Rect
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.widget.FrameLayout
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
@@ -11339,6 +11410,7 @@ class MainActivity : AppCompatActivity() {
         setupBottomBar()
         setupBackNavigation()
         applyThemeLive()
+        watchNetwork()
 
         binding.videoPlayingPill.setOnClickListener {
             triggerInstantVideoPlayer()
@@ -11383,6 +11455,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        unwatchNetwork()
         paddingAnimator?.cancel()
         lazyImgHandler.removeCallbacksAndMessages(null)
         backdropHandler.removeCallbacksAndMessages(null)
@@ -11722,6 +11795,7 @@ class MainActivity : AppCompatActivity() {
         binding.bottomCapsuleWrapper.outlineProvider = capsuleOutline
         binding.bottomCapsuleWrapper.clipToOutline = true
         binding.bottomCapsuleGlassBg.cornerRadiusPx = 31f * density
+        binding.bottomCapsuleGlassBg.invalidate()
         HeartNavBar.apply(this, binding.mainRoot, binding.bottomCapsuleWrapper, listOf(binding.btnBack, binding.btnForward, binding.btnHome, binding.btnMenu, binding.btnDownloads, binding.btnTabs), binding.tvTabCount) { binding.bottomNavBar.onMenuSwipeUp?.invoke() }
     }
 
@@ -11820,70 +11894,192 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (!isVideoOverlayActive && !isGlassOverlayOpen() && !isTabGridOpen()) {
-            when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    val x = ev.rawX
-                    val screenW = resources.displayMetrics.widthPixels.toFloat()
-                    isEdgeCandidate = (x <= edgeZonePx) || (x >= screenW - edgeZonePx)
-                    isEdgeDragging = false
-                    edgePreInsertedSide = 0
-                    edgeDownX = x
-                    edgeDownY = ev.rawY
-                    edgeLastX = x
+    private val browserSwipe: BrowserSwipe by lazy {
+        BrowserSwipe(this, object : BrowserSwipe.Host {
+            override fun isBlocked(): Boolean {
+                return isVideoOverlayActive || customVideoView != null || isGlassOverlayOpen() || isTabGridOpen()
+            }
+
+            private fun View.screenRect(): Rect? {
+                if (visibility != View.VISIBLE) return null
+                val loc = IntArray(2)
+                getLocationOnScreen(loc)
+                return Rect(loc[0], loc[1], loc[0] + width, loc[1] + height)
+            }
+
+            override fun barRect(): Rect? {
+                val rect = binding.bottomCapsuleWrapper.screenRect() ?: return null
+                if (binding.bottomCapsuleWrapper.translationY >= binding.bottomCapsuleWrapper.height / 2f) {
+                    return null
                 }
-                MotionEvent.ACTION_MOVE -> {
-                    if (isEdgeCandidate && !isEdgeDragging) {
-                        val dx = ev.rawX - edgeDownX
-                        val dy = ev.rawY - edgeDownY
-                        if (abs(dx) > touchSlop && abs(dx) > abs(dy)) {
-                            captureCurrentTabThumbnail()
-                            hideKeyboardAndClearFocus()
+                return rect
+            }
 
-                            val current = binding.tabViewPager.currentItem
-                            if (dx < 0f && current == activeTabs.lastIndex) {
-                                createNewTab(isPrivate = isPrivateMode, switchTo = false, insertAtStart = false)
-                                edgePreInsertedSide = 1
-                            } else if (dx > 0f && current == 0) {
-                                createNewTab(isPrivate = isPrivateMode, switchTo = false, insertAtStart = true)
-                                binding.tabViewPager.setCurrentItem(1, false)
-                                edgePreInsertedSide = -1
-                            }
-
-                            isEdgeDragging = binding.tabViewPager.beginFakeDrag()
-                            edgeLastX = ev.rawX
-                        }
-                    }
-                    if (isEdgeDragging) {
-                        val step = ev.rawX - edgeLastX
-                        edgeLastX = ev.rawX
-                        binding.tabViewPager.fakeDragBy(step)
-                        return true
+            override fun pageRect(): Rect? {
+                val rect = binding.tabViewPager.screenRect() ?: return null
+                if (binding.topUrlBar.visibility == View.VISIBLE) {
+                    val topBarRect = binding.topUrlBar.screenRect()
+                    if (topBarRect != null) {
+                        rect.top = topBarRect.bottom
                     }
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    if (isEdgeDragging) {
-                        val totalDx = ev.rawX - edgeDownX
-                        binding.tabViewPager.endFakeDrag()
-                        isEdgeDragging = false
-                        isEdgeCandidate = false
+                val bRect = barRect()
+                if (bRect != null) {
+                    rect.bottom = bRect.top
+                }
+                return rect
+            }
 
-                        val threshold = 100f
-                        if (edgePreInsertedSide == 1 && totalDx < -threshold) {
-                            smoothScrollToTab(activeTabs.lastIndex)
-                        } else if (edgePreInsertedSide == -1 && totalDx > threshold) {
-                            smoothScrollToTab(0)
-                        }
-                        edgePreInsertedSide = 0
-                        return true
-                    }
-                    isEdgeCandidate = false
-                    edgePreInsertedSide = 0
+            override fun canScrollPage(direction: Int): Boolean {
+                val tab = currentTab() ?: return false
+                if (tab.isStartPage) return false
+                return currentWebView()?.canScrollHorizontally(direction) == true
+            }
+
+            override fun canGoBack(): Boolean {
+                val tab = currentTab() ?: return false
+                return !tab.isStartPage
+            }
+
+            override fun canGoForward(): Boolean {
+                val tab = currentTab() ?: return false
+                val wv = currentWebView()
+                return (!tab.isStartPage && wv?.canGoForward() == true) || (tab.isStartPage && tab.lastVisitedUrl.isNotBlank())
+            }
+
+            override fun goBack() {
+                navigateBackCurrentTab()
+            }
+
+            override fun goForward() {
+                navigateForwardCurrentTab()
+            }
+
+            override fun tabSwipeStart(dx: Float) {
+                captureCurrentTabThumbnail()
+                hideKeyboardAndClearFocus()
+                val current = binding.tabViewPager.currentItem
+                if (dx < 0f && current == activeTabs.lastIndex) {
+                    createNewTab(isPrivate = isPrivateMode, switchTo = false, insertAtStart = false)
+                    edgePreInsertedSide = 1
+                } else if (dx > 0f && current == 0) {
+                    createNewTab(isPrivate = isPrivateMode, switchTo = false, insertAtStart = true)
+                    binding.tabViewPager.setCurrentItem(1, false)
+                    edgePreInsertedSide = -1
+                }
+                isEdgeDragging = binding.tabViewPager.beginFakeDrag()
+            }
+
+            override fun tabSwipeMove(step: Float) {
+                if (isEdgeDragging) {
+                    binding.tabViewPager.fakeDragBy(step)
                 }
             }
+
+            override fun tabSwipeEnd(totalDx: Float) {
+                if (isEdgeDragging) {
+                    binding.tabViewPager.endFakeDrag()
+                }
+                val threshold = 100f
+                if (edgePreInsertedSide == 1 && totalDx < -threshold) {
+                    smoothScrollToTab(activeTabs.lastIndex)
+                } else if (edgePreInsertedSide == -1 && totalDx > threshold) {
+                    smoothScrollToTab(0)
+                }
+                edgePreInsertedSide = 0
+            }
+        })
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        return browserSwipe.handle(ev) { super.dispatchTouchEvent(it) }
+    }
+
+    private fun handleExternalScheme(view: WebView?, url: String): Boolean {
+        val lowerUrl = url.lowercase()
+        if (lowerUrl.startsWith("http:") ||
+            lowerUrl.startsWith("https:") ||
+            lowerUrl.startsWith("about:") ||
+            lowerUrl.startsWith("data:") ||
+            lowerUrl.startsWith("blob:") ||
+            lowerUrl.startsWith("javascript:") ||
+            lowerUrl.startsWith("file:")
+        ) {
+            return false
         }
-        return super.dispatchTouchEvent(ev)
+
+        if (lowerUrl.startsWith("intent:")) {
+            try {
+                val intent = Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
+                intent.addCategory(Intent.CATEGORY_BROWSABLE)
+                intent.component = null
+                intent.selector = null
+                try {
+                    startActivity(intent)
+                } catch (e: Exception) {
+                    if (e is android.content.ActivityNotFoundException || e is SecurityException) {
+                        val fallbackUrl = intent.getStringExtra("browser_fallback_url")
+                        if (fallbackUrl != null && fallbackUrl.lowercase().startsWith("http")) {
+                            view?.loadUrl(fallbackUrl)
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+            return true
+        }
+
+        try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            intent.addCategory(Intent.CATEGORY_BROWSABLE)
+            startActivity(intent)
+        } catch (_: Exception) {}
+        return true
+    }
+
+    private var netCallback: ConnectivityManager.NetworkCallback? = null
+    private var wasValidated = false
+
+    private fun watchNetwork() {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        wasValidated = false
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                val isValidated = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                if (isValidated && !wasValidated) {
+                    wasValidated = true
+                    runOnUiThread {
+                        retryOfflineTabs()
+                    }
+                } else if (!isValidated) {
+                    wasValidated = false
+                }
+            }
+
+            override fun onLost(network: Network) {
+                wasValidated = false
+            }
+        }
+        netCallback = callback
+        try {
+            cm.registerDefaultNetworkCallback(callback)
+        } catch (_: Exception) {}
+    }
+
+    private fun unwatchNetwork() {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        netCallback?.let {
+            try {
+                cm.unregisterNetworkCallback(it)
+            } catch (_: Exception) {}
+        }
+        netCallback = null
+    }
+
+    private fun retryOfflineTabs() {
+        webViewCache.values.forEach { wv ->
+            val container = (wv.parent as? View)?.parent as? FrameLayout ?: return@forEach
+            OfflineScreen.retry(container, wv)
+        }
     }
 
     private fun smoothScrollToTab(targetItem: Int) {
@@ -12568,6 +12764,7 @@ class MainActivity : AppCompatActivity() {
                                 return true
                             }
                         }
+                        if (handleExternalScheme(view, request?.url?.toString() ?: "")) return true
                         return super.shouldOverrideUrlLoading(view, request)
                     }
 
@@ -12584,7 +12781,11 @@ class MainActivity : AppCompatActivity() {
 
                     override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                         if (url != offlineFailedUrl) offlineFailedUrl = null
-                        OfflineScreen.hide(b.root)
+                        OfflineScreen.hide(b.root, wv)
+                        if (url != null && url.startsWith("http") && OfflineScreen.hasNoNetwork(this@MainActivity)) {
+                            offlineFailedUrl = url
+                            OfflineScreen.show(b.root, wv, url)
+                        }
                         if (binding.tabViewPager.currentItem == holder.bindingAdapterPosition) {
                             setReloadSpinning(true)
                             binding.videoPlayingPill.visibility = View.GONE
@@ -12601,7 +12802,7 @@ class MainActivity : AppCompatActivity() {
 
                     override fun onPageFinished(view: WebView?, url: String?) {
                         val failed = offlineFailedUrl
-                        if (failed != null) OfflineScreen.show(b.root, wv, failed) else OfflineScreen.hide(b.root)
+                        if (failed != null) OfflineScreen.show(b.root, wv, failed) else OfflineScreen.hide(b.root, wv)
                         offlineFailedUrl = null
                         // Keep the page's first and last lines clear of the floating bars
                         view?.evaluateJavascript(
@@ -14990,28 +15191,48 @@ object OfflineScreen {
     private val storedUrls = WeakHashMap<WebView, String>()
 
     fun isNoInternetError(context: Context, errorCode: Int): Boolean {
-        val isNetworkError = when (errorCode) {
-            WebViewClient.ERROR_HOST_LOOKUP,
-            WebViewClient.ERROR_CONNECT,
-            WebViewClient.ERROR_TIMEOUT,
-            WebViewClient.ERROR_IO -> true
-            else -> false
+        when (errorCode) {
+            WebViewClient.ERROR_UNSUPPORTED_SCHEME,
+            WebViewClient.ERROR_BAD_URL,
+            WebViewClient.ERROR_FILE,
+            WebViewClient.ERROR_FILE_NOT_FOUND -> return false
         }
-        if (!isNetworkError) return false
+        if (hasNoNetwork(context)) return true
+        val isTargetError = errorCode == WebViewClient.ERROR_HOST_LOOKUP ||
+                errorCode == WebViewClient.ERROR_CONNECT ||
+                errorCode == WebViewClient.ERROR_TIMEOUT ||
+                errorCode == WebViewClient.ERROR_IO ||
+                errorCode == WebViewClient.ERROR_UNKNOWN
+        if (!isTargetError) return false
 
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val activeNetwork = cm?.activeNetwork
+        val caps = activeNetwork?.let { cm.getNetworkCapabilities(it) }
+        val isValidated = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        return !isValidated
+    }
+
+    fun hasNoNetwork(context: Context): Boolean {
         return try {
             val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-            val activeNetwork = cm?.activeNetwork
-            if (activeNetwork != null) {
-                val caps = cm.getNetworkCapabilities(activeNetwork)
-                val isInternet = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
-                val isValidated = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
-                !(isInternet && isValidated)
-            } else {
-                true
-            }
+            val network = cm?.activeNetwork
+            val caps = network?.let { cm.getNetworkCapabilities(it) }
+            network == null || caps == null || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
         } catch (e: Exception) {
-            true
+            false
+        }
+    }
+
+    fun isVisible(container: FrameLayout): Boolean {
+        return container.findViewWithTag<View>(TAG_OFFLINE) != null
+    }
+
+    fun retry(container: FrameLayout, target: WebView) {
+        val overlay = container.findViewWithTag<WebView>(TAG_OFFLINE) ?: return
+        val url = storedUrls[overlay] ?: target.url
+        hide(container, target)
+        if (!url.isNullOrEmpty()) {
+            target.loadUrl(url)
         }
     }
 
@@ -15019,9 +15240,11 @@ object OfflineScreen {
         val existing = container.findViewWithTag<WebView>(TAG_OFFLINE)
         if (existing != null) {
             storedUrls[existing] = failingUrl
+            target.visibility = View.INVISIBLE
             return
         }
 
+        target.visibility = View.INVISIBLE
         val context = container.context
         val offlineWebView = WebView(context).apply {
             tag = TAG_OFFLINE
@@ -15042,7 +15265,7 @@ object OfflineScreen {
                 if (event.action == MotionEvent.ACTION_UP) {
                     v.performClick()
                     val urlToRetry = storedUrls[this] ?: failingUrl
-                    hide(container)
+                    hide(container, target)
                     target.loadUrl(urlToRetry)
                 }
                 true
@@ -15058,13 +15281,29 @@ object OfflineScreen {
         container.addView(offlineWebView, params)
     }
 
-    fun hide(container: FrameLayout) {
-        val view = container.findViewWithTag<WebView>(TAG_OFFLINE)
-        if (view != null) {
-            storedUrls.remove(view)
-            container.removeView(view)
-            view.post {
-                view.destroy()
+    fun hide(container: FrameLayout, target: WebView? = null) {
+        val overlay = container.findViewWithTag<WebView>(TAG_OFFLINE)
+        if (overlay != null) {
+            storedUrls.remove(overlay)
+            container.removeView(overlay)
+            overlay.post {
+                try {
+                    overlay.destroy()
+                } catch (_: Exception) {}
+            }
+        }
+        restoreWebViewsVisibility(container)
+        target?.visibility = View.VISIBLE
+    }
+
+    private fun restoreWebViewsVisibility(view: View) {
+        if (view is WebView && view.tag != TAG_OFFLINE) {
+            if (view.visibility == View.INVISIBLE) {
+                view.visibility = View.VISIBLE
+            }
+        } else if (view is android.view.ViewGroup) {
+            for (i in 0 until view.childCount) {
+                restoreWebViewsVisibility(view.getChildAt(i))
             }
         }
     }
@@ -15171,18 +15410,10 @@ class SkipChevronView(context: Context, private val pointsRight: Boolean) : View
   }
   .duck-img {
     position: absolute;
-    top: 255.5px;
-    left: 144px;
-    width: 381px;
-    height: 381px;
-    pointer-events: none;
-  }
-  .overlay-svg {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 669px;
-    height: 1199px;
+    top: 270px;
+    left: 135.5px;
+    width: 406px;
+    height: 406px;
     pointer-events: none;
   }
 </style>
@@ -15190,25 +15421,7 @@ class SkipChevronView(context: Context, private val pointsRight: Boolean) : View
 <body>
   <div id="stage">
     <img src="bg.webp" class="bg-img" alt="">
-
-    <svg class="overlay-svg" viewBox="0 0 669 1199">
-      <circle cx="334.5" cy="481" r="167" fill="none" stroke="#a80f16" stroke-width="2" />
-      <circle cx="334.5" cy="481" r="127" fill="none" stroke="#a80f16" stroke-width="2" />
-      <circle cx="334.5" cy="481" r="147" fill="none" stroke="#d81e24" stroke-width="38" />
-      <path d="M 230 376 A 147 147 0 0 1 334.5 334" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" opacity="0.7" />
-      <path d="M 439 586 A 147 147 0 0 1 334.5 628" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" opacity="0.5" />
-    </svg>
-
-    <img src="duck.webp" class="duck-img" alt="">
-
-    <svg class="overlay-svg" viewBox="0 0 669 1199">
-      <g transform="translate(334.5, 481) rotate(-26)">
-        <rect x="-126" y="-21" width="252" height="42" rx="4" fill="#a80f16" />
-        <rect x="-125" y="-20" width="250" height="40" rx="3" fill="#d81e24" />
-        <line x1="-115" y1="-12" x2="115" y2="-12" stroke="#ffffff" stroke-width="3" stroke-linecap="round" opacity="0.7" />
-      </g>
-    </svg>
-  </div>
+    <img src="duck.webp" class="duck-img" alt="">  </div>
 
   <script>
     function updateScale() {
@@ -15224,6 +15437,616 @@ class SkipChevronView(context: Context, private val pointsRight: Boolean) : View
   </script>
 </body>
 </html>
+''',
+    "app/src/main/java/com/onni/browser/BrowserSwipe.kt": r'''package com.onni.browser
+
+import android.app.Activity
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Rect
+import android.os.Build
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewConfiguration
+import android.view.WindowManager
+import android.widget.FrameLayout
+import kotlin.math.abs
+import kotlin.math.min
+
+class BrowserSwipe(private val activity: Activity, private val host: Host) {
+
+    interface Host {
+        fun isBlocked(): Boolean
+        fun barRect(): Rect?
+        fun pageRect(): Rect?
+        fun canScrollPage(direction: Int): Boolean
+        fun canGoBack(): Boolean
+        fun canGoForward(): Boolean
+        fun goBack()
+        fun goForward()
+        fun tabSwipeStart(dx: Float)
+        fun tabSwipeMove(step: Float)
+        fun tabSwipeEnd(totalDx: Float)
+    }
+
+    private enum class Mode {
+        NONE, BAR, PAGE
+    }
+
+    private val touchSlop = ViewConfiguration.get(activity).scaledTouchSlop
+    private val pageThresholdDp = 28f * activity.resources.displayMetrics.density
+    private val dp96 = 96f * activity.resources.displayMetrics.density
+    private val dp44 = (44f * activity.resources.displayMetrics.density).toInt()
+    private val dp16 = 16f * activity.resources.displayMetrics.density
+
+    private var mode = Mode.NONE
+    private var isCaptured = false
+    private var hasAbandoned = false
+
+    private var downX = 0f
+    private var downY = 0f
+    private var lastX = 0f
+    private var downTime = 0L
+
+    private var arrowView: ArrowBubbleView? = nullptr()
+
+    fun handle(ev: MotionEvent, superDispatch: (MotionEvent) -> Boolean): Boolean {
+        val action = ev.actionMasked
+        val x = ev.rawX
+        val y = ev.rawY
+
+        if (isCaptured) {
+            when (action) {
+                MotionEvent.ACTION_MOVE -> {
+                    when (mode) {
+                        Mode.BAR -> {
+                            val step = x - lastX
+                            lastX = x
+                            host.tabSwipeMove(step)
+                        }
+                        Mode.PAGE -> {
+                            val dx = x - downX
+                            val progress = min(1f, abs(dx) / dp96)
+                            arrowView?.update(x, y, dx, progress)
+                        }
+                        Mode.NONE -> {}
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    when (mode) {
+                        Mode.BAR -> {
+                            host.tabSwipeEnd(x - downX)
+                        }
+                        Mode.PAGE -> {
+                            val dx = x - downX
+                            val progress = min(1f, abs(dx) / dp96)
+                            if (progress >= 1f) {
+                                if (dx > 0f) {
+                                    host.goBack()
+                                } else {
+                                    host.goForward()
+                                }
+                            }
+                            removeArrowView(animateOut = true)
+                        }
+                        Mode.NONE -> {}
+                    }
+                    resetState()
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    when (mode) {
+                        Mode.BAR -> {
+                            host.tabSwipeEnd(x - downX)
+                        }
+                        Mode.PAGE -> {
+                            removeArrowView(animateOut = false)
+                        }
+                        Mode.NONE -> {}
+                    }
+                    resetState()
+                }
+            }
+            return true
+        }
+
+        when (action) {
+            MotionEvent.ACTION_DOWN -> {
+                resetState()
+                downX = x
+                downY = y
+                lastX = x
+                downTime = ev.eventTime
+
+                if (host.isBlocked()) {
+                    mode = Mode.NONE
+                } else {
+                    val bar = host.barRect()
+                    val page = host.pageRect()
+                    val ix = x.toInt()
+                    val iy = y.toInt()
+
+                    if (bar != null && bar.contains(ix, iy)) {
+                        // Tab swipe only from the two side corners; the middle keeps its own gestures
+                        val side = bar.width() * 0.28f
+                        mode = if (x <= bar.left + side || x >= bar.right - side) Mode.BAR else Mode.NONE
+                    } else if (page != null && page.contains(ix, iy)) {
+                        mode = Mode.PAGE
+                    } else {
+                        mode = Mode.NONE
+                    }
+                }
+            }
+
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                if (isCaptured && mode == Mode.BAR) {
+                    host.tabSwipeEnd(0f)
+                }
+                hasAbandoned = true
+                mode = Mode.NONE
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                if (hasAbandoned || mode == Mode.NONE) {
+                    return superDispatch(ev)
+                }
+
+                val dx = x - downX
+                val dy = y - downY
+                val absDx = abs(dx)
+                val absDy = abs(dy)
+
+                if (absDy > touchSlop && absDy > absDx) {
+                    hasAbandoned = true
+                    return superDispatch(ev)
+                }
+
+                if (mode == Mode.PAGE) {
+                    if (ev.eventTime - downTime > 450) {
+                        hasAbandoned = true
+                        return superDispatch(ev)
+                    }
+                    val scrollDir = if (dx > 0) -1 else 1
+                    if (host.canScrollPage(scrollDir)) {
+                        hasAbandoned = true
+                        return superDispatch(ev)
+                    }
+                    if (dx > 0 && !host.canGoBack()) {
+                        hasAbandoned = true
+                        return superDispatch(ev)
+                    }
+                    if (dx < 0 && !host.canGoForward()) {
+                        hasAbandoned = true
+                        return superDispatch(ev)
+                    }
+                }
+
+                val threshold = if (mode == Mode.BAR) 1.5f * touchSlop else pageThresholdDp
+
+                if (absDx > threshold && absDx > 2f * absDy) {
+                    isCaptured = true
+
+                    val cancelEvent = MotionEvent.obtain(ev).also {
+                        it.action = MotionEvent.ACTION_CANCEL
+                    }
+                    superDispatch(cancelEvent)
+                    cancelEvent.recycle()
+
+                    when (mode) {
+                        Mode.BAR -> {
+                            host.tabSwipeStart(dx)
+                            lastX = x
+                        }
+                        Mode.PAGE -> {
+                            showArrowView(x, y, dx)
+                        }
+                        Mode.NONE -> {}
+                    }
+                    return true
+                }
+            }
+
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                resetState()
+            }
+        }
+
+        return superDispatch(ev)
+    }
+
+    private fun resetState() {
+        mode = Mode.NONE
+        isCaptured = false
+        hasAbandoned = false
+        arrowView = null
+    }
+
+    private fun showArrowView(rawX: Float, rawY: Float, dx: Float) {
+        val decorView = activity.window.decorView as? ViewGroup ?: return
+        val view = ArrowBubbleView(activity)
+        arrowView = view
+
+        val lp = FrameLayout.LayoutParams(dp44, dp44)
+        decorView.addView(view, lp)
+
+        val progress = min(1f, abs(dx) / dp96)
+        view.update(rawX, rawY, dx, progress)
+    }
+
+    private fun removeArrowView(animateOut: Boolean) {
+        val view = arrowView ?: return
+        arrowView = null
+        val decorView = activity.window.decorView as? ViewGroup
+
+        if (animateOut && decorView != null) {
+            view.animate().alpha(0f).scaleX(0.8f).scaleY(0.8f).setDuration(150).withEndAction {
+                decorView.removeView(view)
+            }.start()
+        } else {
+            decorView?.removeView(view)
+        }
+    }
+
+    private inner class ArrowBubbleView(context: Context) : View(context) {
+        private val circlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val arrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 3f * resources.displayMetrics.density
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        private val path = Path()
+        private var wasReady = false
+        private var pointsBack = true
+
+        init {
+            alpha = 0f
+            scaleX = 0.5f
+            scaleY = 0.5f
+        }
+
+        fun update(rawX: Float, rawY: Float, dx: Float, progress: Float) {
+            alpha = 1f
+            scaleX = 1f
+            scaleY = 1f
+
+            val isBack = dx > 0f
+            pointsBack = isBack
+            val ready = progress >= 1f
+
+            if (ready && !wasReady) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                } else {
+                    @Suppress("DEPRECATION")
+                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                }
+            } else if (!ready && wasReady) {
+                // dropped below 1
+            }
+            wasReady = ready
+
+            if (ready) {
+                circlePaint.color = 0xFF8AB4F8.toInt()
+                arrowPaint.color = 0xFF202124.toInt()
+            } else {
+                circlePaint.color = 0xE6303134.toInt()
+                arrowPaint.color = 0xFFFFFFFF.toInt()
+            }
+            invalidate()
+
+            val decorView = activity.window.decorView as ViewGroup
+            val decorLoc = intArrayOf(0, 0)
+            decorView.getLocationOnScreen(decorLoc)
+
+            val decorY = rawY - decorLoc[1]
+            val centerY = decorY - (dp44 / 2f)
+            translationY = centerY
+
+            val maxSlide = dp16 + dp44
+            val slideOffset = maxSlide * progress
+
+            if (isBack) {
+                val leftEdgeX = -dp44.toFloat()
+                translationX = leftEdgeX + slideOffset
+            } else {
+                val screenWidth = decorView.width.toFloat()
+                val rightEdgeX = screenWidth
+                translationX = rightEdgeX - slideOffset
+            }
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val radius = width / 2f
+            canvas.drawCircle(radius, radius, radius, circlePaint)
+
+            path.reset()
+            val isBack = pointsBack
+            val cx = radius
+            val cy = radius
+            val arrowSize = 6f * resources.displayMetrics.density
+
+            if (isBack) {
+                // Point left
+                path.moveTo(cx + arrowSize, cy - arrowSize)
+                path.lineTo(cx - arrowSize, cy)
+                path.lineTo(cx + arrowSize, cy + arrowSize)
+            } else {
+                // Point right
+                path.moveTo(cx - arrowSize, cy - arrowSize)
+                path.lineTo(cx + arrowSize, cy)
+                path.lineTo(cx - arrowSize, cy + arrowSize)
+            }
+            canvas.drawPath(path, arrowPaint)
+        }
+    }
+
+    private fun nullptr(): ArrowBubbleView? = null
+}
+''',
+    "app/src/main/java/com/onni/browser/OnniMenuSheet.kt": r'''package com.onni.browser
+
+import android.animation.ValueAnimator
+import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import kotlin.math.max
+import kotlin.math.min
+
+class OnniMenuSheet(context: Context) : LinearLayout(context) {
+
+    val content: LinearLayout
+    var onDismiss: (() -> Unit)? = null
+
+    private val scrollView: ScrollView
+    private val handleTouchArea: LinearLayout
+    private val handleBar: View
+
+    private var sheetHeight = -1
+    private var isDragging = false
+    private var dragStartY = 0f
+    private var initialHeight = 0
+    private var touchSlop = 16
+    private var isContentDragging = false
+    private var contentDragStartY = 0f
+    private var isAnimating = false
+
+    init {
+        orientation = VERTICAL
+        isClickable = true
+        isFocusable = true
+
+        val density = resources.displayMetrics.density
+        val cornerRadius = 16f * density
+        val bgDrawable = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            setColor(0xCC0F0F0F.toInt())
+            cornerRadii = floatArrayOf(
+                cornerRadius, cornerRadius,
+                cornerRadius, cornerRadius,
+                0f, 0f,
+                0f, 0f
+            )
+        }
+        background = bgDrawable
+
+        handleTouchArea = LinearLayout(context).apply {
+            layoutParams = LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (22 * density).toInt()
+            )
+            orientation = VERTICAL
+            gravity = Gravity.CENTER
+            isClickable = true
+            isFocusable = true
+        }
+
+        handleBar = View(context).apply {
+            val handleWidth = (36 * density).toInt()
+            val handleHeight = (4 * density).toInt()
+            layoutParams = LayoutParams(handleWidth, handleHeight)
+            val handleBg = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(0x66FFFFFF)
+                setCornerRadius(handleHeight / 2f)
+            }
+            background = handleBg
+        }
+        handleTouchArea.addView(handleBar)
+        addView(handleTouchArea)
+
+        content = LinearLayout(context).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            orientation = VERTICAL
+        }
+
+        scrollView = ScrollView(context).apply {
+            layoutParams = LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            isFillViewport = true
+            addView(content)
+        }
+        addView(scrollView)
+
+        val configuration = android.view.ViewConfiguration.get(context)
+        touchSlop = configuration.scaledTouchSlop
+
+        setupTouchListeners(density)
+    }
+
+    private fun setupTouchListeners(density: Float) {
+        val minHeightPx = (160 * density).toInt()
+
+        handleTouchArea.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    if (isAnimating) return@setOnTouchListener true
+                    isDragging = true
+                    dragStartY = event.rawY
+                    initialHeight = if (sheetHeight > 0) sheetHeight else measuredHeight
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!isDragging) return@setOnTouchListener true
+                    val dy = dragStartY - event.rawY
+                    val parentHeight = (parent as? View)?.height ?: resources.displayMetrics.heightPixels
+                    val maxHeight = (parentHeight * 0.92).toInt()
+                    val newHeight = (initialHeight + dy).toInt()
+                    sheetHeight = min(max(newHeight, minHeightPx), maxHeight)
+                    requestLayout()
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (!isDragging) return@setOnTouchListener true
+                    isDragging = false
+                    if (sheetHeight > 0 && sheetHeight < (160 * density) + 40 * density) {
+                        dismiss()
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.action) {
+            MotionEvent.ACTION_DOWN -> {
+                contentDragStartY = ev.rawY
+                isContentDragging = false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dy = ev.rawY - contentDragStartY
+                val startedBelowHandle = ev.y - dy > handleTouchArea.bottom
+                if (startedBelowHandle && scrollView.scrollY <= 0 && dy > touchSlop) {
+                    isContentDragging = true
+                    return true
+                }
+            }
+        }
+        return super.onInterceptTouchEvent(ev)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val density = resources.displayMetrics.density
+
+        if (isContentDragging) {
+            when (event.action) {
+                MotionEvent.ACTION_MOVE -> {
+                    val dy = event.rawY - contentDragStartY
+                    translationY = max(0f, dy)
+                    return true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    isContentDragging = false
+                    if (translationY > 100f * density) {
+                        dismiss()
+                    } else {
+                        animateTranslationY(translationY, 0f) {
+                            translationY = 0f
+                        }
+                    }
+                    return true
+                }
+            }
+        }
+
+        return super.onTouchEvent(event)
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val parentWidth = MeasureSpec.getSize(widthMeasureSpec)
+        val parentHeight = MeasureSpec.getSize(heightMeasureSpec)
+
+        val maxAllowedWidth = parentWidth - (16 * resources.displayMetrics.density).toInt()
+        val targetWidth = min(maxAllowedWidth, (420 * resources.displayMetrics.density).toInt())
+        val exactWidthSpec = MeasureSpec.makeMeasureSpec(targetWidth, MeasureSpec.EXACTLY)
+
+        scrollView.measure(
+            exactWidthSpec,
+            MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+        )
+        val contentMeasuredHeight = scrollView.getChildAt(0).measuredHeight + handleTouchArea.layoutParams.height
+
+        val defaultMaxHeight = (parentHeight * 0.80).toInt()
+        val absoluteMaxHeight = (parentHeight * 0.92).toInt()
+        val minHeightPx = (160 * resources.displayMetrics.density).toInt()
+
+        val height = if (sheetHeight == -1) {
+            min(max(contentMeasuredHeight, minHeightPx), defaultMaxHeight)
+        } else {
+            min(max(sheetHeight, minHeightPx), absoluteMaxHeight)
+        }
+
+        val exactHeightSpec = MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY)
+        super.onMeasure(exactWidthSpec, exactHeightSpec)
+    }
+
+    fun present() {
+        animate().cancel()
+        sheetHeight = -1
+        isDragging = false
+        isContentDragging = false
+        visibility = View.VISIBLE
+        scrollView.scrollTo(0, 0)
+        requestLayout()
+
+        alpha = 0f
+        translationY = resources.displayMetrics.heightPixels * 0.6f
+        isAnimating = true
+        animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setDuration(250)
+            .withEndAction { isAnimating = false }
+            .start()
+    }
+
+    fun dismiss() {
+        isAnimating = true
+        animate()
+            .alpha(0f)
+            .translationY(height.toFloat())
+            .setDuration(200)
+            .withEndAction {
+                translationY = 0f
+                isAnimating = false
+                onDismiss?.invoke()
+            }
+            .start()
+    }
+
+    private fun animateTranslationY(from: Float, to: Float, onEnd: () -> Unit) {
+        isAnimating = true
+        val animator = ValueAnimator.ofFloat(from, to)
+        animator.duration = 200
+        animator.addUpdateListener { anim ->
+            translationY = anim.animatedValue as Float
+        }
+        animator.addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                isAnimating = false
+                onEnd()
+            }
+        })
+        animator.start()
+    }
+}
 ''',
 }
 
