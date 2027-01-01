@@ -6701,37 +6701,163 @@ internal class SnowOverlay(
         }
 
         private fun buildCap(e: CapEntry, w: Int, h: Int, ins: Float) {
-            e.w = w; e.h = h; e.inset = ins
-            val l = ins; val r = w - ins; val t = ins
-            val span = (r - l).coerceAtLeast(8f)
-            val cr = ((h - 2f * ins) * 0.5f).coerceIn(0f, span * 0.35f)
-            val x0 = l + cr * 0.2f; val x1 = r - cr * 0.2f
-            val cw = (x1 - x0).coerceAtLeast(4f)
-            val bumps = 5; val step = cw / bumps
-            e.snow.reset(); e.shade.reset(); e.icicles.reset()
-            e.snow.moveTo(x0, t + cr * 0.35f)
-            e.snow.quadTo(x0, t - 2f * dp, x0 + step * 0.5f, t - 5.5f * dp)
-            for (i in 0 until bumps) {
-                val px = x0 + (i + 0.5f) * step
-                val nx = x0 + (i + 1f) * step
-                val pk = (if (i % 2 == 0) 8.5f else 6f) * dp
-                e.snow.quadTo(px, t - pk, nx, t - (if (i == bumps - 1) 1.5f else 4f) * dp)
+            e.w = w
+            e.h = h
+            e.inset = ins
+            e.snow.reset()
+            e.shade.reset()
+            e.icicles.reset()
+
+            val left = ins
+            val top = ins
+            val right = w - ins
+            val bottom = h - ins
+            val pillW = right - left
+            val pillH = bottom - top
+            if (pillW <= 0f || pillH <= 0f) return
+
+            val r = kotlin.math.max(0f, kotlin.math.min(kotlin.math.min(pillH * 0.5f, pillW * 0.5f), 31f * dp))
+            if (r <= 0f) return
+
+            val lcx = left + r
+            val rcx = right - r
+            val cy = top + r
+            val degToRad = kotlin.math.PI / 180.0
+            val startDeg = 200.0
+            val arcSpanDeg = 70.0
+            val arcLen = (r * arcSpanDeg * degToRad).toFloat()
+            val flatLen = kotlin.math.max(0f, rcx - lcx)
+            val totalLen = arcLen * 2f + flatLen
+            if (totalLen <= 0f) return
+
+            val arcSteps = 18
+            val flatSteps = if (flatLen > 0f) kotlin.math.max(8, (flatLen / (4f * dp)).toInt()) else 0
+            val maxPts = arcSteps * 2 + flatSteps + 4
+
+            val px = FloatArray(maxPts)
+            val py = FloatArray(maxPts)
+            val nx = FloatArray(maxPts)
+            val ny = FloatArray(maxPts)
+            val dist = FloatArray(maxPts)
+            var n = 0
+
+            for (i in 0..arcSteps) {
+                val frac = i.toDouble() / arcSteps
+                val rad = (startDeg + arcSpanDeg * frac) * degToRad
+                val c = kotlin.math.cos(rad).toFloat()
+                val s = kotlin.math.sin(rad).toFloat()
+                px[n] = lcx + r * c
+                py[n] = cy + r * s
+                nx[n] = c
+                ny[n] = s
+                dist[n] = arcLen * frac.toFloat()
+                n++
             }
-            e.snow.quadTo(x1, t - 2f * dp, x1, t + cr * 0.35f)
-            e.snow.quadTo(x0 + cw * 0.5f, t + 3f * dp, x0, t + cr * 0.35f)
-            e.snow.close()
-            e.shade.moveTo(x0 + 2f * dp, t + cr * 0.3f)
-            e.shade.quadTo(x0 + cw * 0.5f, t + 3.2f * dp, x1 - 2f * dp, t + cr * 0.3f)
-            e.shade.quadTo(x0 + cw * 0.5f, t + 0.2f * dp, x0 + 2f * dp, t + cr * 0.3f)
-            e.shade.close()
-            addIcicle(e.icicles, x0 + cr * 0.35f + 2f * dp, t + 2f * dp, 2.2f * dp, 9f * dp)
-            addIcicle(e.icicles, x0 + cr * 0.8f + 5f * dp, t + 1.5f * dp, 1.8f * dp, 6f * dp)
-            addIcicle(e.icicles, x1 - cr * 0.35f - 2f * dp, t + 2f * dp, 2.2f * dp, 8f * dp)
-            addIcicle(e.icicles, x1 - cr * 0.8f - 5f * dp, t + 1.5f * dp, 1.7f * dp, 5f * dp)
+
+            if (flatSteps > 1) {
+                for (i in 1 until flatSteps) {
+                    val frac = i.toFloat() / flatSteps
+                    px[n] = lcx + flatLen * frac
+                    py[n] = top
+                    nx[n] = 0f
+                    ny[n] = -1f
+                    dist[n] = arcLen + flatLen * frac
+                    n++
+                }
+            }
+
+            for (i in 0..arcSteps) {
+                val frac = i.toDouble() / arcSteps
+                val rad = (270.0 + arcSpanDeg * frac) * degToRad
+                val c = kotlin.math.cos(rad).toFloat()
+                val s = kotlin.math.sin(rad).toFloat()
+                px[n] = rcx + r * c
+                py[n] = cy + r * s
+                nx[n] = c
+                ny[n] = s
+                dist[n] = arcLen + flatLen + arcLen * frac.toFloat()
+                n++
+            }
+
+            val taperLen = arcLen / 3f
+            val baseThick = 7f * dp
+            val overlap = 2f * dp
+            val shadeThick = 2.2f * dp
+
+            val ox = FloatArray(n)
+            val oy = FloatArray(n)
+            val ix = FloatArray(n)
+            val iy = FloatArray(n)
+            val sx = FloatArray(n)
+            val sy = FloatArray(n)
+
+            for (i in 0 until n) {
+                val s = dist[i]
+                val edge = kotlin.math.min(s, totalLen - s)
+                val tNorm = if (taperLen > 0f) kotlin.math.min(1f, kotlin.math.max(0f, edge / taperLen)) else 1f
+                val taper = kotlin.math.sin(tNorm * (kotlin.math.PI * 0.5)).toFloat()
+
+                val u = s / totalLen
+                val lump = (
+                    1.5f * kotlin.math.sin(u * kotlin.math.PI * 6.0) +
+                    0.9f * kotlin.math.sin(u * kotlin.math.PI * 13.0 + 1.1) +
+                    0.45f * kotlin.math.cos(u * kotlin.math.PI * 21.0 + 0.4)
+                ).toFloat() * dp
+
+                val outerOff = kotlin.math.max(0f, (baseThick + lump) * taper)
+                val innerOff = -overlap * taper
+                val shadeTopOff = innerOff + shadeThick * taper
+
+                ox[i] = px[i] + nx[i] * outerOff
+                oy[i] = py[i] + ny[i] * outerOff
+                ix[i] = px[i] + nx[i] * innerOff
+                iy[i] = py[i] + ny[i] * innerOff
+                sx[i] = px[i] + nx[i] * shadeTopOff
+                sy[i] = py[i] + ny[i] * shadeTopOff
+            }
+
+            traceBand(e.snow, ox, oy, ix, iy, n)
+            traceBand(e.shade, sx, sy, ix, iy, n)
+
+            val icicleAngles = floatArrayOf(220f, 246f, 294f, 320f)
+            val icicleLens = floatArrayOf(6f * dp, 8.5f * dp, 7.2f * dp, 5.5f * dp)
+            val icicleHalfW = floatArrayOf(1.9f * dp, 2.3f * dp, 2.1f * dp, 1.8f * dp)
+            for (i in icicleAngles.indices) {
+                val deg = icicleAngles[i]
+                val rad = deg * degToRad
+                val cx = if (deg < 270f) lcx else rcx
+                val bx = cx + r * kotlin.math.cos(rad).toFloat()
+                val by = cy + r * kotlin.math.sin(rad).toFloat()
+                addIcicle(e.icicles, bx, by, icicleHalfW[i], icicleLens[i])
+            }
         }
 
-        private fun addIcicle(p: Path, cx: Float, y: Float, hw: Float, len: Float) {
-            p.moveTo(cx - hw, y); p.lineTo(cx + hw, y); p.lineTo(cx, y + len); p.close()
+        private fun traceBand(path: Path, ox: FloatArray, oy: FloatArray, ix: FloatArray, iy: FloatArray, count: Int) {
+            if (count < 2) return
+            path.moveTo(ox[0], oy[0])
+            for (i in 1 until count - 1) {
+                val mx = (ox[i] + ox[i + 1]) * 0.5f
+                val my = (oy[i] + oy[i + 1]) * 0.5f
+                path.quadTo(ox[i], oy[i], mx, my)
+            }
+            path.lineTo(ox[count - 1], oy[count - 1])
+            path.lineTo(ix[count - 1], iy[count - 1])
+            for (i in count - 2 downTo 1) {
+                val mx = (ix[i] + ix[i - 1]) * 0.5f
+                val my = (iy[i] + iy[i - 1]) * 0.5f
+                path.quadTo(ix[i], iy[i], mx, my)
+            }
+            path.lineTo(ix[0], iy[0])
+            path.close()
+        }
+
+        private fun addIcicle(path: Path, bx: Float, by: Float, halfW: Float, len: Float) {
+            val topY = by - 0.8f * dp
+            val tipY = by + len
+            path.moveTo(bx - halfW, topY)
+            path.quadTo(bx - halfW * 0.35f, by + len * 0.45f, bx, tipY)
+            path.quadTo(bx + halfW * 0.35f, by + len * 0.45f, bx + halfW, topY)
+            path.close()
         }
 
         private fun initFlakes(w: Int, h: Int) {
@@ -6772,7 +6898,6 @@ internal class SnowOverlay(
                 v.getLocationInWindow(loc)
                 canvas.save()
                 canvas.translate((loc[0] - selfLoc[0]).toFloat(), (loc[1] - selfLoc[1]).toFloat())
-                canvas.scale(1f, capS, 0f, e.inset)
                 paint.color = 0xFFFFFFFF.toInt()
                 paint.alpha = (242 * capS).toInt()
                 canvas.drawPath(e.snow, paint)
@@ -6783,7 +6908,6 @@ internal class SnowOverlay(
                     canvas.restore()
                     canvas.save()
                     canvas.translate((loc[0] - selfLoc[0]).toFloat(), (loc[1] - selfLoc[1]).toFloat())
-                    canvas.scale(1f, iceS, 0f, e.inset + 2f * dp)
                     paint.color = 0xFFD9F0FF.toInt()
                     paint.alpha = (210 * iceS).toInt()
                     canvas.drawPath(e.icicles, paint)
