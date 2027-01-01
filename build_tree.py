@@ -1857,7 +1857,7 @@ jobs:
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Snow after 15 seconds without touch"
+                            android:text="Snow starts after 15 seconds; builds smoothly over 10 seconds"
                             android:textColor="#CCFFFFFF"
                             android:textSize="11sp" />
                     </LinearLayout>
@@ -5891,7 +5891,7 @@ internal object OnniDownloader {
         val cancelled = AtomicBoolean(false)
     }
 
-    private val exts = setOf("mp4", "webm", "m4v", "mkv", "m3u8")
+    private val exts = setOf("mp4", "webm", "m4v", "mkv", "m3u8", "mpd")
     private val attrRe = Regex("""([A-Z0-9-]+)=("[^"]*"|[^,]*)""")
     private val resRe = Regex("""(?i)(?:^|[^0-9])(2160|1440|1080|720|540|480|360|240)p(?:$|[^0-9a-z])""")
     private val active = ConcurrentHashMap<String, Progress>()
@@ -6887,9 +6887,10 @@ internal class SnowOverlay(
 
         override fun onDraw(canvas: Canvas) {
             if (!flakesReady && width > 0 && height > 0) initFlakes(width, height)
-            val acc = (elapsed / 4f).coerceIn(0f, 1f)
-            val capS = 1f - (1f - acc) * (1f - acc)
-            val iceS = ((acc - 0.35f) / 0.65f).coerceIn(0f, 1f)
+            val acc = (elapsed / 10f).coerceIn(0f, 1f)
+            val capS = acc * acc * (3f - 2f * acc)
+            val iceRaw = ((acc - 0.55f) / 0.45f).coerceIn(0f, 1f)
+            val iceS = iceRaw * iceRaw * (3f - 2f * iceRaw)
             getLocationInWindow(selfLoc)
             for (i in 0 until capCount) {
                 val e = caps[i]
@@ -14049,7 +14050,17 @@ class MainActivity : AppCompatActivity() {
         val wv = currentWebView() ?: return
         val headers = downloadHeaders()
         val title = wv.title?.takeIf { it.isNotBlank() } ?: "video"
-        val js = "(function(){var r=[];document.querySelectorAll('video,video source').forEach(function(e){var u=e.currentSrc||e.src;if(u&&u.indexOf('http')===0)r.push(u);});performance.getEntriesByType('resource').forEach(function(e){if(/[.](m3u8|mp4|webm)([?#]|$)/i.test(e.name))r.push(e.name);});return JSON.stringify(r);})();"
+        val js = "(function(){" +
+            "var r=[],seen={};function add(u){try{if(!u)return;u=new URL(u,location.href).href;if(/^https?:/i.test(u)&&!seen[u]){seen[u]=1;r.push(u);}}catch(e){}}" +
+            "document.querySelectorAll('video').forEach(function(v){" +
+            "add(v.currentSrc);add(v.src);v.querySelectorAll('source').forEach(function(x){add(x.src);add(x.getAttribute('src'));});" +
+            "['data-src','data-video','data-url','data-hls'].forEach(function(k){add(v.getAttribute(k));});" +
+            "});" +
+            "document.querySelectorAll('video source,video source[type^=\\\"video/\\\"]').forEach(function(e){add(e.src||e.href||e.getAttribute('src'));});" +
+            "performance.getEntriesByType('resource').forEach(function(e){" +
+            "var n=e.name||'',t=(e.initiatorType||'').toLowerCase();" +
+            "if(/[.](m3u8|mp4|webm|m4v|mpd)([?#]|$)/i.test(n)||t==='video')add(n);" +
+            "});return JSON.stringify(r);})();"
         wv.evaluateJavascript(js) { result ->
             val fromPage = ArrayList<String>()
             try {
