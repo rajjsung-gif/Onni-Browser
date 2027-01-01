@@ -1827,6 +1827,47 @@ jobs:
                 </LinearLayout>
 
                 <LinearLayout
+                    android:id="@+id/rowSnowfall"
+                    android:layout_width="match_parent"
+                    android:layout_height="64dp"
+                    android:layout_marginTop="8dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="16dp">
+                    <ImageView
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:src="@android:drawable/ic_menu_compass"
+                        app:tint="#FFFFFF" />
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Snowfall"
+                            android:textColor="#FFFFFF"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Snow after 15 seconds without touch"
+                            android:textColor="#CCFFFFFF"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+                    <com.onni.browser.LiquidGlowSwitch
+                        android:id="@+id/switchSnowfall"
+                        android:layout_width="58dp"
+                        android:layout_height="32dp" />
+                </LinearLayout>
+
+                <LinearLayout
                     android:id="@+id/rowNavBarStyle"
                     android:layout_width="match_parent"
                     android:layout_height="64dp"
@@ -6465,6 +6506,311 @@ internal object AdShield {
 <paths>
     <files-path name="downloads" path="downloads/" />
 </paths>
+''',
+
+    "app/src/main/java/com/onni/browser/SnowOverlay.kt": r'''package com.onni.browser
+
+import android.app.Activity
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import kotlin.math.PI
+import kotlin.math.sin
+import kotlin.random.Random
+
+internal class SnowOverlay(
+    private val activity: Activity,
+    private val root: ViewGroup,
+    private val targets: List<Pair<Int, Float>>,
+    private val allowed: () -> Boolean
+) {
+    private val dp = activity.resources.displayMetrics.density
+    private val handler = Handler(Looper.getMainLooper())
+    private var snowView: SnowView? = null
+    private var active = false
+    private var fadingOut = false
+
+    private val startRun = Runnable { tryStart() }
+    private val checkRun = object : Runnable {
+        override fun run() {
+            if (!active || snowView == null) return
+            if (!isEnabled(activity) || !allowed()) {
+                fadeOut()
+                restartTimer()
+            } else {
+                snowView?.refreshTargets()
+                handler.postDelayed(this, 1000L)
+            }
+        }
+    }
+
+    fun onTouch(ev: MotionEvent) {
+        if (!active) return
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            if (snowView != null) fadeOut()
+            restartTimer()
+        } else if (snowView == null) {
+            restartTimer()
+        }
+    }
+
+    fun resume() {
+        active = true
+        restartTimer()
+    }
+
+    fun pause() {
+        active = false
+        handler.removeCallbacksAndMessages(null)
+        removeNow()
+    }
+
+    private fun restartTimer() {
+        handler.removeCallbacks(startRun)
+        if (active && isEnabled(activity)) handler.postDelayed(startRun, IDLE_MS)
+    }
+
+    private fun tryStart() {
+        if (!active || snowView != null || !isEnabled(activity)) return
+        if (!allowed()) {
+            restartTimer()
+            return
+        }
+        val view = SnowView(activity).apply {
+            isClickable = false
+            isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            elevation = 60f * dp
+            alpha = 0f
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+        snowView = view
+        fadingOut = false
+        root.addView(view)
+        view.refreshTargets()
+        view.start()
+        view.animate().alpha(1f).setDuration(900L).start()
+        handler.postDelayed(checkRun, 1000L)
+    }
+
+    private fun fadeOut() {
+        val v = snowView ?: return
+        if (fadingOut) return
+        fadingOut = true
+        handler.removeCallbacks(checkRun)
+        v.animate().cancel()
+        v.animate().alpha(0f).setDuration(400L).withEndAction { removeNow() }.start()
+    }
+
+    private fun removeNow() {
+        val v = snowView ?: return
+        snowView = null
+        fadingOut = false
+        v.animate().cancel()
+        v.stop()
+        root.removeView(v)
+    }
+
+    private class Flake(
+        var x: Float = 0f, var y: Float = 0f, var r: Float = 0f,
+        var speed: Float = 0f, var amp: Float = 0f,
+        var freq: Float = 0f, var phase: Float = 0f, var alpha: Int = 200
+    )
+
+    private class CapEntry(
+        var view: View? = null, var w: Int = -1, var h: Int = -1, var inset: Float = -1f,
+        val snow: Path = Path(), val shade: Path = Path(), val icicles: Path = Path()
+    )
+
+    private inner class SnowView(context: Context) : View(context) {
+        private val flakes = Array(70) { Flake() }
+        private val caps = ArrayList<CapEntry>(8)
+        private var capCount = 0
+        private val loc = IntArray(2)
+        private val selfLoc = IntArray(2)
+        private val visRect = Rect()
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private var running = false
+        private var lastMs = 0L
+        private var elapsed = 0f
+        private var flakesReady = false
+        private val frame = object : Runnable {
+            override fun run() {
+                if (!running) return
+                val now = SystemClock.uptimeMillis()
+                val dt = ((now - lastMs) / 1000f).coerceIn(0f, 0.05f)
+                lastMs = now
+                elapsed += dt
+                stepFlakes(dt)
+                invalidate()
+                postOnAnimation(this)
+            }
+        }
+
+        fun start() {
+            running = true
+            elapsed = 0f
+            lastMs = SystemClock.uptimeMillis()
+            postOnAnimation(frame)
+        }
+
+        fun stop() {
+            running = false
+            removeCallbacks(frame)
+            for (i in 0 until caps.size) caps[i].view = null
+            capCount = 0
+        }
+
+        fun refreshTargets() {
+            val prev = capCount
+            capCount = 0
+            collect(root)
+            for (i in capCount until prev) caps[i].view = null
+        }
+
+        private fun collect(v: View) {
+            if (!v.isShown || v === this) return
+            val id = v.id
+            if (id != NO_ID) {
+                for (i in targets.indices) {
+                    val t = targets[i]
+                    if (t.first == id && v.getGlobalVisibleRect(visRect) && !visRect.isEmpty) {
+                        val e = if (capCount < caps.size) caps[capCount] else CapEntry().also { caps.add(it) }
+                        e.view = v
+                        val ins = t.second * dp
+                        if (e.w != v.width || e.h != v.height || e.inset != ins) buildCap(e, v.width, v.height, ins)
+                        capCount++
+                        break
+                    }
+                }
+            }
+            if (v is ViewGroup) {
+                for (i in 0 until v.childCount) collect(v.getChildAt(i))
+            }
+        }
+
+        private fun buildCap(e: CapEntry, w: Int, h: Int, ins: Float) {
+            e.w = w; e.h = h; e.inset = ins
+            val l = ins; val r = w - ins; val t = ins
+            val span = (r - l).coerceAtLeast(8f)
+            val cr = ((h - 2f * ins) * 0.5f).coerceIn(0f, span * 0.35f)
+            val x0 = l + cr * 0.2f; val x1 = r - cr * 0.2f
+            val cw = (x1 - x0).coerceAtLeast(4f)
+            val bumps = 5; val step = cw / bumps
+            e.snow.reset(); e.shade.reset(); e.icicles.reset()
+            e.snow.moveTo(x0, t + cr * 0.35f)
+            e.snow.quadTo(x0, t - 2f * dp, x0 + step * 0.5f, t - 5.5f * dp)
+            for (i in 0 until bumps) {
+                val px = x0 + (i + 0.5f) * step
+                val nx = x0 + (i + 1f) * step
+                val pk = (if (i % 2 == 0) 8.5f else 6f) * dp
+                e.snow.quadTo(px, t - pk, nx, t - (if (i == bumps - 1) 1.5f else 4f) * dp)
+            }
+            e.snow.quadTo(x1, t - 2f * dp, x1, t + cr * 0.35f)
+            e.snow.quadTo(x0 + cw * 0.5f, t + 3f * dp, x0, t + cr * 0.35f)
+            e.snow.close()
+            e.shade.moveTo(x0 + 2f * dp, t + cr * 0.3f)
+            e.shade.quadTo(x0 + cw * 0.5f, t + 3.2f * dp, x1 - 2f * dp, t + cr * 0.3f)
+            e.shade.quadTo(x0 + cw * 0.5f, t + 0.2f * dp, x0 + 2f * dp, t + cr * 0.3f)
+            e.shade.close()
+            addIcicle(e.icicles, x0 + cr * 0.35f + 2f * dp, t + 2f * dp, 2.2f * dp, 9f * dp)
+            addIcicle(e.icicles, x0 + cr * 0.8f + 5f * dp, t + 1.5f * dp, 1.8f * dp, 6f * dp)
+            addIcicle(e.icicles, x1 - cr * 0.35f - 2f * dp, t + 2f * dp, 2.2f * dp, 8f * dp)
+            addIcicle(e.icicles, x1 - cr * 0.8f - 5f * dp, t + 1.5f * dp, 1.7f * dp, 5f * dp)
+        }
+
+        private fun addIcicle(p: Path, cx: Float, y: Float, hw: Float, len: Float) {
+            p.moveTo(cx - hw, y); p.lineTo(cx + hw, y); p.lineTo(cx, y + len); p.close()
+        }
+
+        private fun initFlakes(w: Int, h: Int) {
+            for (f in flakes) {
+                f.x = Random.nextFloat() * w
+                f.y = Random.nextFloat() * h
+                f.r = (1.3f + Random.nextFloat() * 2.4f) * dp
+                f.speed = (16f + Random.nextFloat() * 26f) * dp
+                f.amp = (6f + Random.nextFloat() * 14f) * dp
+                f.freq = 0.6f + Random.nextFloat() * 1.1f
+                f.phase = Random.nextFloat() * (2f * PI.toFloat())
+                f.alpha = 115 + Random.nextInt(125)
+            }
+            flakesReady = true
+        }
+
+        private fun stepFlakes(dt: Float) {
+            val w = width; val h = height
+            if (w <= 0 || h <= 0) return
+            if (!flakesReady) initFlakes(w, h)
+            for (f in flakes) {
+                f.y += f.speed * dt
+                f.phase += f.freq * dt
+                if (f.y > h + f.r * 2f) { f.y = -f.r * 2f; f.x = Random.nextFloat() * w }
+            }
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            if (!flakesReady && width > 0 && height > 0) initFlakes(width, height)
+            val acc = (elapsed / 4f).coerceIn(0f, 1f)
+            val capS = 1f - (1f - acc) * (1f - acc)
+            val iceS = ((acc - 0.35f) / 0.65f).coerceIn(0f, 1f)
+            getLocationInWindow(selfLoc)
+            for (i in 0 until capCount) {
+                val e = caps[i]
+                val v = e.view ?: continue
+                if (!v.isShown) continue
+                v.getLocationInWindow(loc)
+                canvas.save()
+                canvas.translate((loc[0] - selfLoc[0]).toFloat(), (loc[1] - selfLoc[1]).toFloat())
+                canvas.scale(1f, capS, 0f, e.inset)
+                paint.color = 0xFFFFFFFF.toInt()
+                paint.alpha = (242 * capS).toInt()
+                canvas.drawPath(e.snow, paint)
+                paint.color = 0xFFB5DCF5.toInt()
+                paint.alpha = (165 * capS).toInt()
+                canvas.drawPath(e.shade, paint)
+                if (iceS > 0.01f) {
+                    canvas.restore()
+                    canvas.save()
+                    canvas.translate((loc[0] - selfLoc[0]).toFloat(), (loc[1] - selfLoc[1]).toFloat())
+                    canvas.scale(1f, iceS, 0f, e.inset + 2f * dp)
+                    paint.color = 0xFFD9F0FF.toInt()
+                    paint.alpha = (210 * iceS).toInt()
+                    canvas.drawPath(e.icicles, paint)
+                }
+                canvas.restore()
+            }
+            paint.color = 0xFFFFFFFF.toInt()
+            for (f in flakes) {
+                paint.alpha = f.alpha
+                canvas.drawCircle(f.x + sin(f.phase) * f.amp, f.y, f.r, paint)
+            }
+        }
+    }
+
+    companion object {
+        private const val IDLE_MS = 15_000L
+        private const val PREFS = "snow_overlay"
+        private const val KEY_ENABLED = "enabled"
+
+        fun isEnabled(context: Context): Boolean =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, true)
+
+        fun setEnabled(context: Context, enabled: Boolean) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_ENABLED, enabled).apply()
+        }
+    }
+}
 ''',
 
     "app/src/main/java/com/onni/browser/SplashActivity.kt": """/**
@@ -11127,6 +11473,13 @@ class SettingsActivity : AppCompatActivity() {
         binding.switchDesktopDefault.setOnCheckedChangeListener { _, checked ->
             storage.saveSettings(storage.getSettings().copy(desktopModeDefault = checked))
         }
+        binding.switchSnowfall.setCheckedImmediate(SnowOverlay.isEnabled(this))
+        binding.switchSnowfall.setOnCheckedChangeListener { _, checked ->
+            SnowOverlay.setEnabled(this, checked)
+        }
+        binding.rowSnowfall.setOnClickListener {
+            binding.switchSnowfall.performClick()
+        }
         binding.rowDesktopMode.setOnClickListener {
             binding.switchDesktopDefault.performClick()
         }
@@ -11210,6 +11563,7 @@ class SettingsActivity : AppCompatActivity() {
             binding.rowSearchEngine to cyan,
             binding.rowOpenShield to cyan,
             binding.rowDesktopMode to cyan,
+            binding.rowSnowfall to cyan,
             binding.rowNavBarStyle to cyan,
             binding.rowAppTheme to lavender,
             binding.rowThemePreset to lavender,
@@ -12185,6 +12539,7 @@ class MainActivity : AppCompatActivity() {
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var videoPlayerOverlay: OnniVideoPlayerOverlay? = null
     private var isVideoOverlayActive = false
+    private var snowOverlay: SnowOverlay? = null
     private val videoFallbackHandler = Handler(Looper.getMainLooper())
     private val lazyImgHandler = Handler(Looper.getMainLooper())
     private val backdropHandler = Handler(Looper.getMainLooper())
@@ -12276,6 +12631,11 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         OfflineView.preload(this)
+        snowOverlay = SnowOverlay(
+            this,
+            binding.mainRoot,
+            listOf(R.id.prismSearchContainer to 12f, R.id.topUrlBar to 0f, R.id.bottomCapsuleWrapper to 0f)
+        ) { !isVideoOverlayActive && binding.videoPlayingPill.visibility != View.VISIBLE && hasWindowFocus() }
 
         storage = BrowserStorage(this)
         CookieManager.getInstance().setAcceptCookie(true)
@@ -12333,8 +12693,14 @@ class MainActivity : AppCompatActivity() {
         binding.bottomCapsuleWrapper.post { scheduleBottomBarBackdropCapture(0L) }
     }
 
+    override fun onPause() {
+        snowOverlay?.pause()
+        super.onPause()
+    }
+
     override fun onResume() {
         super.onResume()
+        snowOverlay?.resume()
         applyThemeLive()
         scheduleBottomBarBackdropCapture(42L)
     }
@@ -12903,6 +13269,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        snowOverlay?.onTouch(ev)
         return browserSwipe.handle(ev) { super.dispatchTouchEvent(it) }
     }
 
