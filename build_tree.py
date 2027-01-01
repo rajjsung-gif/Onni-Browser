@@ -5913,16 +5913,12 @@ internal object OnniDownloader {
         val accept = requestHeaders.entries.firstOrNull { it.key.equals("Accept", ignoreCase = true) }?.value ?: ""
         val range = requestHeaders.entries.firstOrNull { it.key.equals("Range", ignoreCase = true) }?.value
         val isVideoAccept = accept.startsWith("video/", ignoreCase = true)
-        val hasVideoKeyword = lower.contains("m3u8") || lower.contains(".mpd") || lower.contains("mime=video") || lower.contains("video/mp4") || lower.contains("/hls/") || lower.contains("playlist") || lower.contains("master")
+        val contentType = requestHeaders.entries.firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }?.value ?: ""
+        val isVideoContent = contentType.startsWith("video/", ignoreCase = true) || contentType.contains("mpegurl", ignoreCase = true) || contentType.contains("dash+xml", ignoreCase = true)
+        val hasVideoKeyword = listOf("m3u8", ".mpd", "mime=video", "video/mp4", "/hls/", "playlist", "master", "videoplayback", "manifest", "/media/").any { lower.contains(it) }
 
-        // Many players (including embedded/AJAX players) request extensionless media
-        // URLs with Accept: */*. Keep non-static candidates and validate them later
-        // by MIME type / MP4 signature in options(); do not require a .mp4/.m3u8 URL.
-        val mediaHint = isVideoAccept || range != null || hasVideoKeyword ||
-            lower.contains("manifest") || lower.contains("segment") ||
-            lower.contains("videoplayback") || lower.contains("media")
-        if (ext in ignoredExts) return
-        if (!mediaHint && ext in setOf("js", "css", "html", "json")) return
+        // Range headers are common for images, scripts and page assets; do not treat them as video evidence.
+        if (ext !in exts && ext != "txt" && !isVideoAccept && !isVideoContent && !hasVideoKeyword) return
 
         synchronized(sniffedMap) {
             sniffedMap.remove(url)
@@ -14057,41 +14053,33 @@ class MainActivity : AppCompatActivity() {
         val wv = currentWebView() ?: return
         val headers = downloadHeaders()
         val title = wv.title?.takeIf { it.isNotBlank() } ?: "video"
-        // Only collect media requests while a real HTML5 video of at least 180 seconds is present.
-        // This avoids treating short pre-roll ads as the requested feature video.
         val js = "(function(){" +
             "var r=[],seen={};function add(u){try{if(!u)return;u=new URL(u,location.href).href;if(/^https?:/i.test(u)&&!seen[u]){seen[u]=1;r.push(u);}}catch(e){}}" +
-            "var vs=Array.prototype.slice.call(document.querySelectorAll('video'));" +
-            "var eligible=vs.filter(function(v){return isFinite(v.duration)&&v.duration>=180;});" +
-            "if(!eligible.length)return JSON.stringify({ok:false,urls:[]});" +
-            "eligible.sort(function(a,b){return (b.videoWidth*b.videoHeight)-(a.videoWidth*a.videoHeight);});" +
-            "eligible.forEach(function(v){" +
-            "add(v.currentSrc);add(v.src);v.querySelectorAll('source').forEach(function(x){add(x.src);add(x.getAttribute('src'));});" +
-            "['data-src','data-video','data-url','data-hls','data-file','data-stream'].forEach(function(k){add(v.getAttribute(k));});" +
-            "});" +
-            "performance.getEntriesByType('resource').forEach(function(e){" +
-            "var n=e.name||'',t=(e.initiatorType||'').toLowerCase();" +
-            "if(/[.](m3u8|mp4|webm|m4v|mpd)([?#]|$)/i.test(n)||t==='video'||/manifest|playlist|videoplayback|\\/media\\//i.test(n))add(n);" +
-            "});return JSON.stringify({ok:true,urls:r});})();"
+            // Only inspect sources belonging to a real HTML5 video of at least 180 seconds.
+            "var longVideo=false;document.querySelectorAll('video').forEach(function(v){var d=Number(v.duration);if(!isFinite(d)||d<180)return;longVideo=true;" +
+            "add(v.currentSrc);add(v.src);v.querySelectorAll('source').forEach(function(x){add(x.src||x.getAttribute('src'));});" +
+            "['data-src','data-video','data-url','data-hls','data-file','data-stream'].forEach(function(k){add(v.getAttribute(k));});});" +
+            // Resource URLs are useful only when the page exposes a qualifying long video.
+            "if(longVideo)performance.getEntriesByType('resource').forEach(function(e){var n=e.name||'',t=(e.initiatorType||'').toLowerCase();" +
+            "if(/[.](m3u8|mp4|webm|m4v|mpd)([?#]|$)/i.test(n)||t==='video'||/(manifest|playlist|videoplayback|\\/media\\/)/i.test(n))add(n);});" +
+            "return JSON.stringify({longVideo:longVideo,urls:r});})();"
         wv.evaluateJavascript(js) { result ->
             val fromPage = ArrayList<String>()
-            var eligibleDurationFound = false
             try {
                 val payload = org.json.JSONObject(org.json.JSONTokener(result).nextValue() as String)
-                eligibleDurationFound = payload.optBoolean("ok", false)
+                val longVideo = payload.optBoolean("longVideo", false)
                 val arr = payload.optJSONArray("urls") ?: org.json.JSONArray()
                 for (i in 0 until arr.length()) fromPage.add(arr.getString(i))
+                if (!longVideo) fromPage.clear()
             } catch (_: Exception) {
-            }
-            if (!eligibleDurationFound || fromPage.isEmpty()) {
-                Toast.makeText(this, "3 minute se lamba video play karein, phir Download dabayein", Toast.LENGTH_LONG).show()
-                return@evaluateJavascript
             }
             Toast.makeText(this, "Finding video qualities…", Toast.LENGTH_SHORT).show()
             Thread {
                 val options = try {
-                    // Use page-associated sources only; raw sniffed requests can include ad URLs.
-                    OnniDownloader.options(fromPage, headers)
+                    // Do not mix every sniffed request into results: ad requests often look like media.
+                    // Use captured network URLs only after a qualifying long HTML5 video is present.
+                    if (fromPage.isNotEmpty()) OnniDownloader.options((fromPage + OnniDownloader.sniffed()).distinct(), headers)
+                    else emptyList<OnniDownloader.Option>()
                 } catch (_: Exception) {
                     emptyList<OnniDownloader.Option>()
                 }
@@ -14100,7 +14088,7 @@ class MainActivity : AppCompatActivity() {
                     if (options.isEmpty()) {
                         val host = Uri.parse(headers["Referer"] ?: "").host ?: ""
                         val msg = if (host.endsWith("youtube.com") || host == "youtu.be") "YouTube videos cannot be downloaded"
-                            else "No downloadable video found. Play the video for a few seconds and try again. Some sites use protected streaming."
+                            else "3 minute se lambi video play karein, phir Download dabayein. Protected ya unsupported players detect nahi ho sakte."
                         Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
                     } else {
                         DownloadUi.pickQuality(this, options) { startDownload(it, title, headers) }
