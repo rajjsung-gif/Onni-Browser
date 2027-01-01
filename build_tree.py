@@ -14057,28 +14057,41 @@ class MainActivity : AppCompatActivity() {
         val wv = currentWebView() ?: return
         val headers = downloadHeaders()
         val title = wv.title?.takeIf { it.isNotBlank() } ?: "video"
+        // Only collect media requests while a real HTML5 video of at least 180 seconds is present.
+        // This avoids treating short pre-roll ads as the requested feature video.
         val js = "(function(){" +
             "var r=[],seen={};function add(u){try{if(!u)return;u=new URL(u,location.href).href;if(/^https?:/i.test(u)&&!seen[u]){seen[u]=1;r.push(u);}}catch(e){}}" +
-            "document.querySelectorAll('video').forEach(function(v){" +
+            "var vs=Array.prototype.slice.call(document.querySelectorAll('video'));" +
+            "var eligible=vs.filter(function(v){return isFinite(v.duration)&&v.duration>=180;});" +
+            "if(!eligible.length)return JSON.stringify({ok:false,urls:[]});" +
+            "eligible.sort(function(a,b){return (b.videoWidth*b.videoHeight)-(a.videoWidth*a.videoHeight);});" +
+            "eligible.forEach(function(v){" +
             "add(v.currentSrc);add(v.src);v.querySelectorAll('source').forEach(function(x){add(x.src);add(x.getAttribute('src'));});" +
-            "['data-src','data-video','data-url','data-hls'].forEach(function(k){add(v.getAttribute(k));});" +
+            "['data-src','data-video','data-url','data-hls','data-file','data-stream'].forEach(function(k){add(v.getAttribute(k));});" +
             "});" +
-            "document.querySelectorAll('video source,video source[type^=\\\"video/\\\"]').forEach(function(e){add(e.src||e.href||e.getAttribute('src'));});" +
             "performance.getEntriesByType('resource').forEach(function(e){" +
             "var n=e.name||'',t=(e.initiatorType||'').toLowerCase();" +
             "if(/[.](m3u8|mp4|webm|m4v|mpd)([?#]|$)/i.test(n)||t==='video'||/manifest|playlist|videoplayback|\\/media\\//i.test(n))add(n);" +
-            "});return JSON.stringify(r);})();"
+            "});return JSON.stringify({ok:true,urls:r});})();"
         wv.evaluateJavascript(js) { result ->
             val fromPage = ArrayList<String>()
+            var eligibleDurationFound = false
             try {
-                val arr = org.json.JSONArray(org.json.JSONTokener(result).nextValue() as String)
+                val payload = org.json.JSONObject(org.json.JSONTokener(result).nextValue() as String)
+                eligibleDurationFound = payload.optBoolean("ok", false)
+                val arr = payload.optJSONArray("urls") ?: org.json.JSONArray()
                 for (i in 0 until arr.length()) fromPage.add(arr.getString(i))
             } catch (_: Exception) {
+            }
+            if (!eligibleDurationFound || fromPage.isEmpty()) {
+                Toast.makeText(this, "3 minute se lamba video play karein, phir Download dabayein", Toast.LENGTH_LONG).show()
+                return@evaluateJavascript
             }
             Toast.makeText(this, "Finding video qualities…", Toast.LENGTH_SHORT).show()
             Thread {
                 val options = try {
-                    OnniDownloader.options(fromPage + OnniDownloader.sniffed(), headers)
+                    // Use page-associated sources only; raw sniffed requests can include ad URLs.
+                    OnniDownloader.options(fromPage, headers)
                 } catch (_: Exception) {
                     emptyList<OnniDownloader.Option>()
                 }
