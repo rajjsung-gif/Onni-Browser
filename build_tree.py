@@ -5915,7 +5915,14 @@ internal object OnniDownloader {
         val isVideoAccept = accept.startsWith("video/", ignoreCase = true)
         val hasVideoKeyword = lower.contains("m3u8") || lower.contains(".mpd") || lower.contains("mime=video") || lower.contains("video/mp4") || lower.contains("/hls/") || lower.contains("playlist") || lower.contains("master")
 
-        if (ext !in exts && ext != "txt" && !isVideoAccept && range == null && !hasVideoKeyword) return
+        // Many players (including embedded/AJAX players) request extensionless media
+        // URLs with Accept: */*. Keep non-static candidates and validate them later
+        // by MIME type / MP4 signature in options(); do not require a .mp4/.m3u8 URL.
+        val mediaHint = isVideoAccept || range != null || hasVideoKeyword ||
+            lower.contains("manifest") || lower.contains("segment") ||
+            lower.contains("videoplayback") || lower.contains("media")
+        if (ext in ignoredExts) return
+        if (!mediaHint && ext in setOf("js", "css", "html", "json")) return
 
         synchronized(sniffedMap) {
             sniffedMap.remove(url)
@@ -14059,7 +14066,7 @@ class MainActivity : AppCompatActivity() {
             "document.querySelectorAll('video source,video source[type^=\\\"video/\\\"]').forEach(function(e){add(e.src||e.href||e.getAttribute('src'));});" +
             "performance.getEntriesByType('resource').forEach(function(e){" +
             "var n=e.name||'',t=(e.initiatorType||'').toLowerCase();" +
-            "if(/[.](m3u8|mp4|webm|m4v|mpd)([?#]|$)/i.test(n)||t==='video')add(n);" +
+            "if(/[.](m3u8|mp4|webm|m4v|mpd)([?#]|$)/i.test(n)||t==='video'||/manifest|playlist|videoplayback|\\/media\\//i.test(n))add(n);" +
             "});return JSON.stringify(r);})();"
         wv.evaluateJavascript(js) { result ->
             val fromPage = ArrayList<String>()
