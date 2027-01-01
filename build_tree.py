@@ -5907,18 +5907,18 @@ internal object OnniDownloader {
         if (isBlocked(url)) return
         val lower = url.lowercase()
         val ext = urlExt(lower)
-        val ignoredExts = setOf("ts", "m4s", "js", "css", "png", "jpg", "jpeg", "gif", "webp", "svg", "ico", "woff", "woff2", "ttf", "json", "html", "vtt", "srt", "aac")
+        // Segment and page assets are not standalone download candidates. They are
+        // discovered through their parent HLS/DASH manifest instead.
+        val ignoredExts = setOf("ts", "m4s", "cmfv", "cmfa", "aac", "mp3", "vtt", "srt", "key", "js", "css", "png", "jpg", "jpeg", "gif", "webp", "svg", "ico", "woff", "woff2", "ttf", "json", "html")
         if (ext in ignoredExts) return
 
         val accept = requestHeaders.entries.firstOrNull { it.key.equals("Accept", ignoreCase = true) }?.value ?: ""
-        val range = requestHeaders.entries.firstOrNull { it.key.equals("Range", ignoreCase = true) }?.value
-        val isVideoAccept = accept.startsWith("video/", ignoreCase = true)
-        val contentType = requestHeaders.entries.firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }?.value ?: ""
-        val isVideoContent = contentType.startsWith("video/", ignoreCase = true) || contentType.contains("mpegurl", ignoreCase = true) || contentType.contains("dash+xml", ignoreCase = true)
-        val hasVideoKeyword = listOf("m3u8", ".mpd", "mime=video", "video/mp4", "/hls/", "playlist", "master", "videoplayback", "manifest", "/media/").any { lower.contains(it) }
+        val isVideoAccept = accept.contains("video/", ignoreCase = true) || accept.contains("application/vnd.apple.mpegurl", ignoreCase = true) || accept.contains("application/dash+xml", ignoreCase = true)
+        val hasExplicitManifestHint = lower.contains(".m3u8") || lower.contains(".mpd") || lower.contains("mime=video") || lower.contains("video/mp4") || lower.contains("/hls/")
 
-        // Range headers are common for images, scripts and page assets; do not treat them as video evidence.
-        if (ext !in exts && ext != "txt" && !isVideoAccept && !isVideoContent && !hasVideoKeyword) return
+        // A Range header alone is common for fonts, images and documents; it must
+        // never be treated as proof that a request is a video.
+        if (ext !in exts && !isVideoAccept && !hasExplicitManifestHint) return
 
         synchronized(sniffedMap) {
             sniffedMap.remove(url)
@@ -5972,6 +5972,10 @@ internal object OnniDownloader {
             val ext = urlExt(c)
             if (ext == "m3u8") {
                 processPlaylist(c, merged, result, mutableSetOf())
+            } else if (ext == "mpd") {
+                // Do not offer an MPD manifest as if it were a playable video file.
+                // DASH requires parsing Representation/SegmentTemplate/SegmentBase.
+                result.add(Option("Unknown", c, false, merged))
             } else if (ext in exts) {
                 processFile(c, merged, result)
             } else {
@@ -14055,31 +14059,44 @@ class MainActivity : AppCompatActivity() {
         val title = wv.title?.takeIf { it.isNotBlank() } ?: "video"
         val js = "(function(){" +
             "var r=[],seen={};function add(u){try{if(!u)return;u=new URL(u,location.href).href;if(/^https?:/i.test(u)&&!seen[u]){seen[u]=1;r.push(u);}}catch(e){}}" +
-            // Only inspect sources belonging to a real HTML5 video of at least 180 seconds.
-            "var longVideo=false;document.querySelectorAll('video').forEach(function(v){var d=Number(v.duration);if(!isFinite(d)||d<180)return;longVideo=true;" +
-            "add(v.currentSrc);add(v.src);v.querySelectorAll('source').forEach(function(x){add(x.src||x.getAttribute('src'));});" +
-            "['data-src','data-video','data-url','data-hls','data-file','data-stream'].forEach(function(k){add(v.getAttribute(k));});});" +
-            // Resource URLs are useful only when the page exposes a qualifying long video.
-            "if(longVideo)performance.getEntriesByType('resource').forEach(function(e){var n=e.name||'',t=(e.initiatorType||'').toLowerCase();" +
-            "if(/[.](m3u8|mp4|webm|m4v|mpd)([?#]|$)/i.test(n)||t==='video'||/(manifest|playlist|videoplayback|\\/media\\/)/i.test(n))add(n);});" +
-            "return JSON.stringify({longVideo:longVideo,urls:r});})();"
+            "document.querySelectorAll('video').forEach(function(v){" +
+            "add(v.currentSrc);add(v.src);v.querySelectorAll('source').forEach(function(x){add(x.src);add(x.getAttribute('src'));});" +
+            "['data-src','data-video','data-url','data-hls'].forEach(function(k){add(v.getAttribute(k));});" +
+            "});" +
+            "document.querySelectorAll('video source,video source[type^=\\\"video/\\\"]').forEach(function(e){add(e.src||e.href||e.getAttribute('src'));});" +
+            "(window.__onniMediaRequests||[]).forEach(add);" +
+            "performance.getEntriesByType('resource').forEach(function(e){" +
+            "var n=e.name||'',t=(e.initiatorType||'').toLowerCase();" +
+            "if(/[.](m3u8|mp4|webm|m4v|mpd)([?#]|$)/i.test(n)||t==='video')add(n);" +
+            "});" +
+            "var ds=[];document.querySelectorAll('video').forEach(function(v){if(Number.isFinite(v.duration)&&v.duration>0)ds.push(v.duration);});" +
+            "return JSON.stringify({urls:r,duration:ds.length?Math.max.apply(Math,ds):-1});})();"
         wv.evaluateJavascript(js) { result ->
             val fromPage = ArrayList<String>()
+            var knownDuration = -1.0
             try {
-                val payload = org.json.JSONObject(org.json.JSONTokener(result).nextValue() as String)
-                val longVideo = payload.optBoolean("longVideo", false)
-                val arr = payload.optJSONArray("urls") ?: org.json.JSONArray()
-                for (i in 0 until arr.length()) fromPage.add(arr.getString(i))
-                if (!longVideo) fromPage.clear()
+                val raw = org.json.JSONTokener(result).nextValue() as? String
+                if (!raw.isNullOrBlank()) {
+                    val obj = org.json.JSONObject(raw)
+                    val arr = obj.optJSONArray("urls") ?: org.json.JSONArray()
+                    for (i in 0 until arr.length()) fromPage.add(arr.optString(i))
+                    knownDuration = obj.optDouble("duration", -1.0)
+                }
             } catch (_: Exception) {
+                // Backward-compatible fallback for older WebView JS results.
+                try {
+                    val arr = org.json.JSONArray(org.json.JSONTokener(result).nextValue() as String)
+                    for (i in 0 until arr.length()) fromPage.add(arr.getString(i))
+                } catch (_: Exception) { }
+            }
+            if (knownDuration > 0.0 && knownDuration < 180.0) {
+                Toast.makeText(this, "Video is shorter than 3 minutes and cannot be downloaded", Toast.LENGTH_LONG).show()
+                return@evaluateJavascript
             }
             Toast.makeText(this, "Finding video qualities…", Toast.LENGTH_SHORT).show()
             Thread {
                 val options = try {
-                    // Do not mix every sniffed request into results: ad requests often look like media.
-                    // Use captured network URLs only after a qualifying long HTML5 video is present.
-                    if (fromPage.isNotEmpty()) OnniDownloader.options((fromPage + OnniDownloader.sniffed()).distinct(), headers)
-                    else emptyList<OnniDownloader.Option>()
+                    OnniDownloader.options(fromPage + OnniDownloader.sniffed(), headers)
                 } catch (_: Exception) {
                     emptyList<OnniDownloader.Option>()
                 }
@@ -14088,7 +14105,7 @@ class MainActivity : AppCompatActivity() {
                     if (options.isEmpty()) {
                         val host = Uri.parse(headers["Referer"] ?: "").host ?: ""
                         val msg = if (host.endsWith("youtube.com") || host == "youtu.be") "YouTube videos cannot be downloaded"
-                            else "3 minute se lambi video play karein, phir Download dabayein. Protected ya unsupported players detect nahi ho sakte."
+                            else "No downloadable video found. This player may use unsupported or protected streaming."
                         Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
                     } else {
                         DownloadUi.pickQuality(this, options) { startDownload(it, title, headers) }
@@ -14152,6 +14169,10 @@ class MainActivity : AppCompatActivity() {
         val js = "(function(){" +
             "if(window.__onniVideoHooked)return;" +
             "window.__onniVideoHooked=true;" +
+            "window.__onniMediaRequests=window.__onniMediaRequests||[];" +
+            "function remember(u,ct){try{if(!u)return;ct=(ct||'').toLowerCase();if(ct.indexOf('video/')>=0||ct.indexOf('mpegurl')>=0||ct.indexOf('dash+xml')>=0){var x=new URL(u,location.href).href;if(/^https?:/i.test(x)&&window.__onniMediaRequests.indexOf(x)<0)window.__onniMediaRequests.push(x);if(window.__onniMediaRequests.length>100)window.__onniMediaRequests.shift();}}catch(e){}}" +
+            "if(!window.__onniFetchHooked&&window.fetch){window.__onniFetchHooked=true;var oldFetch=window.fetch;window.fetch=function(){var a=arguments;return oldFetch.apply(this,a).then(function(resp){try{remember(resp.url||a[0],resp.headers&&resp.headers.get('content-type'));}catch(e){}return resp;});};}" +
+            "if(!window.__onniXhrHooked&&window.XMLHttpRequest){window.__onniXhrHooked=true;var oldOpen=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){this.__onniUrl=u;return oldOpen.apply(this,arguments);};XMLHttpRequest.prototype.addEventListener&&XMLHttpRequest.prototype.addEventListener;var oldSend=XMLHttpRequest.prototype.send;XMLHttpRequest.prototype.send=function(){this.addEventListener('load',function(){try{remember(this.responseURL||this.__onniUrl,this.getResponseHeader('content-type'));}catch(e){}},{once:true});return oldSend.apply(this,arguments);};}" +
             "function bindVideo(v){" +
             "if(v.__onniBound)return;" +
             "v.__onniBound=true;" +
