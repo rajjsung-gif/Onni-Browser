@@ -845,7 +845,7 @@ jobs:
 </FrameLayout>
 """,
 
-    "app/src/main/res/layout/activity_main.xml": """<?xml version="1.0" encoding="utf-8"?>
+    "app/src/main/res/layout/activity_main.xml": r'''<?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
@@ -886,7 +886,7 @@ jobs:
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent">
 
-            <com.onni.browser.MorpheLiquidGlassBar
+            <com.onni.browser.PinkTopBarView
                 android:id="@+id/topOmnibarGlassBg"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent" />
@@ -896,7 +896,7 @@ jobs:
                 android:layout_height="match_parent"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingHorizontal="6dp">
+                android:paddingHorizontal="10dp">
 
                 <ImageButton
                     android:id="@+id/btnShieldOmnibar"
@@ -904,7 +904,7 @@ jobs:
                     android:layout_height="36dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="Shield"
-                    android:src="@drawable/ic_shield" />
+                    android:src="@drawable/ic_topbar_shield" />
 
                 <LinearLayout
                     android:id="@+id/domainDisplayContainer"
@@ -919,10 +919,10 @@ jobs:
 
                     <ImageView
                         android:id="@+id/ivDomainLock"
-                        android:layout_width="13dp"
-                        android:layout_height="13dp"
+                        android:layout_width="16dp"
+                        android:layout_height="16dp"
                         android:contentDescription="Secure"
-                        android:src="@drawable/ic_lock_small" />
+                        android:src="@drawable/ic_topbar_lock" />
 
                     <TextView
                         android:id="@+id/tvCleanDomain"
@@ -932,8 +932,11 @@ jobs:
                         android:ellipsize="end"
                         android:maxLines="1"
                         android:text="google.com"
-                        android:textColor="#F5F7FA"
-                        android:textSize="14sp"
+                        android:textColor="#FFFFFF"
+                        android:shadowColor="#40A0405A"
+                        android:shadowDy="3"
+                        android:shadowRadius="5"
+                        android:textSize="16sp"
                         android:textStyle="bold" />
                 </LinearLayout>
 
@@ -950,7 +953,7 @@ jobs:
                     android:paddingHorizontal="8dp"
                     android:singleLine="true"
                     android:textColor="#FFFFFF"
-                    android:textColorHint="#B0B8C5"
+                    android:textColorHint="#CCFFFFFF"
                     android:textSize="14sp"
                     android:visibility="gone" />
 
@@ -962,7 +965,7 @@ jobs:
                     android:contentDescription="Clear URL"
                     android:src="@android:drawable/ic_menu_close_clear_cancel"
                     android:visibility="gone"
-                    app:tint="#B0B8C5" />
+                    app:tint="#FFFFFF" />
 
                 <ImageButton
                     android:id="@+id/btnBookmarkToggle"
@@ -970,7 +973,8 @@ jobs:
                     android:layout_height="34dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="Bookmark"
-                    android:src="@drawable/ic_star_outline" />
+                    android:src="@drawable/ic_star_outline"
+                    app:tint="#FFFFFF" />
 
                 <ImageButton
                     android:id="@+id/btnReload"
@@ -978,8 +982,7 @@ jobs:
                     android:layout_height="34dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="Reload"
-                    android:src="@android:drawable/ic_popup_sync"
-                    app:tint="#4DD0E1" />
+                    android:src="@drawable/ic_topbar_reload" />
             </LinearLayout>
 
             <ProgressBar
@@ -990,7 +993,7 @@ jobs:
                 android:layout_gravity="bottom"
                 android:layout_marginHorizontal="18dp"
                 android:max="100"
-                android:progressTint="#4DD0E1"
+                android:progressTint="#FFFFFF"
                 android:visibility="gone" />
         </FrameLayout>
 
@@ -1218,7 +1221,7 @@ jobs:
         android:elevation="32dp"
         android:visibility="gone" />
 </FrameLayout>
-""",
+''',
 
     "app/src/main/res/layout/dialog_glass_menu.xml": """<?xml version="1.0" encoding="utf-8"?>
 <androidx.constraintlayout.widget.ConstraintLayout
@@ -7831,10 +7834,8 @@ class OnniVideoPlayerOverlay(
             isFocusable = true
             elevation = 16f * density
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
-            setOnClickListener {
-                visibility = View.GONE
-                scheduleHideControls()
-            }
+            // Taps outside do nothing: the menu closes only with its X button
+            setOnClickListener { }
         }
         menuSheet = OnniMenuSheet(activity).apply {
             content.setPadding((12 * density).toInt(), 0, (12 * density).toInt(), (10 * density).toInt())
@@ -7843,6 +7844,8 @@ class OnniVideoPlayerOverlay(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             ).apply { bottomMargin = (8 * density).toInt() }
+            onCardShown = { l, t, w, h -> showMenuBlur(l, t, w, h) }
+            onCardHidden = { hideMenuBlur() }
             onDismiss = {
                 menuBackdrop.visibility = View.GONE
                 scheduleHideControls()
@@ -7881,7 +7884,6 @@ class OnniVideoPlayerOverlay(
 
         tvSubtitleValue = addMenuRow(R.drawable.ic_player_subtitle, "Subtitles", "OFF") { toggleSubtitles() }
         tvNextSubtitleValue = addMenuRow(R.drawable.ic_player_subtitle, "Next Subtitle", "Try Next ›") {
-            menuBackdrop.visibility = View.GONE
             tryNextSubtitleAlternative()
         }
         addMenuRow(R.drawable.ic_player_subtitle, "Adjust Subtitle", "Size & Pos ›") {
@@ -7892,6 +7894,7 @@ class OnniVideoPlayerOverlay(
             menuBackdrop.visibility = View.GONE
             delayStepperPill.visibility = View.VISIBLE
         }
+        menuSheet.addDivider()
         tvAudio3dValue = addMenuRow(R.drawable.ic_player_audio3d, "3D Surround Sound", "OFF") { toggle3dSurroundSound() }
         tv3dSettingsMenuValue = addMenuRow(
             R.drawable.ic_player_audio3d,
@@ -7903,13 +7906,13 @@ class OnniVideoPlayerOverlay(
             sound3dBackdrop.visibility = View.VISIBLE
             handler.removeCallbacks(hideControlsRunnable)
         }
+        menuSheet.addDivider()
         tvMirrorValue = addMenuRow(R.drawable.ic_player_mirror, "Mirror / Flip Video", "OFF") { toggleMirrorVideo() }
         tvAspectValue = addMenuRow(R.drawable.ic_player_pip, "Aspect Ratio / Fit", "Fit") { cycleAspectRatio() }
         tvResetZoomValue = addMenuRow(R.drawable.ic_player_rotate, "Reset Zoom", "100%") {
             resetZoomAnimated()
-            menuBackdrop.visibility = View.GONE
-            scheduleHideControls()
         }
+        menuSheet.addDivider()
         tvSpeedValue = addMenuRow(R.drawable.ic_player_delay, "Playback speed", "1.0x ›") {
             val idx = speedPresets.indexOfFirst { abs(it - baseSpeed) < 0.05f }
             val next = speedPresets[(idx + 1) % speedPresets.size]
@@ -7933,7 +7936,6 @@ class OnniVideoPlayerOverlay(
             scheduleHideControls()
         }
         addMenuRow(R.drawable.ic_player_rotate, "Rotate Screen", "") {
-            menuBackdrop.visibility = View.GONE
             isLandscape = !isLandscape
             activity.requestedOrientation = if (isLandscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             scheduleHideControls()
@@ -10072,7 +10074,78 @@ class OnniVideoPlayerOverlay(
         handler.postDelayed(resetSkipRunnable, 680L)
     }
 
+    private fun showMenuBlur(left: Int, top: Int, width: Int, height: Int) {
+        val wv = webView ?: return
+        if (width <= 0 || height <= 0) return
+
+        val webViewLoc = IntArray(2)
+        wv.getLocationOnScreen(webViewLoc)
+        val wvLeft = webViewLoc[0]
+        val wvTop = webViewLoc[1]
+        val wvWidth = wv.width
+        val wvHeight = wv.height
+
+        if (wvWidth <= 0 || wvHeight <= 0) return
+
+        val relLeft = left - wvLeft
+        val relTop = top - wvTop
+
+        val leftFrac = relLeft.toFloat() / wvWidth
+        val topFrac = relTop.toFloat() / wvHeight
+        val widthFrac = width.toFloat() / wvWidth
+        val heightFrac = height.toFloat() / wvHeight
+
+        val radiusPx = 14f
+
+        val js = String.format(
+            java.util.Locale.US,
+            "(function() {" +
+                "var d = document.getElementById('onni-menu-blur');" +
+                "if (!d) {" +
+                    "d = document.createElement('div');" +
+                    "d.id = 'onni-menu-blur';" +
+                    "d.style.position = 'fixed';" +
+                    "d.style.zIndex = '2147483647';" +
+                    "d.style.pointerEvents = 'none';" +
+                    "d.style.borderRadius = '%fpx';" +
+                    "d.style.backdropFilter = 'blur(20px) saturate(1.3)';" +
+                    "d.style.webkitBackdropFilter = 'blur(20px) saturate(1.3)';" +
+                    "d.style.background = 'transparent';" +
+                    "d.style.margin = '0';" +
+                    "d.style.padding = '0';" +
+                    "document.documentElement.appendChild(d);" +
+                "}" +
+                "var w = window.innerWidth;" +
+                "var h = window.innerHeight;" +
+                "d.style.left = (w * %f) + 'px';" +
+                "d.style.top = (h * %f) + 'px';" +
+                "d.style.width = (w * %f) + 'px';" +
+                "d.style.height = (h * %f) + 'px';" +
+            "})();",
+            radiusPx,
+            leftFrac,
+            topFrac,
+            widthFrac,
+            heightFrac
+        )
+
+        safeEvalJs(js)
+    }
+
+    private fun hideMenuBlur() {
+        val js = "(function() {" +
+            "var d = document.getElementById('onni-menu-blur');" +
+            "if (d && d.parentNode) {" +
+                "d.parentNode.removeChild(d);" +
+            "}" +
+        "})();"
+
+        safeEvalJs(js)
+    }
+
     private fun setControlsVisible(visible: Boolean) {
+        // Auto-hide must not take an open menu away
+        if (!visible && menuBackdrop.visibility == View.VISIBLE) return
         controlsVisible = visible
         val targetAlpha = if (visible) 1f else 0f
         if (visible) {
@@ -11826,6 +11899,7 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.widget.FrameLayout
 import android.os.Environment
 import android.os.Handler
@@ -12104,9 +12178,6 @@ class MainActivity : AppCompatActivity() {
             } else {
                 val wv = currentWebView()
                 binding.bottomCapsuleGlassBg.captureFromWebView(wv)
-                if (binding.topUrlBar.visibility == View.VISIBLE) {
-                    binding.topOmnibarGlassBg.captureFromWebView(wv)
-                }
             }
         } catch (_: Exception) {
         } finally {
@@ -12176,6 +12247,7 @@ class MainActivity : AppCompatActivity() {
         isVideoOverlayActive = true
         binding.videoPlayingPill.visibility = View.GONE
         binding.topUrlBar.visibility = View.GONE
+        applyTopInset(false)
         binding.bottomCapsuleWrapper.visibility = View.GONE
         binding.fullscreenVideoContainer.removeAllViews()
         val overlay = OnniVideoPlayerOverlay(
@@ -12387,7 +12459,7 @@ class MainActivity : AppCompatActivity() {
         binding.mainRoot.setBackgroundColor(t.backgroundColor)
         binding.menuPinkDot.backgroundTintList = android.content.res.ColorStateList.valueOf(OnniThemes.accent(this, android.graphics.Color.parseColor("#FF4D7D")))
         binding.tabViewPager.setBackgroundColor(t.backgroundColor)
-        binding.pageProgressBar.progressTintList = ColorStateList.valueOf(t.accentGlowColor)
+        binding.pageProgressBar.progressTintList = ColorStateList.valueOf(Color.WHITE)
 
         val omnibarOutline = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
@@ -12458,29 +12530,57 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun animateCurrentSwipeRefreshPadding(hide: Boolean) {
+    private var insetSettleUntil = 0L
+
+    private fun topInsetPx(): Int =
+        if (binding.topUrlBar.visibility == View.VISIBLE && !barsHidden) {
+            (64 * resources.displayMetrics.density).toInt()
+        } else {
+            0
+        }
+
+    private fun applyTopInset(animated: Boolean) {
         val rv = binding.tabViewPager.getChildAt(0) as? RecyclerView ?: return
-        val vh = rv.findViewHolderForAdapterPosition(binding.tabViewPager.currentItem) as? TabPagerAdapter.TabViewHolder ?: return
-        val srl = vh.itemBinding.swipeRefreshLayout
-        if (srl.visibility != View.VISIBLE) return
+        val targetPadding = topInsetPx()
+        val currentItem = binding.tabViewPager.currentItem
 
-        val startTop = srl.paddingTop
-        val startBottom = srl.paddingBottom
-        val endTop = 0
-        val endBottom = 0
-        if (startTop == endTop && startBottom == endBottom) return
+        var anyChanged = false
 
-        paddingAnimator?.cancel()
-        paddingAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 200L
-            interpolator = DecelerateInterpolator()
-            addUpdateListener { va ->
-                val f = va.animatedValue as Float
-                val t = (startTop + (endTop - startTop) * f).toInt()
-                val b = (startBottom + (endBottom - startBottom) * f).toInt()
-                srl.setPadding(0, t, 0, b)
+        for (i in 0 until rv.childCount) {
+            val child = rv.getChildAt(i)
+            val holder = rv.getChildViewHolder(child) as? TabPagerAdapter.TabViewHolder ?: continue
+            val srl = holder.itemBinding.swipeRefreshLayout
+            if (srl.visibility != View.VISIBLE) continue
+
+            val isCurrent = holder.bindingAdapterPosition == currentItem
+            val currentPadding = srl.paddingTop
+
+            if (isCurrent && animated) {
+                if (currentPadding != targetPadding) {
+                    anyChanged = true
+                    paddingAnimator?.cancel()
+                    paddingAnimator = ValueAnimator.ofInt(currentPadding, targetPadding).apply {
+                        duration = 200
+                        addUpdateListener { anim ->
+                            val p = anim.animatedValue as Int
+                            srl.setPadding(srl.paddingLeft, p, srl.paddingRight, srl.paddingBottom)
+                        }
+                        start()
+                    }
+                }
+            } else {
+                if (currentPadding != targetPadding) {
+                    anyChanged = true
+                    if (isCurrent) {
+                        paddingAnimator?.cancel()
+                    }
+                    srl.setPadding(srl.paddingLeft, targetPadding, srl.paddingRight, srl.paddingBottom)
+                }
             }
-            start()
+        }
+
+        if (anyChanged) {
+            insetSettleUntil = SystemClock.uptimeMillis() + 350
         }
     }
 
@@ -12499,7 +12599,7 @@ class MainActivity : AppCompatActivity() {
             spring = SpringForce(bottomTarget).apply { dampingRatio = 0.85f; stiffness = 360f }
             start()
         }
-        animateCurrentSwipeRefreshPadding(hide)
+        applyTopInset(true)
         if (!hide) {
             scheduleBottomBarBackdropCapture(200L)
         }
@@ -12804,6 +12904,7 @@ class MainActivity : AppCompatActivity() {
             isVideoOverlayActive = true
             binding.videoPlayingPill.visibility = View.GONE
             binding.topUrlBar.visibility = View.GONE
+            applyTopInset(false)
             binding.bottomCapsuleWrapper.visibility = View.GONE
             binding.fullscreenVideoContainer.removeAllViews()
             val overlay = OnniVideoPlayerOverlay(
@@ -13164,6 +13265,7 @@ class MainActivity : AppCompatActivity() {
             currentWebView()?.canGoForward() == true
         }
         binding.btnForward.alpha = if (canGoForward) 1.0f else 0.42f
+        applyTopInset(false)
 
         binding.tvTabCount.text = activeTabs.size.toString()
         binding.tvTabCount.setBackgroundResource(
@@ -13367,7 +13469,7 @@ class MainActivity : AppCompatActivity() {
                 b.startPageContainer.visibility = View.GONE
                 b.swipeRefreshLayout.visibility = View.VISIBLE
                 b.swipeRefreshLayout.clipToPadding = false
-                b.swipeRefreshLayout.setPadding(0, 0, 0, 0)
+                b.swipeRefreshLayout.setPadding(0, topInsetPx(), 0, 0)
                 b.swipeRefreshLayout.setColorSchemeColors(theme.accentGlowColor)
                 b.swipeRefreshLayout.setProgressBackgroundColorSchemeColor(Color.parseColor("#E6181B24"))
 
@@ -13394,6 +13496,7 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 wv.setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+                    if (SystemClock.uptimeMillis() < insetSettleUntil) return@setOnScrollChangeListener
                     val dy = scrollY - oldScrollY
                     if (dy > 18 && scrollY > 120) {
                         animateBarsVisibility(true)
@@ -13476,7 +13579,7 @@ class MainActivity : AppCompatActivity() {
                         // Keep the page's first and last lines clear of the floating bars
                         if (storage.getSettings().adBlockerEnabled) view?.evaluateJavascript(AdShield.cleanupJs, null)
                         view?.evaluateJavascript(
-                            "(function(){if(!document.body)return;document.body.style.paddingTop='64px';document.body.style.paddingBottom='84px';})();",
+                            "(function(){if(!document.body)return;document.body.style.paddingBottom='84px';})();",
                             null
                         )
                         b.swipeRefreshLayout.isRefreshing = false
@@ -16504,144 +16607,471 @@ class BrowserSwipe(private val activity: Activity, private val host: Host) {
     "app/src/main/java/com/onni/browser/OnniMenuSheet.kt": r'''package com.onni.browser
 
 import android.content.Context
+import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.util.TypedValue
 import android.view.Gravity
-import android.view.MotionEvent
-import android.view.VelocityTracker
 import android.view.View
-import android.view.animation.AccelerateInterpolator
-import android.view.animation.DecelerateInterpolator
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.TextView
 
 class OnniMenuSheet(context: Context) : LinearLayout(context) {
-    private val dp = resources.displayMetrics.density
-    private val flingThreshold = 900f * dp
-    private var dismissing = false
-    private var downRawY = 0f
-    private var startTy = 0f
-    private var velocityTracker: VelocityTracker? = null
 
-    val content: LinearLayout = LinearLayout(context).apply { orientation = VERTICAL }
     var onDismiss: (() -> Unit)? = null
+    var onCardShown: ((left: Int, top: Int, width: Int, height: Int) -> Unit)? = null
+    var onCardHidden: (() -> Unit)? = null
+
+    val content: LinearLayout
+
+    private val card: LinearLayout
+    private lateinit var spacer: View
+    private val closeButton: TextView
+    private val scrollView: ScrollView
+
+    private var isAnimating = false
+    private var isPresented = false
+    private val lastScreenCoords = IntArray(4) { -1 }
 
     init {
-        orientation = VERTICAL
-        isClickable = true
-        clipToOutline = true
-        background = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(0xB8303036.toInt(), 0xD01C1C20.toInt())
-        ).apply {
-            cornerRadius = 18f * dp
-            setStroke((1f * dp).toInt().coerceAtLeast(1), 0x40FFFFFF)
+        orientation = HORIZONTAL
+        gravity = Gravity.TOP
+        clipChildren = false
+        visibility = GONE
+
+        val density = resources.displayMetrics.density
+
+        // Child 0: Symmetric spacer to keep card horizontally centred (50dp width)
+        val spacerSize = (50 * density).toInt()
+        spacer = View(context).apply {
+            layoutParams = LayoutParams(spacerSize, 1)
         }
 
-        val handle = FrameLayout(context).apply {
-            val pill = View(context).apply {
-                background = GradientDrawable().apply {
-                    cornerRadius = 2f * dp
-                    setColor(0x66FFFFFF)
-                }
+        addView(spacer)
+
+        // Child 1: Card
+        card = LinearLayout(context).apply {
+            orientation = VERTICAL
+            clipToOutline = true
+            
+            val cardBg = GradientDrawable().apply {
+                setColor(0x8C2B2B30.toInt())
+                cornerRadius = 14 * density
+                setStroke((1 * density).toInt(), 0x40FFFFFF)
             }
-            addView(pill, FrameLayout.LayoutParams((36f * dp).toInt(), (4f * dp).toInt(), Gravity.CENTER))
-            setOnTouchListener(::onHandleTouch)
-        }
-        addView(handle, LayoutParams(LayoutParams.MATCH_PARENT, (22f * dp).toInt()))
+            background = cardBg
 
-        val scrollView = ScrollView(context).apply {
-            isVerticalScrollBarEnabled = false
-            overScrollMode = OVER_SCROLL_NEVER
-            addView(content, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-            setOnTouchListener { v, e ->
-                if (e.actionMasked == MotionEvent.ACTION_DOWN || e.actionMasked == MotionEvent.ACTION_MOVE) {
-                    if (v.canScrollVertically(-1) || v.canScrollVertically(1)) {
-                        v.parent?.requestDisallowInterceptTouchEvent(true)
+            // Drag handle area (22dp tall)
+            val handleArea = LinearLayout(context).apply {
+                orientation = VERTICAL
+                gravity = Gravity.CENTER
+                layoutParams = LayoutParams(
+                    LayoutParams.MATCH_PARENT,
+                    (22 * density).toInt()
+                )
+
+                val pillWidth = (36 * density).toInt()
+                val pillHeight = (4 * density).toInt()
+                val pill = View(context).apply {
+                    val pillBg = GradientDrawable().apply {
+                        setColor(0x77FFFFFF)
+                        cornerRadius = pillHeight / 2f
                     }
-                } else if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) {
-                    v.parent?.requestDisallowInterceptTouchEvent(false)
+                    background = pillBg
+                    layoutParams = LayoutParams(pillWidth, pillHeight)
                 }
-                false
+                addView(pill)
             }
+            addView(handleArea)
+
+            // ScrollView containing content
+            scrollView = ScrollView(context).apply {
+                isVerticalScrollBarEnabled = false
+                overScrollMode = OVER_SCROLL_NEVER
+                layoutParams = LayoutParams(
+                    LayoutParams.MATCH_PARENT,
+                    LayoutParams.WRAP_CONTENT
+                )
+            }
+
+            content = LinearLayout(context).apply {
+                orientation = VERTICAL
+                val pad = (6 * density).toInt()
+                val bottomPad = (8 * density).toInt()
+                setPadding(pad, 0, pad, bottomPad)
+                layoutParams = LayoutParams(
+                    LayoutParams.MATCH_PARENT,
+                    LayoutParams.WRAP_CONTENT
+                )
+            }
+            scrollView.addView(content)
+            addView(scrollView)
         }
-        addView(scrollView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        val cardParams = LayoutParams(
+            LayoutParams.WRAP_CONTENT,
+            LayoutParams.WRAP_CONTENT
+        )
+        card.layoutParams = cardParams
+        addView(card)
+
+        // Child 2: Close button
+        val closeSize = (40 * density).toInt()
+        closeButton = TextView(context).apply {
+            text = "\u2715"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            gravity = Gravity.CENTER
+
+            val closeBg = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xB3202024.toInt())
+                setStroke((1 * density).toInt(), 0x55FFFFFF)
+            }
+            background = closeBg
+
+            setOnClickListener {
+                if (isPresented && !isAnimating) {
+                    dismiss()
+                }
+            }
+
+            val closeParams = LayoutParams(closeSize, closeSize).apply {
+                leftMargin = (10 * density).toInt()
+            }
+            layoutParams = closeParams
+        }
+        addView(closeButton)
     }
 
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val parentH = (parent as? View)?.height?.takeIf { it > 0 } ?: MeasureSpec.getSize(heightMeasureSpec)
-        val hSpec = if (parentH > 0) MeasureSpec.makeMeasureSpec((parentH * 0.86f).toInt(), MeasureSpec.AT_MOST) else heightMeasureSpec
-        super.onMeasure(widthMeasureSpec, hSpec)
+    fun addDivider() {
+        val density = resources.displayMetrics.density
+        val divider = View(context).apply {
+            val h = (1 * density).toInt()
+            val m = (4 * density).toInt()
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                h
+            ).apply {
+                topMargin = m
+                bottomMargin = m
+            }
+            setBackgroundColor(0x30FFFFFF)
+        }
+        content.addView(divider)
     }
 
     fun present() {
-        dismissing = false
-        animate().cancel()
-        val slide = {
-            translationY = height.toFloat()
+        post {
+            isPresented = true
+            isAnimating = true
+            lastScreenCoords.fill(-1)
             visibility = VISIBLE
-            animate().translationY(0f).setDuration(220L).setInterpolator(DecelerateInterpolator(1.8f)).start()
-        }
-        if (isLaidOut && height > 0) slide() else {
-            visibility = INVISIBLE
-            addOnLayoutChangeListener(object : OnLayoutChangeListener {
-                override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
-                    removeOnLayoutChangeListener(this)
-                    if (!dismissing) slide()
-                }
-            })
+            scrollView.scrollTo(0, 0)
+            card.animate().cancel()
+            closeButton.animate().cancel()
+            val slideDistance = 60 * resources.displayMetrics.density
+            card.translationY = slideDistance
+            card.alpha = 0f
+            closeButton.translationY = slideDistance
+            closeButton.alpha = 0f
+            card.animate().translationY(0f).alpha(1f).setDuration(200).withEndAction { isAnimating = false; notifyCardShown() }.start()
+            closeButton.animate().translationY(0f).alpha(1f).setDuration(200).start()
         }
     }
 
     fun dismiss() {
-        if (dismissing) return
-        dismissing = true
-        animate().cancel()
-        val dist = (height - translationY).coerceAtLeast(0f)
-        val dur = ((dist / height.coerceAtLeast(1)) * 180L).toLong().coerceIn(80L, 180L)
-        animate().translationY(height.toFloat()).setDuration(dur)
-            .setInterpolator(AccelerateInterpolator(1.2f)).withEndAction { onDismiss?.invoke() }.start()
+        if (!isPresented) return
+        isPresented = false
+        isAnimating = true
+
+        card.animate().cancel()
+        closeButton.animate().cancel()
+
+        val slideDistance = 60 * resources.displayMetrics.density
+
+        card.animate()
+            .translationY(slideDistance)
+            .alpha(0f)
+            .setDuration(150)
+            .withEndAction {
+                visibility = GONE
+                isAnimating = false
+                onCardHidden?.invoke()
+                onDismiss?.invoke()
+            }
+            .start()
+
+        closeButton.animate()
+            .translationY(slideDistance)
+            .alpha(0f)
+            .setDuration(150)
+            .start()
     }
 
-    private fun onHandleTouch(v: View, e: MotionEvent): Boolean {
-        when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                animate().cancel()
-                dismissing = false
-                downRawY = e.rawY
-                startTy = translationY
-                velocityTracker?.recycle()
-                velocityTracker = VelocityTracker.obtain().apply { addMovement(e) }
-                parent?.requestDisallowInterceptTouchEvent(true)
-            }
-            MotionEvent.ACTION_MOVE -> {
-                velocityTracker?.addMovement(e)
-                translationY = (startTy + e.rawY - downRawY).coerceAtLeast(0f)
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                velocityTracker?.addMovement(e)
-                velocityTracker?.computeCurrentVelocity(1000)
-                val vy = velocityTracker?.yVelocity ?: 0f
-                velocityTracker?.recycle()
-                velocityTracker = null
-                parent?.requestDisallowInterceptTouchEvent(false)
-                if (e.actionMasked == MotionEvent.ACTION_UP && (translationY > height * 0.35f || vy > flingThreshold)) {
-                    dismiss()
-                } else {
-                    animate().translationY(0f).setDuration(220L).setInterpolator(DecelerateInterpolator(1.8f)).start()
-                }
-            }
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        if (!isVisible && isPresented && (parent as? View)?.visibility != View.VISIBLE) {
+            card.animate().cancel()
+            closeButton.animate().cancel()
+            isAnimating = false
+            dismiss()
         }
-        return true
     }
 
-    override fun onDetachedFromWindow() {
-        velocityTracker?.recycle()
-        velocityTracker = null
-        animate().cancel()
-        super.onDetachedFromWindow()
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val parentW = MeasureSpec.getSize(widthMeasureSpec)
+        val parentH = MeasureSpec.getSize(heightMeasureSpec)
+        val density = resources.displayMetrics.density
+        val minPx = (320 * density).toInt()
+        val maxPx = (420 * density).toInt()
+        val offset100Px = (100 * density).toInt()
+        val offset66Px = (66 * density).toInt()
+
+        val wanted = (parentW * 0.46f).toInt().coerceIn(minPx, maxPx)
+        val cardWidth: Int
+        if (parentW - offset100Px >= wanted) {
+            spacer.visibility = View.VISIBLE
+            cardWidth = wanted
+        } else {
+            spacer.visibility = View.GONE
+            cardWidth = wanted.coerceAtMost(parentW - offset66Px)
+        }
+        card.layoutParams.width = cardWidth
+        val maxHeight = (parentH * 0.86f).toInt()
+        super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST))
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        super.onLayout(changed, l, t, r, b)
+        if (isPresented && !isAnimating) {
+            notifyCardShown()
+        }
+    }
+
+    private fun notifyCardShown() {
+        val coords = IntArray(2)
+        card.getLocationOnScreen(coords)
+        val left = coords[0]
+        val top = coords[1]
+        val width = card.width
+        val height = card.height
+
+        if (lastScreenCoords[0] != left ||
+            lastScreenCoords[1] != top ||
+            lastScreenCoords[2] != width ||
+            lastScreenCoords[3] != height
+        ) {
+            lastScreenCoords[0] = left
+            lastScreenCoords[1] = top
+            lastScreenCoords[2] = width
+            lastScreenCoords[3] = height
+            onCardShown?.invoke(left, top, width, height)
+        }
     }
 }
+''',
+    "app/src/main/java/com/onni/browser/PinkTopBarView.kt": r'''package com.onni.browser
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Shader
+import android.util.AttributeSet
+import android.util.TypedValue
+import android.view.View
+
+class PinkTopBarView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null
+) : View(context, attrs) {
+
+    var cornerRadiusPx: Float = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_DIP,
+        24f,
+        resources.displayMetrics
+    )
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val topBandPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 5f, resources.displayMetrics)
+    }
+    private val rimInnerLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 1.5f, resources.displayMetrics)
+    }
+    private val innerEdgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 1f, resources.displayMetrics)
+    }
+    private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 1.5f, resources.displayMetrics)
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    private val rect = RectF()
+    private val topBandRect = RectF()
+    private val path = Path()
+
+    private val highlightPathTL = Path()
+    private val highlightPathBR = Path()
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        rect.set(0f, 0f, w.toFloat(), h.toFloat())
+        
+        val rimHalf = rimPaint.strokeWidth / 2f
+        topBandRect.set(rimHalf, rimHalf, w - rimHalf, h * 0.2f)
+
+        bgPaint.shader = LinearGradient(
+            0f, 0f, 0f, h.toFloat(),
+            intArrayOf(0xFFF7A6B6.toInt(), 0xFFF7A6B6.toInt()),
+            null,
+            Shader.TileMode.CLAMP
+        )
+
+        topBandPaint.shader = LinearGradient(
+            0f, 0f, 0f, h * 0.2f,
+            intArrayOf(0xFFFBB7C4.toInt(), 0xFFF7A4B4.toInt()),
+            null,
+            Shader.TileMode.CLAMP
+        )
+
+        rimPaint.color = 0xFFFCD5DD.toInt()
+        rimInnerLinePaint.color = 0xCCFFF0F3.toInt()
+        innerEdgePaint.color = 0x99FFFFFF.toInt()
+        highlightPaint.color = 0x88FFFFFF.toInt()
+        dotPaint.color = 0x88FFFFFF.toInt()
+
+        path.reset()
+        path.addRoundRect(rect, cornerRadiusPx, cornerRadiusPx, Path.Direction.CW)
+
+        val inset = rimPaint.strokeWidth
+        val dotRadius = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 1.5f, resources.displayMetrics)
+
+        highlightPathTL.reset()
+        highlightPathTL.moveTo(inset + cornerRadiusPx * 0.5f, inset + cornerRadiusPx * 0.15f)
+        highlightPathTL.quadTo(
+            inset + cornerRadiusPx * 0.2f, inset + cornerRadiusPx * 0.2f,
+            inset + cornerRadiusPx * 0.15f, inset + cornerRadiusPx * 0.5f
+        )
+
+        highlightPathBR.reset()
+        val rightX = w - inset
+        val bottomY = h - inset
+        highlightPathBR.moveTo(rightX - cornerRadiusPx * 0.5f, bottomY - cornerRadiusPx * 0.15f)
+        highlightPathBR.quadTo(
+            rightX - cornerRadiusPx * 0.2f, bottomY - cornerRadiusPx * 0.2f,
+            rightX - cornerRadiusPx * 0.15f, bottomY - cornerRadiusPx * 0.5f
+        )
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+
+        canvas.drawPath(path, bgPaint)
+
+        canvas.save()
+        canvas.clipPath(path)
+        canvas.drawRect(topBandRect, topBandPaint)
+        canvas.restore()
+
+        val rimOffset = rimPaint.strokeWidth / 2f
+        val rimRect = RectF(
+            rect.left + rimOffset,
+            rect.top + rimOffset,
+            rect.right - rimOffset,
+            rect.bottom - rimOffset
+        )
+        val adjustedRadius = (cornerRadiusPx - rimOffset).coerceAtLeast(0f)
+        
+        canvas.drawRoundRect(rimRect, adjustedRadius, adjustedRadius, rimPaint)
+        canvas.drawRoundRect(rimRect, adjustedRadius, adjustedRadius, rimInnerLinePaint)
+
+        val innerEdgeOffset = rimPaint.strokeWidth + innerEdgePaint.strokeWidth / 2f
+        val innerEdgeRect = RectF(
+            rect.left + innerEdgeOffset,
+            rect.top + innerEdgeOffset,
+            rect.right - innerEdgeOffset,
+            rect.bottom - innerEdgeOffset
+        )
+        val innerEdgeRadius = (cornerRadiusPx - innerEdgeOffset).coerceAtLeast(0f)
+        canvas.drawRoundRect(innerEdgeRect, innerEdgeRadius, innerEdgeRadius, innerEdgePaint)
+
+        canvas.drawPath(highlightPathTL, highlightPaint)
+        canvas.drawPath(highlightPathBR, highlightPaint)
+
+        val dotOffset = rimPaint.strokeWidth + TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 4f, resources.displayMetrics)
+        val dotRadius = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 1.2f, resources.displayMetrics)
+        canvas.drawCircle(dotOffset + cornerRadiusPx * 0.3f, dotOffset + cornerRadiusPx * 0.3f, dotRadius, dotPaint)
+    }
+}
+''',
+    "app/src/main/res/drawable/ic_topbar_reload.xml": r'''<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="@android:color/transparent"
+        android:pathData="M20,12 A8,8 0 1,1 17.66,6.34 L20,8.5 M20,4 L20,8.5 L15.5,8.5" />
+</vector>
+''',
+    "app/src/main/res/drawable/ic_topbar_lock.xml": r'''<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:strokeColor="#DCEBFA"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:fillColor="@android:color/transparent"
+        android:pathData="M7,10V7a5,5 0,0 1,10 0v3" />
+    <path
+        android:fillColor="#DCEBFA"
+        android:strokeColor="#8FAFD6"
+        android:strokeWidth="1.2"
+        android:pathData="M5,10h14a2,2 0,0 1,2 2v8a2,2 0,0 1,-2 2H5a2,2 0,0 1,-2 -2v-8a2,2 0,0 1,2 -2z" />
+    <path
+        android:fillColor="#8FAFD6"
+        android:pathData="M12,14a1.5,1.5 0,0 1,1.5 1.5v1.5a1.5,1.5 0,0 1,-3 0v-1.5A1.5,1.5 0,0 1,12 14z" />
+</vector>
+''',
+    "app/src/main/res/drawable/ic_topbar_shield.xml": r'''<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#A9CDF0"
+        android:strokeColor="#DDEEFF"
+        android:strokeWidth="1.4"
+        android:pathData="M12,2L4,5v6c0,5.55 3.84,10.74 8,12 4.16,-1.26 8,-6.45 8,-12V5L12,2z" />
+    <path
+        android:strokeColor="#F4FAFF"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M9,12l2,2 4,-4" />
+</vector>
 ''',
 }
 
