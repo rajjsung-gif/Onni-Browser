@@ -13952,23 +13952,29 @@ class MainActivity : AppCompatActivity() {
         val title = wv.title?.takeIf { it.isNotBlank() } ?: "video"
         val pageUrl = wv.url
         wv.evaluateJavascript(VideoDetector.PAGE_JS) { result ->
-            val page = VideoDetector.parsePage(result)
+            val inPage = VideoDetector.parsePage(result)
+            val hooked = MediaHook.videos(tabId).map { VideoDetector.PageVideo(it.url, it.duration, it.height, it.playing, it.frame) }
+            val page = hooked + inPage.filter { p -> hooked.none { it.url == p.url } }
+            val playlists = MediaHook.playlists(tabId).map { VideoDetector.Playlist(it.url, it.body, it.frame) }
             Thread {
                 val found = try {
-                    VideoDetector.analyze(tabId, page, headers) { isAdMediaUrl(it) }
+                    VideoDetector.analyze(tabId, page, headers, { isAdMediaUrl(it) }, playlists) { url, h -> MediaHook.probeDuration(url, h) }
                 } catch (_: Exception) {
                     VideoDetector.Result(emptyList(), false)
                 }
                 runOnUiThread {
                     if (isFinishing || isDestroyed || currentWebView() !== wv || wv.url != pageUrl) {
                         videoSearchRunning = false
-                    } else if (found.options.isNotEmpty()) {
+                    } else if (found.options.isNotEmpty() && (!found.onlyShort || attempt >= 2)) {
                         videoSearchRunning = false
                         DownloadSheet.show(this, title, found.options) { startDownload(it, title, headers) }
                     } else if (attempt < 2 && !found.protectedSeen) {
                         // start the player so its stream gets requested, then look again
                         if (attempt == 0) wv.evaluateJavascript("(function(){var v=document.querySelector('video');if(v&&v.paused){var p=v.play();if(p&&p.catch)p.catch(function(){});}})();", null)
                         wv.postDelayed({ findVideos(wv, tabId, attempt + 1) }, 3500L)
+                    } else if (found.options.isNotEmpty()) {
+                        videoSearchRunning = false
+                        DownloadSheet.show(this, title, found.options) { startDownload(it, title, headers) }
                     } else {
                         videoSearchRunning = false
                         val msg = if (found.protectedSeen) "This video is protected (encrypted) and cannot be downloaded"
@@ -14128,6 +14134,7 @@ class MainActivity : AppCompatActivity() {
 
                 wv.removeJavascriptInterface("OnniBridge")
                 wv.addJavascriptInterface(OnniJsBridge(tab), "OnniBridge")
+                MediaHook.install(wv, tab.id)
 
                 wv.settings.apply {
                     javaScriptEnabled = true
@@ -14196,7 +14203,10 @@ class MainActivity : AppCompatActivity() {
                     }
 
                     override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                        VideoDetector.clear(tab.id)
+                        if (url != tab.url) {
+                            VideoDetector.clear(tab.id)
+                            MediaHook.clear(tab.id)
+                        }
                         if (url != offlineFailedUrl) offlineFailedUrl = null
                         OfflineScreen.hide(b.root, wv)
                         if (url != null && url.startsWith("http") && OfflineScreen.hasNoNetwork(this@MainActivity)) {
@@ -14330,7 +14340,16 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 wv.setDownloadListener { url, _, cd, mime, _ ->
-                    downloadUrl(url, URLUtil.guessFileName(url, cd, mime))
+                    // pages (and popup ads) must not save files without asking
+                    if (isAdMediaUrl(url)) {
+                        storage.incrementPopupsBlocked()
+                        Toast.makeText(this@MainActivity, "Ad download blocked", Toast.LENGTH_SHORT).show()
+                    } else {
+                        val fileName = URLUtil.guessFileName(url, cd, mime)
+                        MediaHook.confirmFileDownload(this@MainActivity, fileName, Uri.parse(url).host ?: "") {
+                            downloadUrl(url, fileName)
+                        }
+                    }
                 }
                 wv.setOnLongClickListener {
                     val extra = wv.hitTestResult.extra
@@ -18264,8 +18283,9 @@ import java.util.regex.Pattern
 
 internal object VideoDetector {
 
-    data class PageVideo(val url: String, val duration: Double, val height: Int, val playing: Boolean)
-    data class Result(val options: List<OnniDownloader.Option>, val protectedSeen: Boolean)
+    data class PageVideo(val url: String, val duration: Double, val height: Int, val playing: Boolean, val frame: String = "")
+    data class Playlist(val url: String, val body: String, val frame: String)
+    data class Result(val options: List<OnniDownloader.Option>, val protectedSeen: Boolean, val onlyShort: Boolean = false)
 
     private const val MAX_STRONG = 100
     private const val MAX_WEAK = 80
@@ -18431,18 +18451,51 @@ internal object VideoDetector {
         return list
     }
 
-    fun analyze(tabId: String, page: List<PageVideo>, pageHeaders: Map<String, String>, isAd: (String) -> Boolean): Result {
+    private fun formatDuration(sec: Double): String {
+        val totalSec = sec.toLong()
+        val h = totalSec / 3600
+        val m = (totalSec % 3600) / 60
+        val s = totalSec % 60
+        return if (h > 0) {
+            String.format(Locale.ROOT, "%d:%02d:%02d", h, m, s)
+        } else {
+            String.format(Locale.ROOT, "%d:%02d", m, s)
+        }
+    }
+
+    fun analyze(tabId: String, page: List<PageVideo>, pageHeaders: Map<String, String>, isAd: (String) -> Boolean, playlists: List<Playlist> = emptyList(), probeDuration: (String, Map<String, String>) -> Double = { _, _ -> 0.0 }): Result {
         val strongTab = getTabSnapshot(strongMap, tabId)
         val weakTab = getTabSnapshot(weakMap, tabId)
 
-        val pageUrls = page.map { it.url }
-        val strongUrls = strongTab.keys.toList()
+        val frameMap = mutableMapOf<String, String>()
+        page.forEach { if (it.frame.isNotEmpty()) frameMap[it.url] = it.frame }
+        playlists.forEach { if (it.frame.isNotEmpty()) frameMap[it.url] = it.frame }
 
-        val candidates = (pageUrls + strongUrls).distinct().filter { url ->
-            if (isAd(url)) return@filter false
-            if (adRegex.matcher(url).find()) return@filter false
+        val pageVideosByUrl = page.associateBy { it.url }
+        
+        captured = playlists.associate { it.url to it.body }
+        val validPlaylists = playlists.filter { pl ->
+            if (isAd(pl.url) || adRegex.matcher(pl.url).find()) return@filter false
+            if (pl.frame.isNotEmpty() && (isAd(pl.frame) || adRegex.matcher(pl.frame).find())) return@filter false
             true
         }
+
+        val pageVideoUrls = page.map { it.url }.filter { it.startsWith("http") }.filter { url ->
+            val fr = frameMap[url] ?: ""
+            if (isAd(url) || adRegex.matcher(url).find()) return@filter false
+            if (fr.isNotEmpty() && (isAd(fr) || adRegex.matcher(fr).find())) return@filter false
+            true
+        }
+
+        val strongUrls = strongTab.keys.toList().filter { url ->
+            if (isAd(url) || adRegex.matcher(url).find()) return@filter false
+            val fr = frameMap[url] ?: ""
+            if (fr.isNotEmpty() && (isAd(fr) || adRegex.matcher(fr).find())) return@filter false
+            true
+        }.reversed()
+
+        val playlistByUrl = validPlaylists.associateBy { it.url }
+        val candidates = (validPlaylists.map { it.url } + pageVideoUrls + strongUrls).distinct().take(40)
 
         val sniffedHeadersMap = mutableMapOf<String, Map<String, String>>()
         strongTab.forEach { (k, v) -> sniffedHeadersMap[k] = v }
@@ -18452,12 +18505,22 @@ internal object VideoDetector {
         val analyzedResults = java.util.Collections.synchronizedList(mutableListOf<AnalyzedItem>())
         val masterKnownUrls = java.util.Collections.synchronizedSet(mutableSetOf<String>())
         val protectedSeenGlobal = AtomicBoolean(false)
+        val probeCount = java.util.concurrent.atomic.AtomicInteger(0)
 
         for (url in candidates) {
             pool.submit {
-                val sniffed = sniffedHeadersMap[url] ?: emptyMap()
-                val item = processUrl(url, sniffed, pageHeaders, isAd)
-                if (item != null) {
+                val pl = playlistByUrl[url]
+                val fr = frameMap[url] ?: ""
+                val customHeaders = if (fr.isNotEmpty()) {
+                    pageHeaders.toMutableMap().apply { put("Referer", fr) }
+                } else {
+                    pageHeaders
+                }
+
+                if (pl != null) {
+                    val sniffed = sniffedHeadersMap[url] ?: emptyMap()
+                    val finalHeaders = buildHeaders(url, sniffed, customHeaders)
+                    val item = parseHls(url, pl.body.toByteArray(Charsets.UTF_8), finalHeaders)
                     if (item.protected) {
                         protectedSeenGlobal.set(true)
                     } else {
@@ -18466,21 +18529,40 @@ internal object VideoDetector {
                         }
                         analyzedResults.add(item)
                     }
+                } else {
+                    val sniffed = sniffedHeadersMap[url] ?: emptyMap()
+                    val pVid = pageVideosByUrl[url]
+                    val initialDur = pVid?.duration ?: 0.0
+                    val item = processUrl(url, sniffed, customHeaders, isAd, initialDur, probeDuration, probeCount)
+                    if (item != null) {
+                        if (item.protected) {
+                            protectedSeenGlobal.set(true)
+                        } else {
+                            if (item.isMaster) {
+                                item.masterChildUrls.forEach { masterKnownUrls.add(it) }
+                            }
+                            analyzedResults.add(item)
+                        }
+                    }
                 }
             }
         }
 
         pool.shutdown()
         try {
-            pool.awaitTermination(20, TimeUnit.SECONDS)
+            pool.awaitTermination(22, TimeUnit.SECONDS)
         } catch (e: Exception) {}
         pool.shutdownNow()
 
         var workingResults = analyzedResults.filter { !masterKnownUrls.contains(it.url) }
 
-        if (workingResults.isEmpty()) {
+        val needsWeakProbe = workingResults.isEmpty() || workingResults.none { it.duration >= 60.0 }
+        if (needsWeakProbe) {
             val weakCandidates = weakTab.keys.reversed().take(30).filter { url ->
-                !isAd(url) && !adRegex.matcher(url).find()
+                if (isAd(url) || adRegex.matcher(url).find()) return@filter false
+                val fr = frameMap[url] ?: ""
+                if (fr.isNotEmpty() && (isAd(fr) || adRegex.matcher(fr).find())) return@filter false
+                true
             }
             if (weakCandidates.isNotEmpty()) {
                 val weakPool = Executors.newFixedThreadPool(6)
@@ -18489,8 +18571,16 @@ internal object VideoDetector {
 
                 for (url in weakCandidates) {
                     weakPool.submit {
+                        val fr = frameMap[url] ?: ""
+                        val customHeaders = if (fr.isNotEmpty()) {
+                            pageHeaders.toMutableMap().apply { put("Referer", fr) }
+                        } else {
+                            pageHeaders
+                        }
                         val sniffed = weakTab[url] ?: emptyMap()
-                        val item = processUrl(url, sniffed, pageHeaders, isAd)
+                        val pVid = pageVideosByUrl[url]
+                        val initialDur = pVid?.duration ?: 0.0
+                        val item = processUrl(url, sniffed, customHeaders, isAd, initialDur, probeDuration, probeCount)
                         if (item != null) {
                             if (item.protected) {
                                 protectedSeenGlobal.set(true)
@@ -18509,7 +18599,12 @@ internal object VideoDetector {
                 } catch (e: Exception) {}
                 weakPool.shutdownNow()
 
-                workingResults = weakAnalyzed.filter { !weakMasterKnown.contains(it.url) }
+                val filteredWeak = weakAnalyzed.filter { !weakMasterKnown.contains(it.url) }
+                
+                val combinedMap = LinkedHashMap<String, AnalyzedItem>()
+                workingResults.forEach { combinedMap[it.url] = it }
+                filteredWeak.forEach { combinedMap.putIfAbsent(it.url, it) }
+                workingResults = combinedMap.values.toList()
             }
         }
 
@@ -18519,39 +18614,59 @@ internal object VideoDetector {
         for (res in workingResults) {
             for (opt in res.options) {
                 val dur = if (opt.isHls) res.duration else {
-                    pageVideoMap[opt.url]?.duration ?: res.duration
+                    val pvDur = pageVideoMap[opt.url]?.duration ?: 0.0
+                    if (pvDur > 0.0) pvDur else res.duration
                 }
                 val size = res.sizeBytes
                 val pageHeight = pageVideoMap[opt.url]?.height ?: 0
-                val height = if (!opt.isHls && pageHeight > 0) pageHeight else extractHeightFromUrl(opt.label)
+                val height = if (!opt.isHls && pageHeight > 0) pageHeight else extractHeightFromUrl(if (opt.isHls) opt.label else opt.url)
 
                 val isProgressive = !opt.isHls
                 if (isProgressive) {
                     if (size > 0 && size < 500 * 1024) continue
                 }
-                val named = if (opt.label == "MP4 video" && height > 0) opt.copy(label = "${height}p") else opt
-                filteredOptions.add(ParsedOption(named, dur, size, height, isProgressive))
+                filteredOptions.add(ParsedOption(opt, dur, size, height, isProgressive))
             }
         }
 
-        val maxDuration = filteredOptions.maxOfOrNull { it.duration } ?: 0.0
-        val hasLargeProgressive = filteredOptions.any { it.isProgressive && it.sizeBytes >= 5L * 1024 * 1024 }
+        val mainDuration = page.map { it.duration }.filter { it.isFinite() }.maxOrNull() ?: 0.0
+        val allDurations = (filteredOptions.map { it.duration } + page.map { it.duration }).filter { it.isFinite() }
+        val longestDuration = allDurations.maxOrNull() ?: 0.0
+
+        val intermediateOptions = mutableListOf<ParsedOption>()
+        if (longestDuration >= 60.0) {
+            val hasLongResult = filteredOptions.any { it.duration >= 60.0 }
+            if (hasLongResult) {
+                val threshold = maxOf(60.0, longestDuration * 0.5)
+                for (fo in filteredOptions) {
+                    if (fo.duration >= threshold) intermediateOptions.add(fo)
+                }
+            } else {
+                for (fo in filteredOptions) {
+                    if (fo.duration <= 0.0) intermediateOptions.add(fo)
+                }
+            }
+        } else {
+            intermediateOptions.addAll(filteredOptions)
+        }
+
+        val onlyShort = longestDuration < 60.0
 
         val finalOptList = mutableListOf<ParsedOption>()
-        for (fo in filteredOptions) {
-            if (maxDuration >= 90.0 && fo.duration > 0.0 && fo.duration < 60.0) continue
-            if (hasLargeProgressive && fo.isProgressive && fo.sizeBytes > 0L && fo.sizeBytes < 2L * 1024 * 1024) continue
+        for (fo in intermediateOptions) {
             finalOptList.add(fo)
         }
 
         val playingPageVideo = page.find { it.playing }
         val playingUrl = playingPageVideo?.url
-        val playingDur = playingPageVideo?.duration ?: 0.0
-        val prioritizePlaying = playingUrl != null && (playingDur == 0.0 || playingDur >= 60.0)
 
         val sorted = finalOptList.sortedWith(Comparator { a, b ->
-            val aIsPlaying = if (prioritizePlaying) (a.option.url == playingUrl || a.option.audioUrl == playingUrl) else false
-            val bIsPlaying = if (prioritizePlaying) (b.option.url == playingUrl || b.option.audioUrl == playingUrl) else false
+            val aWithin5Pct = mainDuration >= 60.0 && a.duration > 0.0 && kotlin.math.abs(a.duration - mainDuration) <= mainDuration * 0.05
+            val bWithin5Pct = mainDuration >= 60.0 && b.duration > 0.0 && kotlin.math.abs(b.duration - mainDuration) <= mainDuration * 0.05
+            if (aWithin5Pct != bWithin5Pct) return@Comparator if (aWithin5Pct) -1 else 1
+
+            val aIsPlaying = playingUrl != null && (a.option.url == playingUrl || a.option.audioUrl == playingUrl)
+            val bIsPlaying = playingUrl != null && (b.option.url == playingUrl || b.option.audioUrl == playingUrl)
             if (aIsPlaying != bIsPlaying) return@Comparator if (aIsPlaying) -1 else 1
 
             if (a.duration != b.duration) return@Comparator b.duration.compareTo(a.duration)
@@ -18559,50 +18674,11 @@ internal object VideoDetector {
             b.sizeBytes.compareTo(a.sizeBytes)
         }).distinctBy { it.option.url }
 
-        val limited = sorted.take(30).map { it.toFinalOption() }
-        return Result(limited, protectedSeenGlobal.get())
+        val limited = sorted.take(30).map { it.toFinalOption(onlyShort) }
+        return Result(limited, protectedSeenGlobal.get(), onlyShort)
     }
 
-    private data class ParsedOption(
-        val option: OnniDownloader.Option,
-        val duration: Double,
-        val sizeBytes: Long,
-        val height: Int,
-        val isProgressive: Boolean
-    ) {
-        fun toFinalOption(): OnniDownloader.Option {
-            val detailParts = mutableListOf<String>()
-            if (duration > 0) {
-                detailParts.add(formatDuration(duration))
-            }
-            if (sizeBytes > 0) {
-                val mb = sizeBytes.toDouble() / (1024 * 1024)
-                val prefix = if (option.isHls) "~" else ""
-                detailParts.add(String.format(Locale.ROOT, "%s%.1f MB", prefix, mb))
-            }
-            if (option.isHls && option.detail.isNotEmpty()) detailParts.add(option.detail)
-            val fmt = if (option.isHls) "HLS" else {
-                val ext = option.url.substringAfterLast('.', "").uppercase(Locale.ROOT)
-                if (ext.length in 2..4) ext else "MP4"
-            }
-            detailParts.add(fmt)
-
-            val detailStr = detailParts.joinToString(" • ")
-            return option.copy(detail = detailStr)
-        }
-    }
-
-    private fun formatDuration(sec: Double): String {
-        val totalSec = sec.toLong()
-        val h = totalSec / 3600
-        val m = (totalSec % 3600) / 60
-        val s = totalSec % 60
-        return if (h > 0) {
-            String.format(Locale.ROOT, "%d:%02d:%02d", h, m, s)
-        } else {
-            String.format(Locale.ROOT, "%d:%02d", m, s)
-        }
-    }
+    @Volatile private var captured: Map<String, String> = emptyMap()
 
     private data class AnalyzedItem(
         val url: String,
@@ -18614,7 +18690,15 @@ internal object VideoDetector {
         val masterChildUrls: List<String>
     )
 
-    private fun processUrl(url: String, sniffedHeaders: Map<String, String>, pageHeaders: Map<String, String>, isAd: (String) -> Boolean): AnalyzedItem? {
+    private fun processUrl(
+        url: String,
+        sniffedHeaders: Map<String, String>,
+        pageHeaders: Map<String, String>,
+        isAd: (String) -> Boolean,
+        initialDuration: Double,
+        probeDuration: (String, Map<String, String>) -> Double,
+        probeCount: java.util.concurrent.atomic.AtomicInteger
+    ): AnalyzedItem? {
         val finalHeaders = buildHeaders(url, sniffedHeaders, pageHeaders)
         val fetchResult = fetchWithRetries(url, finalHeaders, "GET", full = false) ?: return null
 
@@ -18647,6 +18731,14 @@ internal object VideoDetector {
         val height = extractHeightFromUrl(url)
         val label = if (height > 0) "${height}p" else "MP4 video"
 
+        var duration = initialDuration
+        if (duration <= 0.0 && probeCount.get() < 10) {
+            probeCount.incrementAndGet()
+            try {
+                duration = probeDuration(url, usedHeaders)
+            } catch (e: Exception) {}
+        }
+
         val opt = OnniDownloader.Option(
             label = label,
             url = url,
@@ -18660,12 +18752,53 @@ internal object VideoDetector {
         return AnalyzedItem(
             url = url,
             options = listOf(opt),
-            duration = 0.0,
+            duration = duration,
             sizeBytes = size,
             protected = false,
             isMaster = false,
             masterChildUrls = emptyList()
         )
+    }
+
+    private fun processUrl(url: String, sniffedHeaders: Map<String, String>, pageHeaders: Map<String, String>, isAd: (String) -> Boolean): AnalyzedItem? {
+        return processUrl(url, sniffedHeaders, pageHeaders, isAd, 0.0, { _, _ -> 0.0 }, java.util.concurrent.atomic.AtomicInteger(10))
+    }
+
+    private data class ParsedOption(
+        val option: OnniDownloader.Option,
+        val duration: Double,
+        val sizeBytes: Long,
+        val height: Int,
+        val isProgressive: Boolean
+    ) {
+        fun toFinalOption(onlyShort: Boolean): OnniDownloader.Option {
+            val detailParts = mutableListOf<String>()
+            if (duration > 0) {
+                detailParts.add(formatDuration(duration))
+            }
+            if (!option.isHls && sizeBytes > 0) {
+                detailParts.add(String.format(Locale.ROOT, "%.1f MB", sizeBytes.toDouble() / (1024 * 1024)))
+            }
+            if (option.isHls && option.detail.isNotEmpty()) detailParts.add(option.detail)
+            val fmt = if (option.isHls) "HLS" else {
+                val ext = option.url.substringAfterLast('.', "").uppercase(Locale.ROOT)
+                if (ext.length in 2..4) ext else "MP4"
+            }
+            detailParts.add(fmt)
+
+            if (onlyShort) {
+                detailParts.add("short clip, may be ad")
+            }
+
+            val detailStr = detailParts.joinToString(" • ")
+            val effectiveHeight = if (height > 0) height else extractHeightFromUrl(option.url)
+            val finalLabel = if (!option.isHls && option.label == "MP4 video" && effectiveHeight > 0) {
+                "${effectiveHeight}p"
+            } else {
+                option.label
+            }
+            return option.copy(label = finalLabel, detail = detailStr)
+        }
     }
 
     private data class FetchResult(
@@ -18878,9 +19011,8 @@ internal object VideoDetector {
 
             if (variants.isNotEmpty()) {
                 val firstVar = variants.first()
-                val mediaRes = fetchWithRetries(firstVar.url, headers, "GET", full = true)
-                if (mediaRes != null) {
-                    val mediaText = String(mediaRes.bodyBytes, Charsets.UTF_8)
+                val mediaText = captured[firstVar.url] ?: fetchWithRetries(firstVar.url, headers, "GET", full = true)?.let { String(it.bodyBytes, Charsets.UTF_8) }
+                if (mediaText != null) {
                     variantDuration = parseMediaPlaylistDuration(mediaText)
                     variantFmp4 = mediaText.contains("#EXT-X-MAP")
                     variantProtected = mediaText.contains("#EXT-X-KEY") && !mediaText.contains("#EXT-X-KEY:METHOD=NONE")
@@ -19019,6 +19151,285 @@ internal object VideoDetector {
         }
         return total
     }
+}
+''',
+    "app/src/main/java/com/onni/browser/MediaHook.kt": r'''package com.onni.browser
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.media.MediaMetadataRetriever
+import android.webkit.WebView
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import org.json.JSONObject
+import java.util.WeakHashMap
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+
+internal object MediaHook {
+    data class Seen(val url: String, val duration: Double, val height: Int, val playing: Boolean, val frame: String)
+    data class Captured(val url: String, val body: String, val frame: String)
+    private val webViewTabs = WeakHashMap<WebView, String>()
+    private val initializedWebViews = java.util.Collections.newSetFromMap(WeakHashMap<WebView, Boolean>())
+
+    private val videosMap = ConcurrentHashMap<String, MutableMap<String, Seen>>()
+    private val playlistsMap = ConcurrentHashMap<String, MutableMap<String, Captured>>()
+
+    fun install(wv: WebView, tabId: String) {
+        synchronized(webViewTabs) {
+            webViewTabs[wv] = tabId
+        }
+
+        val firstTime = synchronized(initializedWebViews) {
+            initializedWebViews.add(wv)
+        }
+
+        if (firstTime) {
+            try {
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+                    WebViewCompat.addWebMessageListener(wv, "OnniMedia", setOf("*")) { _, message, _, _, _ ->
+                        try {
+                            val data = message.data ?: return@addWebMessageListener
+                            val currentTabId = synchronized(webViewTabs) {
+                                webViewTabs[wv]
+                            } ?: return@addWebMessageListener
+
+                            val json = JSONObject(data)
+                            val type = json.optString("t")
+
+                            if (type == "v") {
+                                val url = json.optString("u")
+                                if (url.isNotEmpty()) {
+                                    val duration = json.optDouble("d", 0.0)
+                                    val height = json.optInt("h", 0)
+                                    val playing = json.optBoolean("p", false)
+                                    val frame = json.optString("f", "")
+                                    val video = Seen(url, duration, height, playing, frame)
+
+                                    val tabVideos = videosMap.getOrPut(currentTabId) { java.util.LinkedHashMap() }
+                                    synchronized(tabVideos) {
+                                        val existing = tabVideos[url]
+                                        val finalDuration = if (duration > 0.0) duration else (existing?.duration ?: 0.0)
+                                        val finalHeight = if (height > 0) height else (existing?.height ?: 0)
+                                        val merged = Seen(url, finalDuration, finalHeight, playing, frame)
+                                        tabVideos[url] = merged
+
+                                        if (tabVideos.size > 60) {
+                                            val iterator = tabVideos.keys.iterator()
+                                            if (iterator.hasNext()) {
+                                                iterator.next()
+                                                iterator.remove()
+                                            }
+                                        }
+                                    }
+                                }
+                            } else if (type == "m") {
+                                val url = json.optString("u")
+                                val body = json.optString("b")
+                                val frame = json.optString("f", "")
+                                if (url.isNotEmpty() && body.isNotEmpty()) {
+                                    val playlist = Captured(url, body, frame)
+                                    val tabPlaylists = playlistsMap.getOrPut(currentTabId) { java.util.LinkedHashMap() }
+                                    synchronized(tabPlaylists) {
+                                        tabPlaylists[url] = playlist
+                                        if (tabPlaylists.size > 40) {
+                                            val iterator = tabPlaylists.keys.iterator()
+                                            if (iterator.hasNext()) {
+                                                iterator.next()
+                                                iterator.remove()
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } catch (_: Exception) {}
+                    }
+                }
+
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                    WebViewCompat.addDocumentStartJavaScript(wv, SCRIPT, setOf("*"))
+                }
+            } catch (_: Exception) {}
+        }
+    }
+
+    fun videos(tabId: String): List<Seen> {
+        val tabVideos = videosMap[tabId] ?: return emptyList()
+        synchronized(tabVideos) {
+            return tabVideos.values.toList()
+        }
+    }
+
+    fun playlists(tabId: String): List<Captured> {
+        val tabPlaylists = playlistsMap[tabId] ?: return emptyList()
+        synchronized(tabPlaylists) {
+            return tabPlaylists.values.toList()
+        }
+    }
+
+    fun clear(tabId: String) {
+        videosMap.remove(tabId)
+        playlistsMap.remove(tabId)
+    }
+
+    fun probeDuration(url: String, headers: Map<String, String>): Double {
+        var retriever: MediaMetadataRetriever? = null
+        return try {
+            retriever = MediaMetadataRetriever()
+            retriever.setDataSource(url, headers)
+            val timeString = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+            val timeMs = timeString?.toLongOrNull() ?: 0L
+            timeMs / 1000.0
+        } catch (_: Exception) {
+            0.0
+        } finally {
+            try {
+                retriever?.release()
+            } catch (_: Exception) {}
+        }
+    }
+
+    fun confirmFileDownload(activity: Activity, fileName: String, host: String, onYes: () -> Unit): AlertDialog {
+        if (activity.isFinishing) {
+            return AlertDialog.Builder(activity).create()
+        }
+        return AlertDialog.Builder(activity)
+            .setTitle("Download file?")
+            .setMessage("$fileName\n$host")
+            .setPositiveButton("Download") { _, _ -> onYes() }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    val SCRIPT: String = """
+        (function() {
+            try {
+                if (window.__onniHook) return;
+                window.__onniHook = true;
+
+                function send(obj) {
+                    try {
+                        if (window.OnniMedia && window.OnniMedia.postMessage) {
+                            window.OnniMedia.postMessage(JSON.stringify(obj));
+                        }
+                    } catch (e) {}
+                }
+
+                function report(v) {
+                    try {
+                        var u = v.currentSrc || v.src;
+                        if (!u || (!u.startsWith('http') && !u.startsWith('blob'))) return;
+                        var d = Number.isFinite(v.duration) ? v.duration : 0;
+                        var h = v.videoHeight || 0;
+                        var p = !v.paused;
+                        send({t: 'v', u: u, d: d, h: h, p: p, f: location.href});
+                    } catch (e) {}
+                }
+
+                var events = ['play', 'playing', 'loadedmetadata', 'durationchange'];
+                for (var i = 0; i < events.length; i++) {
+                    document.addEventListener(events[i], function(e) {
+                        if (e && e.target && e.target.tagName === 'VIDEO') {
+                            report(e.target);
+                        }
+                    }, true);
+                }
+
+                setInterval(function() {
+                    try {
+                        var videos = document.getElementsByTagName('video');
+                        for (var i = 0; i < videos.length; i++) {
+                            report(videos[i]);
+                        }
+                    } catch (e) {}
+                }, 2000);
+
+                function checkText(url, text) {
+                    try {
+                        if (!text || text.length > 1000000) return;
+                        var trimmed = text.trim();
+                        if (trimmed.startsWith('#EXTM3U')) {
+                            send({t: 'm', u: url, b: text, f: location.href});
+                        }
+                    } catch (e) {}
+                }
+
+                var origOpen = XMLHttpRequest.prototype.open;
+                var origSend = XMLHttpRequest.prototype.send;
+
+                XMLHttpRequest.prototype.open = function(method, url) {
+                    try {
+                        this._onniUrl = url;
+                    } catch (e) {}
+                    return origOpen.apply(this, arguments);
+                };
+
+                XMLHttpRequest.prototype.send = function() {
+                    try {
+                        var xhr = this;
+                        var url = xhr._onniUrl || '';
+                        xhr.addEventListener('load', function() {
+                            try {
+                                var rt = xhr.responseType;
+                                if (rt === '' || rt === 'text') {
+                                    var text = xhr.responseText;
+                                    checkText(xhr.responseURL || url, text);
+                                } else if (rt === 'arraybuffer') {
+                                    var ab = xhr.response;
+                                    if (ab && ab.byteLength >= 7) {
+                                        var bytes = new Uint8Array(ab, 0, 7);
+                                        var header = String.fromCharCode.apply(null, bytes);
+                                        if (header === '#EXTM3U') {
+                                            if (ab.byteLength < 1000000) {
+                                                var decoder = new TextDecoder('utf-8');
+                                                var text = decoder.decode(ab);
+                                                checkText(xhr.responseURL || url, text);
+                                            }
+                                        }
+                                    }
+                                }
+                            } catch (e) {}
+                        });
+                    } catch (e) {}
+                    return origSend.apply(this, arguments);
+                };
+
+                if (window.fetch) {
+                    var origFetch = window.fetch;
+                    window.fetch = function() {
+                        var args = arguments;
+                        var url = '';
+                        try {
+                            if (typeof args[0] === 'string') {
+                                url = args[0];
+                            } else if (args[0] && args[0].url) {
+                                url = args[0].url;
+                            }
+                        } catch (e) {}
+
+                        return origFetch.apply(this, args).then(function(response) {
+                            try {
+                                var cl = response.headers.get('content-type');
+                                var ct = response.headers.get('content-type') || '';
+                                var lenStr = response.headers.get('content-length');
+                                var len = lenStr ? parseInt(lenStr, 10) : 0;
+
+                                if ((!len || len < 1000000) && (ct.indexOf('mpegurl') !== -1 || /m3u8|playlist|master|manifest/i.test(url))) {
+                                    if (!/\.(ts|m4s|mp4|webm)(\?|#|$)/i.test(url)) {
+                                        var clone = response.clone();
+                                        clone.text().then(function(text) {
+                                            checkText(response.url || url, text);
+                                        }).catch(function() {});
+                                    }
+                                }
+                            } catch (e) {}
+                            return response;
+                        });
+                    };
+                }
+            } catch (e) {}
+        })();
+    """
 }
 ''',
 }
