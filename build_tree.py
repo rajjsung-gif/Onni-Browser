@@ -7865,12 +7865,6 @@ internal object ScreenshotGallery {
     "app/src/main/java/com/onni/browser/Sound3D.kt": r'''package com.onni.browser
 
 import android.content.Context
-import android.media.audiofx.BassBoost
-import android.media.audiofx.DynamicsProcessing
-import android.media.audiofx.Equalizer
-import android.media.audiofx.LoudnessEnhancer
-import android.media.audiofx.Virtualizer
-import android.os.Build
 import android.webkit.WebView
 
 data class Sound3dParams(
@@ -7891,11 +7885,6 @@ data class Sound3dParams(
 
 internal object Sound3D {
     private const val PREFS = "sound3d"
-    private var dp: DynamicsProcessing? = null
-    private var eq: Equalizer? = null
-    private var bassBoost: BassBoost? = null
-    private var virtualizer: Virtualizer? = null
-    private var enhancer: LoudnessEnhancer? = null
 
     val presets: LinkedHashMap<String, Sound3dParams> = linkedMapOf(
         "Cinema" to Sound3dParams("Cinema", 70, 50, 35, 20, 55, 55, 40, 55, 50, 30, 50, false),
@@ -7932,195 +7921,18 @@ internal object Sound3D {
             .putBoolean("night", p.night).apply()
     }
 
-    fun enable(webView: WebView, p: Sound3dParams) {
-        val js = buildApplyJs(p)
-        webView.evaluateJavascript(js) { raw ->
-            when (raw?.trim()?.trim('"')) {
-                "web" -> releaseNative()
-                "wait" -> releaseNative()
-                else -> applyNative(p)
-            }
-        }
-    }
+    private fun json(p: Sound3dParams): String = org.json.JSONObject()
+        .put("width", p.width).put("depth", p.depth).put("room", p.room)
+        .put("reverb", p.reverb).put("surround", p.surround).put("bass", p.bass)
+        .put("subBass", p.subBass).put("voice", p.voice).put("treble", p.treble)
+        .put("loudness", p.loudness).put("balance", p.balance).put("night", p.night)
+        .toString()
+
+    fun enable(webView: WebView, p: Sound3dParams) = Sound3dAgent.send(webView, true, json(p))
 
     fun update(webView: WebView, p: Sound3dParams) = enable(webView, p)
 
-    fun disable(webView: WebView) {
-        releaseNative()
-        val js = "(function(){var s=window.__onniS3D;if(!s||!s.ctx||!s.init)return;var t=s.ctx.currentTime;" +
-            "try{s.dry.gain.cancelScheduledValues(t);s.wet.gain.cancelScheduledValues(t);" +
-            "s.dry.gain.setValueAtTime(s.dry.gain.value,t);s.wet.gain.setValueAtTime(s.wet.gain.value,t);" +
-            "s.dry.gain.linearRampToValueAtTime(1.0,t+0.08);s.wet.gain.linearRampToValueAtTime(0.0,t+0.08);" +
-            "s.active=false;}catch(e){}})();"
-        webView.evaluateJavascript(js, null)
-    }
-
-    private fun buildApplyJs(p: Sound3dParams): String {
-        val w = (p.width / 100f).coerceIn(0f, 1f)
-        val dep = (p.depth / 100f).coerceIn(0f, 1f)
-        val room = (p.room / 100f).coerceIn(0f, 1f)
-        val rev = (p.reverb / 100f).coerceIn(0f, 1f)
-        val sur = (p.surround / 100f).coerceIn(0f, 1f)
-        val bassDb = (p.bass - 50) * 0.24f
-        val subDb = (p.subBass - 40) * 0.20f
-        val voiceDb = (p.voice - 50) * 0.20f
-        val trebDb = (p.treble - 50) * 0.22f
-        val makeup = 0.72f + (p.loudness / 100f) * 0.28f
-        val bal = ((p.balance - 50) / 50f).coerceIn(-1f, 1f)
-        val compThr = if (p.night) -26f else -10f
-        val compRatio = if (p.night) 10f else 6f
-        return """(function(){
-try{
-var v=window.__onniActiveVideo||document.querySelector('video');
-if(!v)return 'unsafe';
-var src=v.currentSrc||v.src||'';
-if(!src)return 'unsafe';
-var safe=false;
-if(src.indexOf('blob:')===0||src.indexOf('data:')===0){safe=true;}
-else{try{var u=new URL(src,location.href);if(u.origin===location.origin)safe=true;}catch(e){}}
-if(!safe)return 'unsafe';
-var s=window.__onniS3D;
-if(!s){s={srcs:new WeakMap(),room:-1,active:false};window.__onniS3D=s;}
-if(!s.ctx){var AC=window.AudioContext||window.webkitAudioContext;if(!AC)return 'unsafe';s.ctx=new AC();}
-var c=s.ctx;
-if(c.state!=='running'){try{c.resume();}catch(e){}return 'wait';}
-if(!s.init){
-s.in=c.createGain();s.dry=c.createGain();s.wet=c.createGain();
-s.in.channelCount=2;s.in.channelCountMode='explicit';
-s.dry.gain.value=1;s.wet.gain.value=0;
-s.in.connect(s.dry);s.dry.connect(c.destination);
-s.sp=c.createChannelSplitter(2);s.mg=c.createChannelMerger(2);
-s.midL=c.createGain();s.midR=c.createGain();s.midL.gain.value=0.5;s.midR.gain.value=0.5;
-s.sidL=c.createGain();s.sidR=c.createGain();s.sidL.gain.value=0.5;s.sidR.gain.value=-0.5;
-s.mid=c.createGain();s.sid=c.createGain();s.wSid=c.createGain();s.invSid=c.createGain();s.invSid.gain.value=-1;
-s.sub=c.createBiquadFilter();s.sub.type='lowshelf';s.sub.frequency.value=65;
-s.bass=c.createBiquadFilter();s.bass.type='lowshelf';s.bass.frequency.value=150;
-s.voice=c.createBiquadFilter();s.voice.type='peaking';s.voice.frequency.value=1800;s.voice.Q.value=1.0;
-s.treb=c.createBiquadFilter();s.treb.type='highshelf';s.treb.frequency.value=6800;
-s.in.connect(s.sp);
-s.sp.connect(s.midL,0);s.sp.connect(s.midR,1);s.midL.connect(s.mid);s.midR.connect(s.mid);
-s.sp.connect(s.sidL,0);s.sp.connect(s.sidR,1);s.sidL.connect(s.sid);s.sidR.connect(s.sid);
-s.mid.connect(s.sub);s.sub.connect(s.bass);s.bass.connect(s.voice);
-s.voice.connect(s.mg,0,0);s.voice.connect(s.mg,0,1);
-s.sid.connect(s.wSid);s.wSid.connect(s.mg,0,0);s.wSid.connect(s.invSid);s.invSid.connect(s.mg,0,1);
-s.mg.connect(s.treb);
-s.surMix=c.createGain();s.panSum=c.createGain();
-function mkP(x,y,z){var p=c.createPanner();p.panningModel='HRTF';p.distanceModel='inverse';p.positionX.value=x;p.positionY.value=y;p.positionZ.value=z;return p;}
-s.pFL=mkP(-0.9,0,-1);s.pFR=mkP(0.9,0,-1);s.pRL=mkP(-1.1,0,0.8);s.pRR=mkP(1.1,0,0.8);
-s.dL=c.createDelay(0.1);s.dR=c.createDelay(0.1);s.dL.delayTime.value=0.011;s.dR.delayTime.value=0.019;
-s.pInv=c.createGain();s.pInv.gain.value=-1;
-s.wSid.connect(s.pFL);s.wSid.connect(s.pInv);s.pInv.connect(s.pFR);
-s.wSid.connect(s.dL);s.dL.connect(s.pRL);s.pInv.connect(s.dR);s.dR.connect(s.pRR);
-s.pFL.connect(s.surMix);s.pFR.connect(s.surMix);s.pRL.connect(s.surMix);s.pRR.connect(s.surMix);
-s.treb.connect(s.panSum);s.surMix.connect(s.panSum);
-s.conv=c.createConvolver();s.revG=c.createGain();
-s.panSum.connect(s.conv);s.conv.connect(s.revG);
-s.mk=c.createGain();s.panSum.connect(s.mk);s.revG.connect(s.mk);
-s.bal=c.createStereoPanner();s.comp=c.createDynamicsCompressor();
-s.comp.knee.value=12;s.comp.attack.value=0.004;s.comp.release.value=0.14;
-s.mk.connect(s.bal);s.bal.connect(s.comp);s.comp.connect(s.wet);s.wet.connect(c.destination);
-s.init=true;}
-if(s.video!==v){
-if(s.curSrc){try{s.curSrc.disconnect();}catch(e){}}
-var ns=s.srcs.get(v);if(!ns){ns=c.createMediaElementSource(v);s.srcs.set(v,ns);}
-ns.connect(s.in);s.curSrc=ns;s.video=v;}
-var t=c.currentTime;
-s.sub.gain.setTargetAtTime($subDb,t,0.03);
-s.bass.gain.setTargetAtTime($bassDb,t,0.03);
-s.voice.gain.setTargetAtTime($voiceDb,t,0.03);
-s.treb.gain.setTargetAtTime($trebDb,t,0.03);
-s.wSid.gain.setTargetAtTime(0.25+${w}*1.25,t,0.03);
-s.surMix.gain.setTargetAtTime(${sur}*0.32,t,0.03);
-s.dL.delayTime.setTargetAtTime(0.007+${dep}*0.016,t,0.03);
-s.dR.delayTime.setTargetAtTime(0.012+${dep}*0.022,t,0.03);
-s.pRL.positionZ.setTargetAtTime(0.3+${dep}*1.2,t,0.04);
-s.pRR.positionZ.setTargetAtTime(0.3+${dep}*1.2,t,0.04);
-s.revG.gain.setTargetAtTime(${rev}*0.42,t,0.04);
-s.mk.gain.setTargetAtTime($makeup,t,0.03);
-s.bal.pan.setTargetAtTime($bal,t,0.03);
-s.comp.threshold.setTargetAtTime($compThr,t,0.03);
-s.comp.ratio.setTargetAtTime($compRatio,t,0.03);
-if(Math.abs(s.room-$room)>0.02){
-var dur=0.18+${room}*1.6,len=Math.max(64,Math.floor(c.sampleRate*dur)),buf=c.createBuffer(2,len,c.sampleRate);
-for(var ch=0;ch<2;ch++){var d=buf.getChannelData(ch);for(var i=0;i<len;i++){d[i]=(Math.random()*2-1)*Math.pow(1-i/len,2.6)*0.5;}}
-s.conv.buffer=buf;s.room=$room;}
-if(!s.active){
-s.dry.gain.cancelScheduledValues(t);s.wet.gain.cancelScheduledValues(t);
-s.dry.gain.setValueAtTime(s.dry.gain.value,t);s.wet.gain.setValueAtTime(s.wet.gain.value,t);
-s.dry.gain.linearRampToValueAtTime(0.0,t+0.08);s.wet.gain.linearRampToValueAtTime(1.0,t+0.08);
-s.active=true;}
-return 'web';
-}catch(e){return 'unsafe';}})();"""
-    }
-
-    private fun applyNative(p: Sound3dParams) {
-        if (Build.VERSION.SDK_INT >= 28) {
-            try {
-                val freqs = floatArrayOf(65f, 150f, 500f, 1800f, 6800f)
-                val gains = floatArrayOf(
-                    (p.subBass - 40) * 0.2f, (p.bass - 50) * 0.24f, 0f,
-                    (p.voice - 50) * 0.2f, (p.treble - 50) * 0.22f
-                )
-                val effect = dp ?: DynamicsProcessing(
-                    0, 0,
-                    DynamicsProcessing.Config.Builder(
-                        DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
-                        2, false, 0, false, 0, true, freqs.size, true
-                    ).build()
-                ).also { dp = it }
-                for (i in freqs.indices) {
-                    effect.setPostEqBandAllChannelsTo(i, DynamicsProcessing.EqBand(true, freqs[i], gains[i]))
-                }
-                val thr = if (p.night) -20f else -6f
-                val ratio = if (p.night) 8f else 4f
-                effect.setLimiterAllChannelsTo(
-                    DynamicsProcessing.Limiter(true, true, 0, 2f, 80f, ratio, thr, 0f)
-                )
-                effect.enabled = true
-            } catch (_: Throwable) {}
-        } else {
-            try {
-                val e = eq ?: Equalizer(0, 0).also { eq = it }
-                val range = e.bandLevelRange
-                val n = e.numberOfBands.toInt()
-                for (b in 0 until n) {
-                    val hz = e.getCenterFreq(b.toShort()) / 1000
-                    val db = when {
-                        hz < 100 -> (p.subBass - 40) * 0.2f
-                        hz < 300 -> (p.bass - 50) * 0.24f
-                        hz < 3500 -> (p.voice - 50) * 0.2f
-                        else -> (p.treble - 50) * 0.22f
-                    }
-                    val mb = (db * 100f).toInt().coerceIn(range[0].toInt(), range[1].toInt())
-                    e.setBandLevel(b.toShort(), mb.toShort())
-                }
-                e.enabled = true
-            } catch (_: Throwable) {}
-            try {
-                val bb = bassBoost ?: BassBoost(0, 0).also { bassBoost = it }
-                if (bb.strengthSupported) bb.setStrength((p.bass * 10).coerceIn(0, 1000).toShort())
-                bb.enabled = true
-            } catch (_: Throwable) {}
-        }
-        try {
-            val v = virtualizer ?: Virtualizer(0, 0).also { virtualizer = it }
-            if (v.strengthSupported) v.setStrength((p.width * 10).coerceIn(0, 1000).toShort())
-            v.enabled = true
-        } catch (_: Throwable) {}
-        try {
-            val le = enhancer ?: LoudnessEnhancer(0).also { enhancer = it }
-            le.setTargetGain(((p.loudness * 8) + if (p.night) 200 else 0).coerceIn(0, 1000))
-            le.enabled = true
-        } catch (_: Throwable) {}
-    }
-
-    private fun releaseNative() {
-        try { dp?.release() } catch (_: Throwable) {} ; dp = null
-        try { eq?.release() } catch (_: Throwable) {} ; eq = null
-        try { bassBoost?.release() } catch (_: Throwable) {} ; bassBoost = null
-        try { virtualizer?.release() } catch (_: Throwable) {} ; virtualizer = null
-        try { enhancer?.release() } catch (_: Throwable) {} ; enhancer = null
-    }
+    fun disable(webView: WebView) = Sound3dAgent.send(webView, false, "{}")
 }
 ''',
 
@@ -8243,6 +8055,251 @@ internal object Sound3dDialog {
         dialog.setContentView(root, LinearLayout.LayoutParams(MATCH_PARENT, (dm.heightPixels * 0.85f).toInt()))
         dialog.show()
         dialog.window?.setLayout((dm.widthPixels * 0.92f).toInt(), (dm.heightPixels * 0.85f).toInt())
+    }
+}
+''',
+
+    "app/src/main/java/com/onni/browser/Sound3dAgent.kt": r'''package com.onni.browser
+
+import android.webkit.WebView
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+
+internal object Sound3dAgent {
+
+    private val AGENT = """
+(function(){
+if(window.__onniS3dAgent)return;
+window.__onniS3dAgent=1;
+var st={on:false,p:{width:60,depth:40,room:40,reverb:30,surround:60,bass:35,subBass:25,voice:50,treble:50,loudness:25,balance:50,night:false}};
+var ctx=null,g=null,lastRoom=-1,timer=null,cors={},hooked=new WeakSet(),reloading=new WeakSet(),fStats=[],rank={active:4,nogesture:3,blocked:2,novideo:1,'':0};
+window.__onni3dStatus='';
+
+function setBest(src,s){
+if(window!==window.top){try{window.top.postMessage({__onni3dStatus:s},'*');}catch(e){}return;}
+var found=false;
+for(var i=0;i<fStats.length;i++){if(fStats[i].s===src){fStats[i].v=s;found=true;break;}}
+if(!found)fStats.push({s:src,v:s});
+var best='';
+for(var j=0;j<fStats.length;j++){if((rank[fStats[j].v]||0)>(rank[best]||0))best=fStats[j].v;}
+window.__onni3dStatus=best;
+}
+function rep(s){setBest(window,s);}
+
+function norm(p){
+p=p||{};
+function n(k,d){var v=Number(p[k]);return isFinite(v)?Math.max(0,Math.min(100,v)):d;}
+return{width:n('width',60),depth:n('depth',40),room:n('room',40),reverb:n('reverb',30),surround:n('surround',60),
+bass:n('bass',35),subBass:n('subBass',25),voice:n('voice',50),treble:n('treble',50),loudness:n('loudness',25),balance:n('balance',50),night:!!p.night};
+}
+
+function makeAp(c,f,q){var a=c.createBiquadFilter();a.type='allpass';a.frequency.value=f;a.Q.value=q;return a;}
+function makePan(c,deg,r){
+var p=c.createPanner(),rad=deg*Math.PI/180,x=Math.sin(rad)*r,z=-Math.cos(rad)*r;
+p.panningModel='HRTF';p.distanceModel='inverse';p.refDistance=1;p.rolloffFactor=0.5;
+if(p.positionX){p.positionX.value=x;p.positionY.value=0;p.positionZ.value=z;}else{p.setPosition(x,0,z);}
+return p;
+}
+function buildIR(c,room){
+var sec=0.35+(room/100)*2.7,len=Math.floor(c.sampleRate*sec),buf=c.createBuffer(2,len,c.sampleRate);
+var dec=1.9+(1-room/100)*2.8,lpA=0.25+(1-room/100)*0.45;
+for(var ch=0;ch<2;ch++){
+var d=buf.getChannelData(ch),lp=0;
+for(var i=0;i<len;i++){
+var t=i/len,env=Math.pow(1-t,dec)*(i<120?i/120:1);
+lp+=(Math.random()*2-1-lp)*lpA;
+d[i]=lp*env;
+}}
+return buf;
+}
+
+function ensureGraph(){
+if(!ctx){var AC=window.AudioContext||window.webkitAudioContext;if(!AC)return false;ctx=new AC();}
+if(g)return true;
+var c=ctx,inp=c.createGain(),dry=c.createGain(),wet=c.createGain(),post=c.createGain();
+post.gain.value=0.75;
+var bass=c.createBiquadFilter();bass.type='lowshelf';bass.frequency.value=120;
+var sub=c.createBiquadFilter();sub.type='peaking';sub.frequency.value=60;sub.Q.value=1.0;
+var treb=c.createBiquadFilter();treb.type='highshelf';treb.frequency.value=4200;
+var sp=c.createChannelSplitter(2),mid=c.createGain(),side=c.createGain(),inv=c.createGain();inv.gain.value=-0.5;
+var mL=c.createGain();mL.gain.value=0.5;var mR=c.createGain();mR.gain.value=0.5;
+var sL=c.createGain();sL.gain.value=0.5;
+var voice=c.createBiquadFilter();voice.type='peaking';voice.frequency.value=1900;voice.Q.value=1.0;
+var dlyDec=c.createDelay(0.1);dlyDec.delayTime.value=0.013;
+var ap1=makeAp(c,370,0.8),ap2=makeAp(c,890,0.85),ap3=makeAp(c,2150,0.9);
+var decG=c.createGain(),sideG=c.createGain(),sideBus=c.createGain(),negS=c.createGain();negS.gain.value=-1;
+var wM=c.createChannelMerger(2),dirG=c.createGain();
+var fL=makePan(c,-45,2.4),fR=makePan(c,45,2.4),rL=makePan(c,-135,2.4),rR=makePan(c,135,2.4);
+var rDL=c.createDelay(0.1);rDL.delayTime.value=0.015;var rDR=c.createDelay(0.1);rDR.delayTime.value=0.018;
+var surG=c.createGain(),pre=c.createDelay(0.15),conv=c.createConvolver(),revG=c.createGain();
+var erL=c.createDelay(0.1);erL.delayTime.value=0.019;var erR=c.createDelay(0.1);erR.delayTime.value=0.031;
+var erM=c.createChannelMerger(2),erG=c.createGain();
+var loud=c.createGain(),bal=c.createStereoPanner(),comp=c.createDynamicsCompressor();
+inp.connect(dry);dry.connect(c.destination);
+inp.connect(bass);bass.connect(sub);sub.connect(treb);treb.connect(sp);
+sp.connect(mL,0);sp.connect(mR,1);mL.connect(mid);mR.connect(mid);mid.connect(voice);
+sp.connect(sL,0);sp.connect(inv,1);sL.connect(side);inv.connect(side);side.connect(sideG);sideG.connect(sideBus);
+voice.connect(dlyDec);dlyDec.connect(ap1);ap1.connect(ap2);ap2.connect(ap3);ap3.connect(decG);decG.connect(sideBus);
+voice.connect(wM,0,0);voice.connect(wM,0,1);sideBus.connect(wM,0,0);sideBus.connect(negS);negS.connect(wM,0,1);
+wM.connect(dirG);dirG.connect(post);
+var wSp=c.createChannelSplitter(2);wM.connect(wSp);
+wSp.connect(fL,0);wSp.connect(fR,1);fL.connect(surG);fR.connect(surG);
+wSp.connect(rDL,0);wSp.connect(rDR,1);
+rDL.connect(rL);rDR.connect(rR);rL.connect(surG);rR.connect(surG);
+surG.connect(post);
+voice.connect(pre);pre.connect(conv);conv.connect(revG);revG.connect(post);
+pre.connect(erL);pre.connect(erR);erL.connect(erM,0,0);erR.connect(erM,0,1);erM.connect(erG);erG.connect(post);
+post.connect(loud);loud.connect(bal);bal.connect(comp);comp.connect(wet);wet.connect(c.destination);
+dry.gain.value=1;wet.gain.value=0;
+g={inp:inp,dry:dry,wet:wet,bass:bass,sub:sub,treb:treb,voice:voice,decG:decG,sideG:sideG,dirG:dirG,surG:surG,pre:pre,conv:conv,revG:revG,erG:erG,loud:loud,bal:bal,comp:comp};
+return true;
+}
+
+function applyParams(){
+if(!ctx||!g)return;
+var t=ctx.currentTime,tc=0.05,p=st.p,on=st.on;
+var w=p.width/100,dp=p.depth/100,rm=p.room/100,rv=p.reverb/100,sr=p.surround/100;
+g.dry.gain.setTargetAtTime(on?0:1,t,tc);
+g.wet.gain.setTargetAtTime(on?1:0,t,tc);
+g.bass.gain.setTargetAtTime((p.bass/100)*12,t,tc);
+g.sub.gain.setTargetAtTime((p.subBass/100)*9,t,tc);
+g.voice.gain.setTargetAtTime(((p.voice-50)/50)*8,t,tc);
+g.treb.gain.setTargetAtTime(((p.treble-50)/50)*9,t,tc);
+g.sideG.gain.setTargetAtTime(0.4+w*2.1,t,tc);
+g.decG.gain.setTargetAtTime(0.18+w*0.5+sr*0.32,t,tc);
+g.dirG.gain.setTargetAtTime(0.75-sr*0.22,t,tc);
+g.surG.gain.setTargetAtTime(sr*1.15,t,tc);
+g.pre.delayTime.setTargetAtTime(0.006+dp*0.058,t,tc);
+g.erG.gain.setTargetAtTime(dp*0.52+rm*0.24,t,tc);
+g.revG.gain.setTargetAtTime(rv*0.85,t,tc);
+g.loud.gain.setTargetAtTime(0.78+(p.loudness/100)*0.65+(p.night?0.32:0),t,tc);
+g.bal.pan.setTargetAtTime((p.balance-50)/50,t,tc);
+g.comp.threshold.setTargetAtTime(p.night?-24:-10,t,tc);
+g.comp.ratio.setTargetAtTime(p.night?14:6,t,tc);
+g.comp.knee.setTargetAtTime(p.night?12:10,t,tc);
+g.comp.attack.setTargetAtTime(p.night?0.002:0.004,t,tc);
+g.comp.release.setTargetAtTime(p.night?0.18:0.12,t,tc);
+if(on&&lastRoom!==p.room){lastRoom=p.room;try{g.conv.buffer=buildIR(ctx,p.room);}catch(e){}}
+}
+
+function isSameOrLocal(u){
+if(!u)return false;
+if(u.indexOf('blob:')===0||u.indexOf('data:')===0)return true;
+try{return new URL(u,location.href).origin===location.origin;}catch(e){return false;}
+}
+function hookEl(v){
+if(hooked.has(v))return true;
+try{var ms=ctx.createMediaElementSource(v);ms.connect(g.inp);hooked.add(v);return true;}catch(e){return false;}
+}
+function reloadWithCors(v,src){
+if(reloading.has(v))return;
+reloading.add(v);
+var ct=v.currentTime||0,wp=!v.paused&&!v.ended;
+v.crossOrigin='anonymous';
+v.addEventListener('loadedmetadata',function onM(){
+v.removeEventListener('loadedmetadata',onM);
+reloading.delete(v);
+try{if(ct>0)v.currentTime=ct;}catch(e){}
+if(wp){try{var pr=v.play();if(pr&&pr.catch)pr.catch(function(){});}catch(e){}}
+if(st.on&&ctx&&ctx.state==='running'){if(hookEl(v))rep('active');}
+});
+v.src=src;v.load();
+}
+function processVideo(v){
+if(hooked.has(v))return 'active';
+if(reloading.has(v))return '';
+var src=v.currentSrc||v.src||'';
+if(!src)return 'novideo';
+if(isSameOrLocal(src))return hookEl(v)?'active':'blocked';
+if(src.indexOf('http')!==0)return 'blocked';
+var c=cors[src];
+if(c==='ok'){
+if(v.crossOrigin==='anonymous')return hookEl(v)?'active':'blocked';
+reloadWithCors(v,src);return '';
+}
+if(c==='fail')return 'blocked';
+if(c==='pend')return '';
+cors[src]='pend';
+fetch(src,{mode:'cors',headers:{Range:'bytes=0-1'}}).then(function(r){
+if(r.ok||r.status===206||r.type==='cors'){cors[src]='ok';if(st.on)scan();}
+else{cors[src]='fail';rep('blocked');}
+}).catch(function(){cors[src]='fail';rep('blocked');});
+return '';
+}
+
+function scan(){
+if(!st.on){if(g)applyParams();return;}
+if(!ensureGraph())return;
+applyParams();
+if(ctx.state!=='running'){
+rep('nogesture');
+try{var pr=ctx.resume();if(pr&&pr.then)pr.then(function(){if(st.on&&ctx.state==='running')scan();}).catch(function(){});}catch(e){}
+return;
+}
+var vids=document.querySelectorAll('video');
+if(!vids.length){rep('novideo');return;}
+var best='';
+for(var i=0;i<vids.length;i++){
+var r=processVideo(vids[i]);
+if((rank[r]||0)>(rank[best]||0))best=r;
+}
+if(best)rep(best);
+}
+function resumeTry(){
+if(ctx&&ctx.state!=='running'){
+try{var pr=ctx.resume();if(pr&&pr.then)pr.then(function(){if(st.on&&ctx.state==='running')scan();}).catch(function(){});}catch(e){}
+}
+}
+function relay(){
+for(var i=0;i<window.frames.length;i++){
+try{window.frames[i].postMessage({__onni3d:1,on:st.on,p:st.p},'*');}catch(e){}
+}
+}
+function setLoop(){
+if(st.on&&!timer)timer=setInterval(scan,1500);
+else if(!st.on&&timer){clearInterval(timer);timer=null;}
+}
+
+window.addEventListener('message',function(e){
+var d=e.data;if(!d||typeof d!=='object')return;
+if(d.__onni3dStatus&&window===window.top){setBest(e.source,d.__onni3dStatus);return;}
+if(d.__onni3dAsk){try{e.source.postMessage({__onni3d:1,on:st.on,p:st.p},'*');}catch(ex){}return;}
+if(d.__onni3d){
+var wasOn=st.on;st.on=!!d.on;st.p=norm(d.p);
+if(window===window.top&&wasOn&&!st.on){fStats=[];window.__onni3dStatus='';}
+relay();setLoop();
+if(st.on)scan();else if(g)applyParams();
+}
+},false);
+['play','playing','loadeddata'].forEach(function(ev){
+document.addEventListener(ev,function(){if(st.on)scan();resumeTry();},true);
+});
+['touchend','click'].forEach(function(ev){
+document.addEventListener(ev,resumeTry,true);
+});
+if(window.parent&&window.parent!==window){try{window.parent.postMessage({__onni3dAsk:1},'*');}catch(e){}}
+})();
+""".trimIndent()
+
+    fun install(webView: WebView) {
+        try {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                WebViewCompat.addDocumentStartJavaScript(webView, AGENT, setOf("*"))
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun send(webView: WebView, on: Boolean, paramsJson: String) {
+        val json = paramsJson.ifBlank { "{}" }
+        webView.evaluateJavascript("$AGENT;window.postMessage({__onni3d:1,on:$on,p:$json},'*');", null)
+    }
+
+    fun status(webView: WebView, cb: (String) -> Unit) {
+        webView.evaluateJavascript("window.__onni3dStatus||''") { raw ->
+            val v = raw?.trim()?.removeSurrounding("\"") ?: ""
+            cb(if (v == "null" || v == "undefined") "" else v)
+        }
     }
 }
 ''',
@@ -10986,12 +11043,37 @@ class OnniVideoPlayerOverlay(
     private val sound3dTicker = object : Runnable {
         override fun run() {
             if (isReleased || !is3dSurroundOn) return
-            webView?.let { Sound3D.update(it, Sound3D.load(activity)) }
+            webView?.let {
+                Sound3D.update(it, Sound3D.load(activity))
+                report3dStatus(it)
+            }
             handler.postDelayed(this, 1500L)
         }
     }
 
+    private var last3dStatus = ""
+    private var ticks3d = 0
+
+    // tells the user whether the effect really reached the video
+    private fun report3dStatus(view: android.webkit.WebView) {
+        ticks3d++
+        if (ticks3d < 3) return
+        Sound3dAgent.status(view) { status ->
+            if (isReleased || !is3dSurroundOn || status == last3dStatus) return@status
+            last3dStatus = status
+            val message = when (status) {
+                "active" -> "3D Sound is working on this video"
+                "blocked" -> "This site does not allow 3D sound on its video"
+                "nogesture" -> "Tap the video once to start 3D sound"
+                else -> null
+            }
+            message?.let { Toast.makeText(activity, it, Toast.LENGTH_SHORT).show() }
+        }
+    }
+
     private fun turn3dOn() {
+        last3dStatus = ""
+        ticks3d = 0
         is3dSurroundOn = true
         tvAudio3dValue.text = "ON"
         handler.removeCallbacks(sound3dTicker)
@@ -15267,6 +15349,7 @@ class MainActivity : AppCompatActivity() {
                 wv.addJavascriptInterface(OnniJsBridge(tab), "OnniBridge")
                 MediaHook.install(wv, tab.id)
 
+                Sound3dAgent.install(wv)
                 wv.settings.apply {
                     javaScriptEnabled = true
                     domStorageEnabled = true
