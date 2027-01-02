@@ -5870,198 +5870,955 @@ import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.webkit.CookieManager
 import android.widget.Toast
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InputStream
+import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
+import java.util.regex.Pattern
 
 internal object OnniDownloader {
-    data class Option(val label: String, val url: String, val isHls: Boolean, val headers: Map<String, String> = emptyMap(), val audioUrl: String? = null, val fmp4: Boolean = false, val detail: String = "")
 
-    private class Progress {
-        val bytes = AtomicLong(0L)
-        @Volatile var totalBytes = -1L
-        @Volatile var percent = -1
-        val cancelled = AtomicBoolean(false)
-    }
+    data class Option(
+        val label: String,
+        val url: String,
+        val isHls: Boolean,
+        val headers: Map<String, String> = emptyMap(),
+        val audioUrl: String? = null,
+        val fmp4: Boolean = false,
+        val detail: String = ""
+    )
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val attrRe = Regex("""([A-Z0-9-]+)=("[^"]*"|[^,]*)""")
-    private val active = ConcurrentHashMap<String, Progress>()
-    fun download(context: Context, opt: Option, name: String, headers: Map<String, String>): File {
-        val app = context.applicationContext
-        val dir = File(app.filesDir, "downloads").apply { mkdirs() }
-        // progressive files keep their own extension so non-video files stay usable
-        val given = name.substringAfterLast('.', "").lowercase(Locale.US).takeIf { it.length in 2..5 }
-        val ext = if (opt.isHls) (if (opt.fmp4 || opt.audioUrl != null) "mp4" else "ts")
-                  else given ?: urlExt(opt.url).takeIf { it.length in 2..5 } ?: "mp4"
-        val base = if (given != null) name.substringBeforeLast('.') else name
-        val target = uniqueFile(dir, sanitize(base), ext)
-        val part = File(dir, "${target.name}.part")
-        val prog = Progress()
-        active[target.absolutePath] = prog
-        Thread {
-            try {
-                if (opt.isHls && opt.audioUrl != null) downloadWithAudio(app, opt.url, opt.audioUrl, headers, part, prog)
-                else if (opt.isHls) downloadHls(opt.url, headers, part, prog)
-                else downloadProgressive(opt.url, headers, part, prog)
-                if (prog.cancelled.get()) throw IOException("Download cancelled")
-                if (target.exists()) target.delete()
-                if (!part.renameTo(target)) throw IOException("Failed to save file")
-                toast(app, "Downloaded ${target.name}")
-            } catch (e: Exception) {
-                part.delete()
-                val msg = if (prog.cancelled.get()) "Download cancelled" else (e.message ?: "Download failed")
-                toast(app, msg)
-            } finally {
-                active.remove(target.absolutePath)
-            }
-        }.start()
-        return target
+    private val activeTasks = ConcurrentHashMap<File, TaskContext>()
+    private val retryCache = ConcurrentHashMap<File, Triple<Option, String, Map<String, String>>>()
+    private val hostAuthPreference = ConcurrentHashMap<String, Int>() // 0: normal, 1: referer origin, 2: no referer
+
+    private class TaskContext(
+        val cancelFlag: AtomicBoolean,
+        val totalBytes: AtomicLong,
+        val downloadedBytes: AtomicLong,
+        val startTime: Long,
+        var totalSegments: Int = 0,
+        val downloadedSegments: AtomicLong = AtomicLong(0),
+        @Volatile var stateString: String = "Initializing...",
+        val speedBytes: AtomicLong = AtomicLong(0),
+        var lastSpeedCalcTime: Long = System.currentTimeMillis(),
+        @Volatile var lastSpeed: Long = 0L,
+        val firstError: AtomicReference<Exception?> = AtomicReference(null)
+    )
+
+    private fun sanitizeName(name: String): String {
+        val sanitized = name.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        return if (sanitized.length > 60) sanitized.substring(0, 60) else sanitized
     }
 
-    fun isActive(file: File): Boolean = active.containsKey(file.absolutePath)
+    private fun makeUnique(dir: File, baseName: String, ext: String): File {
+        var file = File(dir, if (ext.isNotEmpty()) "$baseName.$ext" else baseName)
+        var i = 1
+        while (file.exists() || File(dir, "${file.name}.part").exists() ||
+            File(dir, "${file.name}.err").exists() || File(dir, "${file.name}.part.segs").exists() || activeTasks.containsKey(file)) {
+            file = File(dir, if (ext.isNotEmpty()) "$baseName($i).$ext" else "$baseName($i)")
+            i++
+        }
+        return file
+    }
+
+    fun isActive(file: File): Boolean {
+        val task = activeTasks[file] ?: return false
+        return !task.cancelFlag.get()
+    }
 
     fun status(file: File): String {
-        val p = active[file.absolutePath]
-        if (p != null) {
-            val pct = when {
-                p.percent in 0..100 -> p.percent
-                p.totalBytes > 0 -> ((p.bytes.get() * 100) / p.totalBytes).toInt().coerceIn(0, 100)
-                else -> -1
-            }
-            return if (pct >= 0) "Downloading $pct%" else "Downloading ${formatMb(p.bytes.get())}"
+        val task = activeTasks[file]
+        if (task != null) {
+            return task.stateString
         }
-        return if (file.exists()) "Completed • ${formatMb(file.length())}" else "Failed"
+        if (file.exists()) {
+            val sizeStr = formatSize(file.length())
+            return "Completed \u2022 $sizeStr"
+        }
+        val errFile = File(file.parentFile, "${file.name}.err")
+        if (errFile.exists()) {
+            val reason = try { errFile.readText(Charsets.UTF_8) } catch (e: Exception) { "Unknown error" }
+            return "Failed: $reason \u2022 tap to retry"
+        }
+        return "Interrupted \u2022 download again"
     }
 
-    fun cancelAll() { active.values.forEach { it.cancelled.set(true) } }
+    private fun formatSize(bytes: Long): String {
+        if (bytes < 1024) return "$bytes B"
+        val kb = bytes / 1024.0
+        if (kb < 1024) return String.format(Locale.US, "%.1f KB", kb)
+        val mb = kb / 1024.0
+        if (mb < 1024) return String.format(Locale.US, "%.1f MB", mb)
+        val gb = mb / 1024.0
+        return String.format(Locale.US, "%.2f GB", gb)
+    }
 
-    private fun downloadProgressive(url: String, headers: Map<String, String>, part: File, prog: Progress) {
-        val c = open(url, "GET", headers)
-        try {
-            if (c.responseCode !in 200..299) throw IOException("HTTP ${c.responseCode}")
-            prog.totalBytes = c.contentLengthLong
-            FileOutputStream(part).use { out ->
-                c.inputStream.use { inp -> copy(inp, out, prog) }
+    private fun formatSpeed(bytesPerSec: Long): String {
+        return "${formatSize(bytesPerSec)}/s"
+    }
+
+    fun cancelAll() {
+        for ((_, task) in activeTasks) {
+            task.cancelFlag.set(true)
+        }
+    }
+
+    /** Cancels (if running) and removes a download together with its temporary files. */
+    fun remove(file: File) {
+        activeTasks[file]?.cancelFlag?.set(true)
+        retryCache.remove(file)
+        file.delete()
+        listOf(".err", ".part", ".part_video.tmp", ".part_audio_concat.tmp").forEach { File(file.parentFile, file.name + it).delete() }
+        listOf(".part.segs", ".part_audio.segs").forEach { File(file.parentFile, file.name + it).deleteRecursively() }
+    }
+
+    fun retry(context: Context, file: File): Boolean {
+        if (isActive(file)) return false
+        val triple = retryCache[file] ?: return false
+        val errFile = File(file.parentFile, "${file.name}.err")
+        if (errFile.exists()) errFile.delete()
+        
+        val appContext = context.applicationContext
+        val downloadsDir = File(appContext.filesDir, "downloads")
+        if (!downloadsDir.exists()) downloadsDir.mkdirs()
+
+        val opt = triple.first
+        val name = triple.second
+        val headers = triple.third
+
+        val ext = when {
+            opt.isHls -> if (opt.fmp4 || opt.audioUrl != null) "mp4" else "ts"
+            else -> {
+                val cleanName = sanitizeName(name)
+                val dotIdx = cleanName.lastIndexOf('.')
+                if (dotIdx != -1 && dotIdx < cleanName.length - 1) {
+                    val candidate = cleanName.substring(dotIdx + 1)
+                    if (candidate.length in 2..5) candidate else {
+                        val urlPath = try { URL(opt.url).path } catch (e: Exception) { "" }
+                        val urlDot = urlPath.lastIndexOf('.')
+                        if (urlDot != -1 && urlDot < urlPath.length - 1) {
+                            val urlExt = urlPath.substring(urlDot + 1)
+                            if (urlExt.length in 2..5) urlExt else "mp4"
+                        } else "mp4"
+                    }
+                } else "mp4"
             }
-            if (prog.totalBytes > 0 && prog.bytes.get() < prog.totalBytes) throw IOException("Incomplete download")
-        } finally { c.disconnect() }
+        }
+
+        val baseName = sanitizeName(name.substringBeforeLast('.', name))
+        // Find existing target file if it matches baseName & ext, or fall back to file parameter
+        var targetFile = file
+        if (!targetFile.parentFile.exists()) {
+            targetFile = File(downloadsDir, file.name)
+        }
+
+        val partFile = File(downloadsDir, "${targetFile.name}.part")
+        if (errFile.exists()) errFile.delete()
+        retryCache[targetFile] = Triple(opt, name, headers)
+
+        val cancelFlag = AtomicBoolean(false)
+        val totalBytes = AtomicLong(-1)
+        val downloadedBytes = AtomicLong(0)
+        val taskContext = TaskContext(cancelFlag, totalBytes, downloadedBytes, System.currentTimeMillis())
+        activeTasks[targetFile] = taskContext
+
+        Thread {
+            runTask(appContext, targetFile, opt, headers, taskContext)
+        }.start()
+
+        return true
     }
 
-    private fun downloadWithAudio(app: Context, videoUrl: String, audioUrl: String, headers: Map<String, String>, part: File, prog: Progress) {
-        val video = File(part.parentFile, "${part.name}.v")
-        val audio = File(part.parentFile, "${part.name}.a")
+    fun download(context: Context, opt: Option, name: String, headers: Map<String, String>): File {
+        val appContext = context.applicationContext
+        val downloadsDir = File(appContext.filesDir, "downloads")
+        if (!downloadsDir.exists()) downloadsDir.mkdirs()
+
+        val ext = when {
+            opt.isHls -> if (opt.fmp4 || opt.audioUrl != null) "mp4" else "ts"
+            else -> {
+                val cleanName = sanitizeName(name)
+                val dotIdx = cleanName.lastIndexOf('.')
+                if (dotIdx != -1 && dotIdx < cleanName.length - 1) {
+                    val candidate = cleanName.substring(dotIdx + 1)
+                    if (candidate.length in 2..5) candidate else {
+                        val urlPath = try { URL(opt.url).path } catch (e: Exception) { "" }
+                        val urlDot = urlPath.lastIndexOf('.')
+                        if (urlDot != -1 && urlDot < urlPath.length - 1) {
+                            val urlExt = urlPath.substring(urlDot + 1)
+                            if (urlExt.length in 2..5) urlExt else "mp4"
+                        } else "mp4"
+                    }
+                } else "mp4"
+            }
+        }
+
+        val baseName = sanitizeName(name.substringBeforeLast('.', name))
+        val targetFile = makeUnique(downloadsDir, baseName, ext)
+        val errFile = File(downloadsDir, "${targetFile.name}.err")
+
+        if (errFile.exists()) errFile.delete()
+        retryCache[targetFile] = Triple(opt, name, headers)
+
+        val cancelFlag = AtomicBoolean(false)
+        val totalBytes = AtomicLong(-1)
+        val downloadedBytes = AtomicLong(0)
+        val taskContext = TaskContext(cancelFlag, totalBytes, downloadedBytes, System.currentTimeMillis())
+        activeTasks[targetFile] = taskContext
+
+        Thread {
+            runTask(appContext, targetFile, opt, headers, taskContext)
+        }.start()
+
+        return targetFile
+    }
+
+    private fun runTask(context: Context, targetFile: File, opt: Option, headers: Map<String, String>, taskContext: TaskContext) {
+        val partFile = File(targetFile.parentFile, "${targetFile.name}.part")
+        val errFile = File(targetFile.parentFile, "${targetFile.name}.err")
+
+        var success = false
+        var failReason = "Unknown error"
+
         try {
-            downloadHls(videoUrl, headers, video, prog)
-            downloadHls(audioUrl, headers, audio, prog)
-            try {
-                HlsMuxer.merge(video, audio, part)
-            } catch (e: Exception) {
-                if (!video.renameTo(part)) throw IOException("Failed to save file")
-                toast(app, "Audio could not be merged, saved video only")
+            if (partFile.exists()) {
+                partFile.delete()
+            }
+
+            if (opt.isHls) {
+                downloadHls(context, opt, partFile, taskContext, headers)
+            } else {
+                downloadProgressive(opt, partFile, headers, taskContext)
+            }
+
+            if (taskContext.cancelFlag.get()) {
+                // Clean up on cancel: part file, .segs directories, temp files; no .err
+                cleanupOnCancel(targetFile, partFile)
+                throw IOException("Cancelled")
+            }
+
+            if (!partFile.exists() || partFile.length() == 0L) {
+                throw IOException("Concatenation or download failed: part file missing")
+            }
+
+            if (targetFile.exists()) targetFile.delete()
+            if (!partFile.renameTo(targetFile)) {
+                partFile.copyTo(targetFile, overwrite = true)
+                partFile.delete()
+            }
+
+            if (!targetFile.exists()) {
+                throw IOException("Target file does not exist after rename")
+            }
+
+            success = true
+            retryCache.remove(targetFile)
+            if (errFile.exists()) errFile.delete()
+
+            mainHandler.post {
+                Toast.makeText(context, "Completed: ${targetFile.name}", Toast.LENGTH_SHORT).show()
+            }
+
+        } catch (e: Exception) {
+            failReason = if (e is java.net.UnknownHostException) "No internet" else e.message ?: "Unknown error"
+            if (!taskContext.cancelFlag.get()) {
+                try {
+                    errFile.writeText(failReason, Charsets.UTF_8)
+                } catch (ioe: Exception) {
+                }
+                mainHandler.post {
+                    Toast.makeText(context, "Failed: $failReason", Toast.LENGTH_LONG).show()
+                }
+                // On failure keep .segs so retry resumes, delete temp/concat files
+                cleanupOnFailure(targetFile, partFile)
+            } else {
+                cleanupOnCancel(targetFile, partFile)
             }
         } finally {
-            video.delete()
-            audio.delete()
+            activeTasks.remove(targetFile)
+        }
+
+        if (!success && !taskContext.cancelFlag.get()) {
+            taskContext.stateString = "Failed: $failReason \u2022 tap to retry"
         }
     }
 
-    private fun downloadHls(url: String, headers: Map<String, String>, part: File, prog: Progress) {
-        val text = fetchText(url, headers)
-        val lines = text.lines().map { it.trim() }
-        var initUrl: String? = null
-        val segments = ArrayList<String>()
-        for (l in lines) {
-            if (l.startsWith("#EXT-X-KEY:")) {
-                val method = parseAttrs(l.substringAfter(':'))["METHOD"]?.uppercase(Locale.US)
-                if (method != null && method != "NONE") throw IOException("This video is protected and cannot be downloaded")
-            } else if (l.startsWith("#EXT-X-BYTERANGE:")) {
-                throw IOException("Byte-range playlist is not supported")
-            } else if (l.startsWith("#EXT-X-MAP:")) {
-                parseAttrs(l.substringAfter(':'))["URI"]?.let { initUrl = resolve(url, it) }
-            } else if (l.isNotEmpty() && !l.startsWith("#")) {
-                segments.add(resolve(url, l))
-            }
-        }
-        if (segments.isEmpty()) throw IOException("Playlist has no segments")
-        val queue = listOfNotNull(initUrl) + segments
-        FileOutputStream(part).use { out ->
-            queue.forEachIndexed { idx, segUrl ->
-                if (prog.cancelled.get()) throw IOException("Download cancelled")
-                fetchWithRetry(segUrl, headers, out, prog)
-                prog.percent = (((idx + 1) * 100) / queue.size).coerceIn(0, 100)
-            }
-        }
+    private fun cleanupOnCancel(targetFile: File, partFile: File) {
+        try { partFile.delete() } catch (_: Exception) {}
+        try { File(targetFile.parentFile, "${targetFile.name}.err").delete() } catch (_: Exception) {}
+        try { File(targetFile.parentFile, "${partFile.name}.segs").deleteRecursively() } catch (_: Exception) {}
+        try { File(targetFile.parentFile, "${partFile.name}_audio.segs").deleteRecursively() } catch (_: Exception) {}
+        try { File(targetFile.parentFile, "${targetFile.name}_video.tmp").delete() } catch (_: Exception) {}
+        try { File(targetFile.parentFile, "${targetFile.name}_audio_concat.tmp").delete() } catch (_: Exception) {}
+        try { File(targetFile.parentFile, "${targetFile.name}_audio.part").delete() } catch (_: Exception) {}
     }
 
-    private fun fetchWithRetry(url: String, headers: Map<String, String>, out: FileOutputStream, prog: Progress) {
-        var last: Exception? = null
-        val start = prog.bytes.get()
-        for (attempt in 0 until 3) {
-            if (prog.cancelled.get()) throw IOException("Download cancelled")
+    private fun cleanupOnFailure(targetFile: File, partFile: File) {
+        try { partFile.delete() } catch (_: Exception) {}
+        try { File(targetFile.parentFile, "${targetFile.name}_video.tmp").delete() } catch (_: Exception) {}
+        try { File(targetFile.parentFile, "${targetFile.name}_audio_concat.tmp").delete() } catch (_: Exception) {}
+        try { File(targetFile.parentFile, "${targetFile.name}_audio.part").delete() } catch (_: Exception) {}
+        // Note: .segs are kept so HLS retry can resume
+    }
+
+    private fun connect(urlStr: String, headers: Map<String, String>, range: String?): HttpURLConnection {
+        var currentUrl = urlStr
+        var hops = 0
+        val host = try { URL(currentUrl).host } catch (e: Exception) { "" }
+        val initialPref = hostAuthPreference[host] ?: 0
+
+        // Referer variants:
+        // 0 = headers as given (respecting explicit Referer if present in headers)
+        // 1 = Referer set to url origin + '/'
+        // 2 = no Referer at all
+        val variantOrder = mutableListOf<Int>()
+        variantOrder.add(initialPref)
+        for (v in 0..2) {
+            if (v != initialPref) variantOrder.add(v)
+        }
+
+        var lastException: Exception? = null
+
+        for (pref in variantOrder) {
+            currentUrl = urlStr
+            hops = 0
             try {
-                val c = open(url, "GET", headers)
-                try {
-                    if (c.responseCode !in 200..299) throw IOException("HTTP ${c.responseCode}")
-                    val data = c.inputStream.use { it.readBytes() }
-                    out.write(data)
-                    prog.bytes.set(start + data.size)
-                    return
-                } finally { c.disconnect() }
-            } catch (e: Exception) {
-                last = e
-                if (attempt < 2) Thread.sleep(300L * (attempt + 1))
+                while (true) {
+                    if (hops > 6) throw IOException("Too many redirects")
+                    val url = URL(currentUrl)
+                    val conn = url.openConnection() as HttpURLConnection
+                    conn.connectTimeout = 15000
+                    conn.readTimeout = 30000
+                    conn.instanceFollowRedirects = false
+
+                    conn.setRequestProperty("Accept-Encoding", "identity")
+                    for ((k, v) in headers) {
+                        val lowerKey = k.lowercase(Locale.US)
+                        if (lowerKey == "cookie" || lowerKey == "range") continue
+                        if (pref == 1 && lowerKey == "referer") continue
+                        conn.setRequestProperty(k, v)
+                    }
+                    if (range != null) {
+                        conn.setRequestProperty("Range", range)
+                    }
+
+                    val cookie = CookieManager.getInstance().getCookie(currentUrl)
+                    if (!cookie.isNullOrEmpty()) {
+                        conn.setRequestProperty("Cookie", cookie)
+                    }
+
+                    if (pref == 1) {
+                        val origin = "${url.protocol}://${url.host}" + if (url.port != -1 && url.port != url.defaultPort) ":${url.port}" else ""
+                        conn.setRequestProperty("Referer", "$origin/")
+                    } else if (pref == 2) {
+                        // Do not set Referer at all
+                    }
+
+                    conn.connect()
+                    val code = conn.responseCode
+
+                    if (code == 401 || code == 403) {
+                        conn.disconnect()
+                        throw IOException("Server refused: HTTP code $code")
+                    }
+
+                    if (code == HttpURLConnection.HTTP_MOVED_TEMP ||
+                        code == HttpURLConnection.HTTP_MOVED_PERM ||
+                        code == HttpURLConnection.HTTP_SEE_OTHER ||
+                        code == 307 || code == 308
+                    ) {
+                        val loc = conn.getHeaderField("Location")
+                        conn.disconnect()
+                        if (loc == null) throw IOException("Redirect without location")
+                        currentUrl = URL(url, loc).toString()
+                        hops++
+                        continue
+                    }
+
+                    if (code !in 200..299) {
+                        conn.disconnect()
+                        throw IOException("Server refused: HTTP code $code")
+                    }
+
+                    hostAuthPreference[host] = pref
+                    return conn
+                }
+            } catch (e: IOException) {
+                lastException = e
+                val msg = e.message ?: ""
+                if (!msg.contains("HTTP code 401") && !msg.contains("HTTP code 403")) {
+                    throw e
+                }
+                // If 401/403, try next variant in loop
             }
         }
-        throw last ?: IOException("Segment failed")
+        throw lastException ?: IOException("Server refused access")
     }
 
-    private fun copy(inp: java.io.InputStream, out: FileOutputStream, prog: Progress) {
-        val buf = ByteArray(16 * 1024)
-        while (true) {
-            if (prog.cancelled.get()) throw IOException("Download cancelled")
-            val n = inp.read(buf)
-            if (n < 0) break
-            out.write(buf, 0, n)
-            prog.bytes.addAndGet(n.toLong())
+    private fun updateSpeedAndState(task: TaskContext, bytesAdded: Long) {
+        synchronized(task) {
+            val now = System.currentTimeMillis()
+            task.downloadedBytes.addAndGet(bytesAdded)
+            task.speedBytes.addAndGet(bytesAdded)
+            val elapsed = now - task.lastSpeedCalcTime
+            if (elapsed > 1000) {
+                val speed = (task.speedBytes.get() * 1000) / elapsed
+                task.speedBytes.set(0)
+                task.lastSpeedCalcTime = now
+
+                val total = task.totalBytes.get()
+                val downloaded = task.downloadedBytes.get()
+                if (total > 0) {
+                    val pct = (downloaded * 100.0) / total
+                    task.stateString = String.format(
+                        Locale.US,
+                        "Downloading %.1f%% \u2022 %s / %s \u2022 %s",
+                        pct,
+                        formatSize(downloaded),
+                        formatSize(total),
+                        formatSpeed(speed)
+                    )
+                } else {
+                    task.stateString = String.format(
+                        Locale.US,
+                        "Downloading \u2022 %s \u2022 %s",
+                        formatSize(downloaded),
+                        formatSpeed(speed)
+                    )
+                }
+            }
         }
     }
 
-    private fun open(url: String, method: String, headers: Map<String, String>) = (URL(url).openConnection() as HttpURLConnection).apply {
-        requestMethod = method; instanceFollowRedirects = true; connectTimeout = 10_000; readTimeout = 15_000
-        headers.forEach { (k, v) -> setRequestProperty(k, v) }
+    private fun downloadProgressive(opt: Option, partFile: File, headers: Map<String, String>, task: TaskContext) {
+        val conn = connect(opt.url, headers, "bytes=0-0")
+        val contentRange = conn.getHeaderField("Content-Range")
+        val contentType = conn.contentType ?: ""
+        if (contentType.lowercase(Locale.US).contains("text/html")) {
+            conn.disconnect()
+            throw IOException("Server sent a web page, not a video (link expired?)")
+        }
+        val code = conn.responseCode
+        conn.disconnect()
+
+        var totalSize = -1L
+        if (code == 206 && contentRange != null) {
+            val slashIdx = contentRange.lastIndexOf('/')
+            if (slashIdx != -1) {
+                totalSize = contentRange.substring(slashIdx + 1).toLongOrNull() ?: -1L
+            }
+        }
+
+        if (totalSize > 0) {
+            task.totalBytes.set(totalSize)
+            RandomAccessFile(partFile, "rw").use { raf ->
+                raf.setLength(totalSize)
+            }
+
+            val chunkSize = 4L * 1024 * 1024
+            val chunkCount = ((totalSize + chunkSize - 1) / chunkSize).toInt()
+            val pool = Executors.newFixedThreadPool(5)
+            val futures = mutableListOf<Future<*>>()
+
+            for (i in 0 until chunkCount) {
+                val start = i * chunkSize
+                val end = if (i == chunkCount - 1) totalSize - 1 else start + chunkSize - 1
+                futures.add(pool.submit {
+                    if (task.cancelFlag.get() || task.firstError.get() != null) return@submit
+                    try {
+                        downloadChunkWithRetry(opt.url, headers, partFile, start, end, task)
+                    } catch (e: Exception) {
+                        task.firstError.compareAndSet(null, e)
+                    }
+                })
+            }
+
+            pool.shutdown()
+            try {
+                pool.awaitTermination(Long.MAX_VALUE, TimeUnit.NANOSECONDS)
+            } catch (e: InterruptedException) {
+                pool.shutdownNow()
+                throw IOException("Cancelled")
+            }
+
+            if (task.cancelFlag.get()) {
+                val err = task.firstError.get()
+                if (err != null) throw err
+                throw IOException("Cancelled")
+            }
+
+            val err = task.firstError.get()
+            if (err != null) throw err
+
+            if (partFile.length() != totalSize) {
+                throw IOException("Incomplete download: size mismatch")
+            }
+        } else {
+            // Single stream fallback with resume
+            var downloaded = 0L
+            var attempts = 0
+            while (attempts < 8 && !task.cancelFlag.get() && task.firstError.get() == null) {
+                try {
+                    val rangeHeader = if (downloaded > 0) "bytes=$downloaded-" else null
+                    val streamConn = connect(opt.url, headers, rangeHeader)
+                    val sContentType = streamConn.contentType ?: ""
+                    if (sContentType.lowercase(Locale.US).contains("text/html")) {
+                        streamConn.disconnect()
+                        throw IOException("Server sent a web page, not a video (link expired?)")
+                    }
+                    val sCode = streamConn.responseCode
+                    if (downloaded > 0 && sCode != 206) {
+                        streamConn.disconnect()
+                        downloaded = 0
+                        partFile.delete()
+                        attempts++
+                        continue
+                    }
+
+                    var contentLengthLong = -1L
+                    val clHeader = streamConn.getHeaderField("Content-Length")
+                    if (clHeader != null) {
+                        contentLengthLong = clHeader.toLongOrNull() ?: -1L
+                    }
+
+                    var bytesReadThisResponse = 0L
+                    streamConn.inputStream.use { input ->
+                        FileOutputStream(partFile, true).use { output ->
+                            val buf = ByteArray(8192)
+                            while (true) {
+                                if (task.cancelFlag.get()) break
+                                val read = input.read(buf)
+                                if (read == -1) break
+                                output.write(buf, 0, read)
+                                downloaded += read.toLong()
+                                bytesReadThisResponse += read.toLong()
+                                updateSpeedAndState(task, read.toLong())
+                            }
+                        }
+                    }
+                    streamConn.disconnect()
+                    if (task.cancelFlag.get()) throw IOException("Cancelled")
+
+                    if (contentLengthLong > 0 && bytesReadThisResponse < contentLengthLong) {
+                        attempts++
+                        if (attempts >= 8) {
+                            throw IOException("Single stream incomplete: read $bytesReadThisResponse of $contentLengthLong bytes")
+                        }
+                        continue
+                    }
+                    break
+                } catch (e: Exception) {
+                    if (task.cancelFlag.get()) throw IOException("Cancelled")
+                    attempts++
+                    if (attempts >= 8) throw e
+                    Thread.sleep((500 * attempts).toLong().coerceAtMost(5000))
+                }
+            }
+        }
     }
 
-    private fun fetchText(url: String, headers: Map<String, String>): String {
-        val c = open(url, "GET", headers)
-        return try {
-            if (c.responseCode !in 200..299) throw IOException("HTTP ${c.responseCode}")
-            c.inputStream.bufferedReader().use { it.readText() }
-        } finally { c.disconnect() }
+    private fun downloadChunkWithRetry(url: String, headers: Map<String, String>, partFile: File, start: Long, end: Long, task: TaskContext) {
+        var chunkDownloaded = 0L
+        val chunkSize = end - start + 1
+        var attempts = 0
+        while (attempts < 8 && !task.cancelFlag.get() && task.firstError.get() == null) {
+            try {
+                val currentStart = start + chunkDownloaded
+                if (currentStart > end) break
+                val range = "bytes=$currentStart-$end"
+                val conn = connect(url, headers, range)
+                if (conn.responseCode != 206) {
+                    conn.disconnect()
+                    throw IOException("Server ignored range")
+                }
+                var streamEndedBeforeComplete = false
+                conn.inputStream.use { input ->
+                    RandomAccessFile(partFile, "rw").use { raf ->
+                        raf.seek(currentStart)
+                        val buf = ByteArray(8192)
+                        while (true) {
+                            if (task.cancelFlag.get()) break
+                            val read = input.read(buf)
+                            if (read == -1) {
+                                streamEndedBeforeComplete = true
+                                break
+                            }
+                            raf.write(buf, 0, read)
+                            chunkDownloaded += read.toLong()
+                            updateSpeedAndState(task, read.toLong())
+                        }
+                    }
+                }
+                conn.disconnect()
+                if (chunkDownloaded >= chunkSize || task.cancelFlag.get()) break
+                if (streamEndedBeforeComplete) {
+                    attempts++
+                    if (attempts >= 8) {
+                        throw IOException("Chunk stream ended prematurely")
+                    }
+                    Thread.sleep((500 * attempts).toLong().coerceAtMost(5000))
+                    continue
+                }
+            } catch (e: Exception) {
+                if (task.cancelFlag.get()) break
+                attempts++
+                if (attempts >= 8) throw e
+                try {
+                    Thread.sleep((500 * attempts).toLong().coerceAtMost(5000))
+                } catch (ie: InterruptedException) {
+                    break
+                }
+            }
+        }
+        if (chunkDownloaded < chunkSize && !task.cancelFlag.get()) {
+            throw IOException("Chunk incomplete after retries")
+        }
     }
 
-    private fun parseAttrs(s: String): Map<String, String> = attrRe.findAll(s).associate { it.groupValues[1] to it.groupValues[2].trim('"') }
-    private fun resolve(base: String, ref: String): String = URL(URL(base), ref).toString()
-    private fun urlExt(url: String): String = (Uri.parse(url).path ?: url.substringBefore('?').substringBefore('#')).substringAfterLast('.', "").lowercase(Locale.US)
-    private fun sanitize(name: String): String = name.replace(Regex("[^a-zA-Z0-9._-]"), "_").trim('_', '.').take(60).ifEmpty { "video" }
-    private fun uniqueFile(dir: File, base: String, ext: String): File {
-        var f = File(dir, "$base.$ext"); var i = 1
-        while (f.exists() || File(dir, "${f.name}.part").exists() || active.containsKey(f.absolutePath)) f = File(dir, "$base ($i).$ext").also { i++ }
-        return f
+    private class HlsSegment(
+        val url: String,
+        val range: String?,
+        val isInit: Boolean
+    )
+
+    private fun downloadHls(context: Context, opt: Option, partFile: File, task: TaskContext, headers: Map<String, String>) {
+        val segsDir = File(partFile.parentFile, "${partFile.name}.segs")
+        if (!segsDir.exists()) segsDir.mkdirs()
+
+        val videoSegments = parseHlsPlaylist(opt.url, headers)
+        var audioSegments: List<HlsSegment>? = null
+
+        val audioUrl = opt.audioUrl
+        val tempAudioPart: File? = if (audioUrl != null) {
+            val audioSegsDir = File(partFile.parentFile, "${partFile.name}_audio.segs")
+            if (!audioSegsDir.exists()) audioSegsDir.mkdirs()
+            audioSegments = parseHlsPlaylist(audioUrl, headers)
+            File(partFile.parentFile, "${partFile.name}_audio.part")
+        } else null
+
+        val totalSegs = videoSegments.size + (audioSegments?.size ?: 0)
+        task.totalSegments = totalSegs
+        task.totalBytes.set(totalSegs.toLong())
+
+        val pool = Executors.newFixedThreadPool(5)
+        val videoTmpFile = File(partFile.parentFile, "${partFile.name}_video.tmp")
+
+        for ((idx, seg) in videoSegments.withIndex()) {
+            pool.submit {
+                if (task.cancelFlag.get() || task.firstError.get() != null) return@submit
+                try {
+                    downloadHlsSegmentWithRetry(seg, idx, segsDir, headers, task, !opt.fmp4)
+                } catch (e: Exception) {
+                    task.firstError.compareAndSet(null, e)
+                }
+            }
+        }
+
+        if (audioSegments != null && tempAudioPart != null) {
+            val audioSegsDir = File(partFile.parentFile, "${partFile.name}_audio.segs")
+            for ((idx, seg) in audioSegments.withIndex()) {
+                pool.submit {
+                    if (task.cancelFlag.get() || task.firstError.get() != null) return@submit
+                    try {
+                        downloadHlsSegmentWithRetry(seg, idx + 100000, audioSegsDir, headers, task, !opt.fmp4)
+                    } catch (e: Exception) {
+                        task.firstError.compareAndSet(null, e)
+                    }
+                }
+            }
+        }
+
+        pool.shutdown()
+        try {
+            pool.awaitTermination(Long.MAX_VALUE, TimeUnit.NANOSECONDS)
+        } catch (e: InterruptedException) {
+            pool.shutdownNow()
+            throw IOException("Cancelled")
+        }
+
+        if (task.cancelFlag.get()) {
+            val err = task.firstError.get()
+            if (err != null) throw err
+            throw IOException("Cancelled")
+        }
+
+        val err = task.firstError.get()
+        if (err != null) throw err
+
+        // Concatenate video segments
+        FileOutputStream(videoTmpFile).use { fos ->
+            val buf = ByteArray(65536)
+            for ((idx, _) in videoSegments.withIndex()) {
+                val segFile = File(segsDir, "seg_$idx.ts")
+                if (!segFile.exists()) throw IOException("Missing HLS segment $idx")
+                segFile.inputStream().use { input ->
+                    while (true) {
+                        val r = input.read(buf)
+                        if (r == -1) break
+                        fos.write(buf, 0, r)
+                    }
+                }
+            }
+        }
+
+        var audioTmpFile: File? = null
+        if (audioSegments != null && tempAudioPart != null) {
+            val audioSegsDir = File(partFile.parentFile, "${partFile.name}_audio.segs")
+            audioTmpFile = File(partFile.parentFile, "${partFile.name}_audio_concat.tmp")
+            FileOutputStream(audioTmpFile).use { fos ->
+                val buf = ByteArray(65536)
+                for ((idx, _) in audioSegments.withIndex()) {
+                    val segFile = File(audioSegsDir, "seg_${idx + 100000}.ts")
+                    if (!segFile.exists()) throw IOException("Missing HLS audio segment $idx")
+                    segFile.inputStream().use { input ->
+                        while (true) {
+                            val r = input.read(buf)
+                            if (r == -1) break
+                            fos.write(buf, 0, r)
+                        }
+                    }
+                }
+            }
+        }
+
+        synchronized(task) {
+            task.stateString = "Merging audio\u2026"
+        }
+
+        if (audioTmpFile != null) {
+            try {
+                HlsMuxer.merge(videoTmpFile, audioTmpFile, partFile)
+            } catch (e: Exception) {
+                videoTmpFile.renameTo(partFile)
+                mainHandler.post {
+                    Toast.makeText(context, "saved without audio", Toast.LENGTH_SHORT).show()
+                }
+            }
+            audioTmpFile.delete()
+            try {
+                File(partFile.parentFile, "${partFile.name}_audio.segs").deleteRecursively()
+            } catch (_: Exception) {}
+        } else {
+            videoTmpFile.renameTo(partFile)
+        }
+
+        videoTmpFile.delete()
+        try {
+            segsDir.deleteRecursively()
+        } catch (_: Exception) {}
+
+        if (!partFile.exists() || partFile.length() == 0L) {
+            throw IOException("HLS merge resulted in missing part file")
+        }
     }
-    private fun formatMb(bytes: Long): String = when {
-        bytes <= 0L -> "0 MB"
-        bytes < 1048576L -> String.format(Locale.US, "%.1f MB", bytes / 1048576.0)
-        else -> "${(bytes + 524288L) / 1048576L} MB"
+
+    private fun parseHlsPlaylist(playlistUrl: String, headers: Map<String, String>): List<HlsSegment> {
+        val conn = connect(playlistUrl, headers, null)
+        val content = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        conn.disconnect()
+
+        if (!content.trimStart('\uFEFF', ' ', '\n', '\r').startsWith("#EXTM3U")) {
+            throw IOException("Link is not a video playlist (expired?)")
+        }
+        val lines = content.lines()
+        var isMaster = false
+        for (line in lines) {
+            val trimmed = line.trim()
+            if (trimmed.startsWith("#EXT-X-STREAM-INF:")) {
+                isMaster = true
+                break
+            }
+        }
+
+        if (isMaster) {
+            var bestVariantUrl: String? = null
+            var maxBandwidth = -1L
+            var currentBandwidth = -1L
+            for (i in 0 until lines.size) {
+                val line = lines[i].trim()
+                if (line.startsWith("#EXT-X-STREAM-INF:")) {
+                    currentBandwidth = -1L
+                    val parts = line.substring(18).split(",")
+                    for (p in parts) {
+                        val kv = p.split("=")
+                        if (kv.size == 2 && kv[0].trim().lowercase(Locale.US) == "bandwidth") {
+                            currentBandwidth = kv[1].trim().toLongOrNull() ?: -1L
+                        }
+                    }
+                } else if (!line.startsWith("#") && line.isNotEmpty()) {
+                    if (currentBandwidth >= maxBandwidth) {
+                        maxBandwidth = currentBandwidth
+                        bestVariantUrl = URL(URL(playlistUrl), line).toString()
+                    }
+                }
+            }
+            if (bestVariantUrl != null) {
+                return parseHlsPlaylist(bestVariantUrl, headers)
+            } else {
+                throw IOException("No valid variant found in master playlist")
+            }
+        }
+
+        // Media playlist
+        val segments = mutableListOf<HlsSegment>()
+        var currentByteRange: String? = null
+        var lastByteOffset = 0L
+
+        for (line in lines) {
+            val trimmed = line.trim()
+            if (trimmed.startsWith("#EXT-X-KEY:")) {
+                if (!trimmed.contains("METHOD=NONE", ignoreCase = true)) {
+                    throw IOException("Protected (encrypted) video")
+                }
+            } else if (trimmed.startsWith("#EXT-X-MAP:")) {
+                val uriMatch = Regex("URI=\"([^\"]+)\"").find(trimmed)
+                val byteRangeMatch = Regex("BYTERANGE=\"([^\"]+)\"").find(trimmed)
+                if (uriMatch != null) {
+                    val mapUri = URL(URL(playlistUrl), uriMatch.groupValues[1]).toString()
+                    var rangeStr: String? = null
+                    if (byteRangeMatch != null) {
+                        rangeStr = parseByteRangeValue(byteRangeMatch.groupValues[1], lastByteOffset)
+                        lastByteOffset = updateLastOffset(byteRangeMatch.groupValues[1], lastByteOffset)
+                    }
+                    segments.add(HlsSegment(mapUri, rangeStr, true))
+                }
+            } else if (trimmed.startsWith("#EXT-X-BYTERANGE:")) {
+                val valStr = trimmed.substring(17)
+                currentByteRange = parseByteRangeValue(valStr, lastByteOffset)
+                lastByteOffset = updateLastOffset(valStr, lastByteOffset)
+            } else if (!trimmed.startsWith("#") && trimmed.isNotEmpty()) {
+                val segUrl = URL(URL(playlistUrl), trimmed).toString()
+                segments.add(HlsSegment(segUrl, currentByteRange, false))
+                currentByteRange = null
+            }
+        }
+
+        return segments
     }
-    private fun toast(ctx: Context, msg: String) { mainHandler.post { Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show() } }
+
+    private fun parseByteRangeValue(valStr: String, previousOffset: Long): String {
+        val parts = valStr.split("@")
+        val length = parts[0].toLong()
+        val offset = if (parts.size > 1) parts[1].toLong() else previousOffset
+        val end = offset + length - 1
+        return "bytes=$offset-$end"
+    }
+
+    private fun updateLastOffset(valStr: String, previousOffset: Long): Long {
+        val parts = valStr.split("@")
+        val length = parts[0].toLong()
+        val offset = if (parts.size > 1) parts[1].toLong() else previousOffset
+        return offset + length
+    }
+
+    private fun downloadHlsSegmentWithRetry(seg: HlsSegment, idx: Int, segsDir: File, headers: Map<String, String>, task: TaskContext, fixTs: Boolean) {
+        val segFile = File(segsDir, "seg_$idx.ts")
+        if (segFile.exists() && segFile.length() > 0) {
+            val len = segFile.length()
+            task.downloadedSegments.incrementAndGet()
+            updateHlsProgress(task, len)
+            return
+        }
+
+        val tmpFile = File(segsDir, "seg_$idx.tmp")
+        var attempts = 0
+        while (attempts < 8 && !task.cancelFlag.get() && task.firstError.get() == null) {
+            try {
+                if (tmpFile.exists()) tmpFile.delete()
+                val conn = connect(seg.url, headers, seg.range)
+                
+                val expected = conn.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
+                val data = conn.inputStream.use { it.readBytes() }
+                conn.disconnect()
+                if (expected > 0 && data.size < expected) throw IOException("Segment cut off")
+
+                if (data.isNotEmpty() && data[0].toInt() == '<'.code) {
+                    throw IOException("Segment is HTML error page")
+                }
+
+                var processedData = data
+                if (fixTs && !seg.isInit && processedData.size >= 188) {
+                    var offset = -1
+                    val searchLimit = 65536.coerceAtMost(processedData.size - 376)
+                    for (o in 0..searchLimit) {
+                        if (o < processedData.size && processedData[o].toInt() == 0x47 &&
+                            o + 188 < processedData.size && processedData[o + 188].toInt() == 0x47 &&
+                            o + 376 < processedData.size && processedData[o + 376].toInt() == 0x47
+                        ) {
+                            offset = o
+                            break
+                        }
+                    }
+                    if (offset > 0) {
+                        processedData = processedData.copyOfRange(offset, processedData.size)
+                    }
+                }
+
+                tmpFile.writeBytes(processedData)
+                tmpFile.renameTo(segFile)
+                val len = segFile.length()
+                task.downloadedSegments.incrementAndGet()
+                updateHlsProgress(task, len)
+                return
+            } catch (e: Exception) {
+                if (task.cancelFlag.get()) return
+                attempts++
+                if (attempts >= 8) throw e
+                try {
+                    Thread.sleep((500 * attempts).toLong().coerceAtMost(5000))
+                } catch (ie: InterruptedException) {
+                    break
+                }
+            }
+        }
+    }
+
+    private fun updateHlsProgress(task: TaskContext, segmentSize: Long = 0L) {
+        synchronized(task) {
+            if (segmentSize > 0) {
+                task.downloadedBytes.addAndGet(segmentSize)
+                task.speedBytes.addAndGet(segmentSize)
+            }
+            val done = task.downloadedSegments.get()
+            val total = task.totalSegments
+            val pct = if (total > 0) (done * 100.0) / total else 0.0
+            val now = System.currentTimeMillis()
+            val elapsed = now - task.lastSpeedCalcTime
+            
+            if (elapsed > 1000) {
+                task.lastSpeed = (task.speedBytes.get() * 1000) / elapsed
+                task.speedBytes.set(0)
+                task.lastSpeedCalcTime = now
+            }
+            
+            val downloaded = task.downloadedBytes.get()
+            task.stateString = String.format(
+                Locale.US,
+                "Downloading %.1f%% \u2022 %d/%d parts \u2022 %s \u2022 %s",
+                pct,
+                done,
+                total,
+                formatSize(downloaded),
+                formatSpeed(task.lastSpeed)
+            )
+        }
+    }
 }
 ''',
 
@@ -14772,7 +15529,7 @@ object DialogsAndScreens {
         texts.addView(TextView(activity).apply {
             text = subtitleText; textSize = 12f
             setTextColor(Color.parseColor(subtitleColor))
-            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            maxLines = if (subtitleText.startsWith("Downloading") || subtitleText.startsWith("Failed")) 3 else 1; ellipsize = TextUtils.TruncateAt.END
             setPadding(0, (3 * density).toInt(), 0, 0)
         })
         val btnDel = ImageButton(activity).apply {
@@ -15677,7 +16434,17 @@ object DialogsAndScreens {
                         activity, entry.fileName, if (entry.url.startsWith("/")) OnniDownloader.status(java.io.File(entry.url)) else "Completed • ${entry.url}", "#4DD0E1", cyanGlow, position,
                         onClick = {
                             if (entry.url.startsWith("/")) {
-                                DownloadUi.open(activity, java.io.File(entry.url))
+                                val file = java.io.File(entry.url)
+                                if (OnniDownloader.isActive(file)) {
+                                    Toast.makeText(activity, OnniDownloader.status(file), Toast.LENGTH_SHORT).show()
+                                } else if (file.exists()) {
+                                    DownloadUi.open(activity, file)
+                                } else if (OnniDownloader.retry(activity, file)) {
+                                    Toast.makeText(activity, "Retrying…", Toast.LENGTH_SHORT).show()
+                                    reload()
+                                } else {
+                                    Toast.makeText(activity, OnniDownloader.status(file).removeSuffix(" • tap to retry") + ". Open the page and download again.", Toast.LENGTH_LONG).show()
+                                }
                             } else try {
                                 activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(entry.url)))
                             } catch (_: Exception) {
@@ -15686,14 +16453,9 @@ object DialogsAndScreens {
                             }
                         },
                         onDelete = {
-                            val file = java.io.File(entry.url)
-                            if (entry.url.startsWith("/") && OnniDownloader.isActive(file)) {
-                                Toast.makeText(activity, "Still downloading", Toast.LENGTH_SHORT).show()
-                            } else {
-                                if (entry.url.startsWith("/")) file.delete()
-                                storage.removeDownload(entry.id)
-                                reload()
-                            }
+                            if (entry.url.startsWith("/")) OnniDownloader.remove(java.io.File(entry.url))
+                            storage.removeDownload(entry.id)
+                            reload()
                         }
                     ))
                 }
@@ -15728,7 +16490,7 @@ object DialogsAndScreens {
                     DownloadUi.confirm(activity) {
                         HistoryDucks.sweep(activity, outerRoot) {
                             OnniDownloader.cancelAll()
-                            storage.getDownloads().filter { it.url.startsWith("/") }.forEach { java.io.File(it.url).delete() }
+                            storage.getDownloads().filter { it.url.startsWith("/") }.forEach { OnniDownloader.remove(java.io.File(it.url)) }
                             storage.clearDownloads()
                             reload()
                         }
@@ -15749,12 +16511,13 @@ object DialogsAndScreens {
             override fun run() {
                 if (!dialog.isShowing) return
                 val isActive = storage.getDownloads().any { it.url.startsWith("/") && OnniDownloader.isActive(java.io.File(it.url)) }
-                if (isActive || wasActive) reload()
+                // rebind only, so the list does not jump back to the top
+                if (isActive || wasActive) recycler.adapter?.notifyDataSetChanged()
                 wasActive = isActive
-                outerRoot.postDelayed(this, 2000L)
+                outerRoot.postDelayed(this, 1000L)
             }
         }
-        outerRoot.postDelayed(ticker, 2000L)
+        outerRoot.postDelayed(ticker, 1000L)
     }
 }
 ''',
