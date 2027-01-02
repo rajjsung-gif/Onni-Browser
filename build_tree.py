@@ -1857,7 +1857,7 @@ jobs:
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Snow starts after 15 seconds; builds smoothly over 10 seconds"
+                            android:text="Snow after 15 seconds without touch"
                             android:textColor="#CCFFFFFF"
                             android:textSize="11sp" />
                     </LinearLayout>
@@ -5882,7 +5882,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 internal object OnniDownloader {
-    data class Option(val label: String, val url: String, val isHls: Boolean, val headers: Map<String, String> = emptyMap())
+    data class Option(val label: String, val url: String, val isHls: Boolean, val headers: Map<String, String> = emptyMap(), val audioUrl: String? = null, val fmp4: Boolean = false, val detail: String = "")
 
     private class Progress {
         val bytes = AtomicLong(0L)
@@ -5891,286 +5891,15 @@ internal object OnniDownloader {
         val cancelled = AtomicBoolean(false)
     }
 
-    private val exts = setOf("mp4", "webm", "m4v", "mkv", "m3u8", "mpd")
-    private val attrRe = Regex("""([A-Z0-9-]+)=("[^"]*"|[^,]*)""")
-    private val resRe = Regex("""(?i)(?:^|[^0-9])(2160|1440|1080|720|540|480|360|240)p(?:$|[^0-9a-z])""")
-    private val active = ConcurrentHashMap<String, Progress>()
-    private val separateAudio = ConcurrentHashMap.newKeySet<String>()
-    private val fmp4Urls = ConcurrentHashMap.newKeySet<String>()
     private val mainHandler = Handler(Looper.getMainLooper())
-
-
-    private val sniffedMap = LinkedHashMap<String, Map<String, String>>()
-
-    fun sniff(url: String, requestHeaders: Map<String, String> = emptyMap()) {
-        if (!url.startsWith("http://") && !url.startsWith("https://")) return
-        if (isBlocked(url)) return
-        val lower = url.lowercase()
-        val ext = urlExt(lower)
-        // Segment and page assets are not standalone download candidates. They are
-        // discovered through their parent HLS/DASH manifest instead.
-        val ignoredExts = setOf("ts", "m4s", "cmfv", "cmfa", "aac", "mp3", "vtt", "srt", "key", "js", "css", "png", "jpg", "jpeg", "gif", "webp", "svg", "ico", "woff", "woff2", "ttf", "json", "html")
-        if (ext in ignoredExts) return
-
-        val accept = requestHeaders.entries.firstOrNull { it.key.equals("Accept", ignoreCase = true) }?.value ?: ""
-        val isVideoAccept = accept.contains("video/", ignoreCase = true) || accept.contains("application/vnd.apple.mpegurl", ignoreCase = true) || accept.contains("application/dash+xml", ignoreCase = true)
-        val hasExplicitManifestHint = lower.contains(".m3u8") || lower.contains(".mpd") || lower.contains("mime=video") || lower.contains("video/mp4") || lower.contains("/hls/")
-
-        // A Range header alone is common for fonts, images and documents; it must
-        // never be treated as proof that a request is a video.
-        if (ext !in exts && !isVideoAccept && !hasExplicitManifestHint) return
-
-        synchronized(sniffedMap) {
-            sniffedMap.remove(url)
-            sniffedMap[url] = requestHeaders
-            if (sniffedMap.size > 80) {
-                val iterator = sniffedMap.iterator()
-                if (iterator.hasNext()) {
-                    iterator.next()
-                    iterator.remove()
-                }
-            }
-        }
-    }
-
-    fun resetSniffed() {
-        synchronized(sniffedMap) {
-            sniffedMap.clear()
-        }
-    }
-
-    fun sniffed(): List<String> {
-        synchronized(sniffedMap) {
-            return sniffedMap.keys.toList()
-        }
-    }
-    fun options(candidates: List<String>, headers: Map<String, String>): List<Option> {
-        val result = mutableListOf<Option>()
-        val seen = mutableSetOf<String>()
-        for (c in candidates) {
-            if (!c.startsWith("http", ignoreCase = true)) continue
-            if (isBlocked(c)) continue
-            if (!seen.add(c)) continue
-
-            val merged = LinkedHashMap<String, String>(headers)
-            merged.remove("Cookie")
-            val sniffed = synchronized(sniffedMap) { sniffedMap[c] }
-            if (sniffed != null) {
-                val ignore = setOf("range", "accept-encoding", "if-match", "if-none-match", "if-modified-since", "if-unmodified-since", "if-range")
-                for ((k, v) in sniffed) {
-                    if (ignore.any { it.equals(k, ignoreCase = true) }) continue
-                    merged.keys.removeIf { it.equals(k, ignoreCase = true) }
-                    merged[k] = v
-                }
-            }
-            val cookie = android.webkit.CookieManager.getInstance().getCookie(c)
-            if (!cookie.isNullOrEmpty()) {
-                merged.keys.removeIf { it.equals("cookie", ignoreCase = true) }
-                merged["Cookie"] = cookie
-            }
-
-            val ext = urlExt(c)
-            if (ext == "m3u8") {
-                processPlaylist(c, merged, result, mutableSetOf())
-            } else if (ext == "mpd") {
-                // Do not offer an MPD manifest as if it were a playable video file.
-                // DASH requires parsing Representation/SegmentTemplate/SegmentBase.
-                result.add(Option("Unknown", c, false, merged))
-            } else if (ext in exts) {
-                processFile(c, merged, result)
-            } else {
-                result.add(Option("Unknown", c, false, merged))
-            }
-        }
-
-        val unknowns = result.asReversed().filter { it.label == "Unknown" }.take(25)
-        for (opt in unknowns) {
-            runCatching {
-                val probeHeaders = LinkedHashMap(opt.headers)
-                probeHeaders["Range"] = "bytes=0-1023"
-                val conn = open(opt.url, "GET", probeHeaders)
-                try {
-                    val code = conn.responseCode
-                    if (code == 200 || code == 206) {
-                        val ct = conn.contentType ?: ""
-                        if (ct.contains("mpegurl", ignoreCase = true)) {
-                            val idx = result.indexOf(opt)
-                            if (idx != -1) {
-                                val dynResult = mutableListOf<Option>()
-                                processPlaylist(opt.url, opt.headers, dynResult, mutableSetOf())
-                                result.removeAt(idx)
-                                result.addAll(idx, dynResult)
-                            }
-                        } else if (ct.startsWith("video/", ignoreCase = true) && !ct.startsWith("video/mp2t", ignoreCase = true)) {
-                            val idx = result.indexOf(opt)
-                            if (idx != -1) {
-                                val dynResult = mutableListOf<Option>()
-                                processFile(opt.url, opt.headers, dynResult)
-                                result.removeAt(idx)
-                                result.addAll(idx, dynResult)
-                            }
-                        } else {
-                            val input = conn.inputStream
-                            val buf = ByteArray(8)
-                            var read = 0
-                            while (read < 8) {
-                                val n = input.read(buf, read, 8 - read)
-                                if (n <= 0) break
-                                read += n
-                            }
-                            var isPl = false
-                            var isFl = false
-                            if (read >= 7) {
-                                val head7 = String(buf, 0, 7)
-                                if (head7 == "#EXTM3U") isPl = true
-                            }
-                            if (read >= 8) {
-                                if (buf[4] == 'f'.code.toByte() && buf[5] == 't'.code.toByte() && buf[6] == 'y'.code.toByte() && buf[7] == 'p'.code.toByte()) {
-                                    isFl = true
-                                }
-                            }
-                            val idx = result.indexOf(opt)
-                            if (idx != -1) {
-                                val dynResult = mutableListOf<Option>()
-                                if (isPl) {
-                                    processPlaylist(opt.url, opt.headers, dynResult, mutableSetOf())
-                                } else if (isFl) {
-                                    processFile(opt.url, opt.headers, dynResult)
-                                }
-                                if (dynResult.isNotEmpty()) {
-                                    result.removeAt(idx)
-                                    result.addAll(idx, dynResult)
-                                }
-                            }
-                        }
-                    }
-                } finally {
-                    conn.disconnect()
-                }
-            }
-        }
-
-        return result.filter { it.label != "Unknown" }.sortedBy { if (it.label == "Stream") 1 else 0 }.distinctBy { it.url }
-    }
-
-    private fun processPlaylist(url: String, headers: Map<String, String>, result: MutableList<Option>, visited: MutableSet<String>) {
-        if (!visited.add(url)) return
-        val text = runCatching { fetchText(url, headers) }.getOrNull() ?: return
-
-        if (text.contains("#EXT-X-STREAM-INF")) {
-            val audioGroups = mutableSetOf<String>()
-            val lines = text.lines()
-            for (line in lines) {
-                val trimmed = line.trim()
-                if (trimmed.startsWith("#EXT-X-MEDIA:")) {
-                    val attrs = parseAttrs(trimmed.substring(13))
-                    val type = attrs["TYPE"]
-                    val uri = attrs["URI"]
-                    val groupId = attrs["GROUP-ID"]
-                    if (type.equals("AUDIO", ignoreCase = true) && !uri.isNullOrBlank() && !groupId.isNullOrBlank()) {
-                        audioGroups.add(groupId)
-                    }
-                }
-            }
-
-            var i = 0
-            while (i < lines.size) {
-                val line = lines[i].trim()
-                if (line.startsWith("#EXT-X-STREAM-INF:")) {
-                    val attrs = parseAttrs(line.substring(18))
-                    var variant: String? = null
-                    var j = i + 1
-                    while (j < lines.size) {
-                        val nextLine = lines[j].trim()
-                        if (nextLine.isNotEmpty() && !nextLine.startsWith("#")) {
-                            variant = resolve(url, nextLine)
-                            break
-                        }
-                        j++
-                    }
-                    if (variant != null) {
-                        visited.add(variant)
-                        val audioAttr = attrs["AUDIO"]
-                        if (!audioAttr.isNullOrBlank() && audioGroups.contains(audioAttr)) {
-                            separateAudio.add(variant)
-                        }
-
-                        val resolution = attrs["RESOLUTION"]
-                        var heightStr: String? = null
-                        if (!resolution.isNullOrEmpty()) {
-                            val parts = resolution.split("x")
-                            if (parts.size == 2) {
-                                heightStr = parts[1].trim()
-                            }
-                        }
-
-                        val bandwidthStr = attrs["AVERAGE-BANDWIDTH"] ?: attrs["BANDWIDTH"]
-                        var mbpsStr: String? = null
-                        if (!bandwidthStr.isNullOrEmpty()) {
-                            val bw = bandwidthStr.toDoubleOrNull()
-                            if (bw != null) {
-                                mbpsStr = String.format(java.util.Locale.US, "%.1f", bw / 1000000.0)
-                            }
-                        }
-
-                        val label = if (!heightStr.isNullOrEmpty()) {
-                            if (!mbpsStr.isNullOrEmpty()) {
-                                "${heightStr}p • $mbpsStr Mbps"
-                            } else {
-                                "${heightStr}p"
-                            }
-                        } else {
-                            if (!mbpsStr.isNullOrEmpty()) {
-                                "Stream • $mbpsStr Mbps"
-                            } else {
-                                "Stream"
-                            }
-                        }
-
-                        result.add(Option(label, variant, true, headers))
-                    }
-                }
-                i++
-            }
-        } else {
-            if (text.contains("#EXT-X-MAP")) {
-                fmp4Urls.add(url)
-            }
-            if (text.contains("#EXTINF")) {
-                result.add(Option("Stream", url, true, headers))
-            }
-        }
-    }
-
-    private fun processFile(url: String, headers: Map<String, String>, result: MutableList<Option>) {
-        val size = runCatching { headSize(url, headers) }.getOrDefault(-1L)
-        if (size in 1L..300000L) return
-
-        val m = resRe.find(url)
-        val base = if (m != null && m.groupValues.size > 1) {
-            val h = m.groupValues[1]
-            if (h.isNotEmpty()) "${h}p" else null
-        } else null
-
-        val ext = urlExt(url)
-        val fallback = if (ext.isNotEmpty() && ext in exts) ext.uppercase() else "Video"
-        val labelBase = base ?: fallback
-
-        val label = if (size > 0) {
-            "$labelBase • ${formatMb(size)}"
-        } else {
-            labelBase
-        }
-
-        result.add(Option(label, url, false, headers))
-    }
-
+    private val attrRe = Regex("""([A-Z0-9-]+)=("[^"]*"|[^,]*)""")
+    private val active = ConcurrentHashMap<String, Progress>()
     fun download(context: Context, opt: Option, name: String, headers: Map<String, String>): File {
         val app = context.applicationContext
         val dir = File(app.filesDir, "downloads").apply { mkdirs() }
         // progressive files keep their own extension so non-video files stay usable
         val given = name.substringAfterLast('.', "").lowercase(Locale.US).takeIf { it.length in 2..5 }
-        val ext = if (opt.isHls) (if (opt.url in fmp4Urls) "mp4" else "ts")
+        val ext = if (opt.isHls) (if (opt.fmp4 || opt.audioUrl != null) "mp4" else "ts")
                   else given ?: urlExt(opt.url).takeIf { it.length in 2..5 } ?: "mp4"
         val base = if (given != null) name.substringBeforeLast('.') else name
         val target = uniqueFile(dir, sanitize(base), ext)
@@ -6179,7 +5908,8 @@ internal object OnniDownloader {
         active[target.absolutePath] = prog
         Thread {
             try {
-                if (opt.isHls) downloadHls(opt.url, headers, part, prog)
+                if (opt.isHls && opt.audioUrl != null) downloadWithAudio(app, opt.url, opt.audioUrl, headers, part, prog)
+                else if (opt.isHls) downloadHls(opt.url, headers, part, prog)
                 else downloadProgressive(opt.url, headers, part, prog)
                 if (prog.cancelled.get()) throw IOException("Download cancelled")
                 if (target.exists()) target.delete()
@@ -6225,8 +5955,25 @@ internal object OnniDownloader {
         } finally { c.disconnect() }
     }
 
+    private fun downloadWithAudio(app: Context, videoUrl: String, audioUrl: String, headers: Map<String, String>, part: File, prog: Progress) {
+        val video = File(part.parentFile, "${part.name}.v")
+        val audio = File(part.parentFile, "${part.name}.a")
+        try {
+            downloadHls(videoUrl, headers, video, prog)
+            downloadHls(audioUrl, headers, audio, prog)
+            try {
+                HlsMuxer.merge(video, audio, part)
+            } catch (e: Exception) {
+                if (!video.renameTo(part)) throw IOException("Failed to save file")
+                toast(app, "Audio could not be merged, saved video only")
+            }
+        } finally {
+            video.delete()
+            audio.delete()
+        }
+    }
+
     private fun downloadHls(url: String, headers: Map<String, String>, part: File, prog: Progress) {
-        if (url in separateAudio) throw IOException("Separate audio stream is not supported")
         val text = fetchText(url, headers)
         val lines = text.lines().map { it.trim() }
         var initUrl: String? = null
@@ -6300,15 +6047,9 @@ internal object OnniDownloader {
         } finally { c.disconnect() }
     }
 
-    private fun headSize(url: String, headers: Map<String, String>): Long {
-        val c = open(url, "HEAD", headers)
-        return try { if (c.responseCode in 200..299) c.contentLengthLong else -1L } finally { c.disconnect() }
-    }
-
     private fun parseAttrs(s: String): Map<String, String> = attrRe.findAll(s).associate { it.groupValues[1] to it.groupValues[2].trim('"') }
     private fun resolve(base: String, ref: String): String = URL(URL(base), ref).toString()
     private fun urlExt(url: String): String = (Uri.parse(url).path ?: url.substringBefore('?').substringBefore('#')).substringAfterLast('.', "").lowercase(Locale.US)
-    private fun isBlocked(url: String): Boolean = Uri.parse(url).host?.lowercase(Locale.US)?.let { it.contains("youtube.com") || it.contains("googlevideo") } ?: false
     private fun sanitize(name: String): String = name.replace(Regex("[^a-zA-Z0-9._-]"), "_").trim('_', '.').take(60).ifEmpty { "video" }
     private fun uniqueFile(dir: File, base: String, ext: String): File {
         var f = File(dir, "$base.$ext"); var i = 1
@@ -6636,8 +6377,21 @@ internal class SnowOverlay(
     )
 
     private class CapEntry(
-        var view: View? = null, var w: Int = -1, var h: Int = -1, var inset: Float = -1f,
-        val snow: Path = Path(), val shade: Path = Path(), val icicles: Path = Path()
+        var view: View? = null,
+        var w: Int = -1,
+        var h: Int = -1,
+        var inset: Float = -1f,
+        var lastStep: Int = -1,
+        val topPath: android.graphics.Path = android.graphics.Path(),
+        val bluePath: android.graphics.Path = android.graphics.Path(),
+        val iciclePath: android.graphics.Path = android.graphics.Path(),
+        var ptsX: FloatArray = FloatArray(0),
+        var ptsY: FloatArray = FloatArray(0),
+        var normsX: FloatArray = FloatArray(0),
+        var normsY: FloatArray = FloatArray(0),
+        var angles: FloatArray = FloatArray(0),
+        var startDelays: FloatArray = FloatArray(0),
+        var isFlat: BooleanArray = BooleanArray(0)
     )
 
     private inner class SnowView(context: Context) : View(context) {
@@ -6711,160 +6465,247 @@ internal class SnowOverlay(
             e.w = w
             e.h = h
             e.inset = ins
-            e.snow.reset()
-            e.shade.reset()
-            e.icicles.reset()
+            e.lastStep = -1
+            e.topPath.reset()
+            e.bluePath.reset()
+            e.iciclePath.reset()
 
             val left = ins
             val top = ins
-            val right = w - ins
-            val bottom = h - ins
+            val right = (w - ins).coerceAtLeast(left)
+            val bottom = (h - ins).coerceAtLeast(top)
             val pillW = right - left
             val pillH = bottom - top
-            if (pillW <= 0f || pillH <= 0f) return
+            val r = kotlin.math.min(pillH / 2f, kotlin.math.min(pillW / 2f, 31f * dp))
 
-            val r = kotlin.math.max(0f, kotlin.math.min(kotlin.math.min(pillH * 0.5f, pillW * 0.5f), 31f * dp))
-            if (r <= 0f) return
+            val arcPoints = 38
+            val flatSpacing = 4f * dp
+            val flatLen = (pillW - 2f * r).coerceAtLeast(0f)
+            val flatPoints = if (flatSpacing > 0f) kotlin.math.max(2, (flatLen / flatSpacing).toInt()) else 2
 
-            val lcx = left + r
-            val rcx = right - r
-            val cy = top + r
-            val degToRad = kotlin.math.PI / 180.0
-            val startDeg = 200.0
-            val arcSpanDeg = 70.0
-            val arcLen = (r * arcSpanDeg * degToRad).toFloat()
-            val flatLen = kotlin.math.max(0f, rcx - lcx)
-            val totalLen = arcLen * 2f + flatLen
-            if (totalLen <= 0f) return
+            val totalPoints = arcPoints + flatPoints + arcPoints
+            val xArr = FloatArray(totalPoints)
+            val yArr = FloatArray(totalPoints)
+            val nxArr = FloatArray(totalPoints)
+            val nyArr = FloatArray(totalPoints)
+            val angArr = FloatArray(totalPoints)
+            val delayArr = FloatArray(totalPoints)
+            val flatArr = BooleanArray(totalPoints)
 
-            val arcSteps = 18
-            val flatSteps = if (flatLen > 0f) kotlin.math.max(8, (flatLen / (4f * dp)).toInt()) else 0
-            val maxPts = arcSteps * 2 + flatSteps + 4
-
-            val px = FloatArray(maxPts)
-            val py = FloatArray(maxPts)
-            val nx = FloatArray(maxPts)
-            val ny = FloatArray(maxPts)
-            val dist = FloatArray(maxPts)
-            var n = 0
-
-            for (i in 0..arcSteps) {
-                val frac = i.toDouble() / arcSteps
-                val rad = (startDeg + arcSpanDeg * frac) * degToRad
-                val c = kotlin.math.cos(rad).toFloat()
-                val s = kotlin.math.sin(rad).toFloat()
-                px[n] = lcx + r * c
-                py[n] = cy + r * s
-                nx[n] = c
-                ny[n] = s
-                dist[n] = arcLen * frac.toFloat()
-                n++
+            val cxLeft = left + r
+            val cyLeft = top + r
+            val startAngle = 188.0 * kotlin.math.PI / 180.0
+            val endAngle = 270.0 * kotlin.math.PI / 180.0
+            for (i in 0 until arcPoints) {
+                val frac = i.toFloat() / (arcPoints - 1).coerceAtLeast(1)
+                val theta = startAngle + frac * (endAngle - startAngle)
+                val cosT = kotlin.math.cos(theta).toFloat()
+                val sinT = kotlin.math.sin(theta).toFloat()
+                xArr[i] = cxLeft + r * cosT
+                yArr[i] = cyLeft + r * sinT
+                nxArr[i] = cosT
+                nyArr[i] = sinT
+                angArr[i] = theta.toFloat()
+                flatArr[i] = false
+                val posFrac = i.toFloat() / (totalPoints - 1)
+                delayArr[i] = 2f + 1.3f * kotlin.math.sin(posFrac * 9.4f + 0.7f) + 0.7f * kotlin.math.sin(posFrac * 21f + 2f)
             }
 
-            if (flatSteps > 1) {
-                for (i in 1 until flatSteps) {
-                    val frac = i.toFloat() / flatSteps
-                    px[n] = lcx + flatLen * frac
-                    py[n] = top
-                    nx[n] = 0f
-                    ny[n] = -1f
-                    dist[n] = arcLen + flatLen * frac
-                    n++
-                }
+            val cxRight = right - r
+            val cyRight = top + r
+            val startAngleR = 270.0 * kotlin.math.PI / 180.0
+            val endAngleR = 352.0 * kotlin.math.PI / 180.0
+            val flatStartIdx = arcPoints
+            val flatEndIdx = arcPoints + flatPoints - 1
+            for (i in 0 until flatPoints) {
+                val idx = flatStartIdx + i
+                val frac = if (flatPoints > 1) i.toFloat() / (flatPoints - 1) else 0f
+                xArr[idx] = cxLeft + frac * flatLen
+                yArr[idx] = top
+                nxArr[idx] = 0f
+                nyArr[idx] = -1f
+                angArr[idx] = (-Math.PI / 2).toFloat()
+                flatArr[idx] = true
+                val posFrac = idx.toFloat() / (totalPoints - 1)
+                delayArr[idx] = 2f + 1.3f * kotlin.math.sin(posFrac * 9.4f + 0.7f) + 0.7f * kotlin.math.sin(posFrac * 21f + 2f)
             }
 
-            for (i in 0..arcSteps) {
-                val frac = i.toDouble() / arcSteps
-                val rad = (270.0 + arcSpanDeg * frac) * degToRad
-                val c = kotlin.math.cos(rad).toFloat()
-                val s = kotlin.math.sin(rad).toFloat()
-                px[n] = rcx + r * c
-                py[n] = cy + r * s
-                nx[n] = c
-                ny[n] = s
-                dist[n] = arcLen + flatLen + arcLen * frac.toFloat()
-                n++
+            val rightArcStart = flatEndIdx + 1
+            for (i in 0 until arcPoints) {
+                val idx = rightArcStart + i
+                val frac = i.toFloat() / (arcPoints - 1).coerceAtLeast(1)
+                val theta = startAngleR + frac * (endAngleR - startAngleR)
+                val cosT = kotlin.math.cos(theta).toFloat()
+                val sinT = kotlin.math.sin(theta).toFloat()
+                xArr[idx] = cxRight + r * cosT
+                yArr[idx] = cyRight + r * sinT
+                nxArr[idx] = cosT
+                nyArr[idx] = sinT
+                angArr[idx] = theta.toFloat()
+                flatArr[idx] = false
+                val posFrac = idx.toFloat() / (totalPoints - 1)
+                delayArr[idx] = 2f + 1.3f * kotlin.math.sin(posFrac * 9.4f + 0.7f) + 0.7f * kotlin.math.sin(posFrac * 21f + 2f)
             }
 
-            val taperLen = arcLen / 3f
-            val baseThick = 7f * dp
+            e.ptsX = xArr
+            e.ptsY = yArr
+            e.normsX = nxArr
+            e.normsY = nyArr
+            e.angles = angArr
+            e.startDelays = delayArr
+            e.isFlat = flatArr
+        }
+
+        private fun pseudoNoise(n: Float): Float {
+            val x = kotlin.math.sin(n) * 43758.5453f
+            return x - kotlin.math.floor(x)
+        }
+
+        private fun updateCapPaths(e: CapEntry, elapsed: Float) {
+            val step = (kotlin.math.min(elapsed, 16f) / 16f * 200f).toInt()
+            if (e.lastStep == step && e.lastStep != -1) return
+            e.lastStep = step
+
+            e.topPath.reset()
+            e.bluePath.reset()
+            e.iciclePath.reset()
+
+            val n = e.ptsX.size
+            if (n == 0) return
+
             val overlap = 2f * dp
-            val shadeThick = 2.2f * dp
 
-            val ox = FloatArray(n)
-            val oy = FloatArray(n)
-            val ix = FloatArray(n)
-            val iy = FloatArray(n)
-            val sx = FloatArray(n)
-            val sy = FloatArray(n)
+            val outerX = FloatArray(n)
+            val outerY = FloatArray(n)
+            val blueOuterX = FloatArray(n)
+            val blueOuterY = FloatArray(n)
+            val blueInnerX = FloatArray(n)
+            val blueInnerY = FloatArray(n)
 
             for (i in 0 until n) {
-                val s = dist[i]
-                val edge = kotlin.math.min(s, totalLen - s)
-                val tNorm = if (taperLen > 0f) kotlin.math.min(1f, kotlin.math.max(0f, edge / taperLen)) else 1f
-                val taper = kotlin.math.sin(tNorm * (kotlin.math.PI * 0.5)).toFloat()
+                val delay = e.startDelays[i]
+                val localElapsed = (elapsed - delay).coerceIn(0f, 12f)
+                val progress = smoothStep(0f, 10f, localElapsed)
 
-                val u = s / totalLen
-                val lump = (
-                    1.5f * kotlin.math.sin(u * kotlin.math.PI * 6.0) +
-                    0.9f * kotlin.math.sin(u * kotlin.math.PI * 13.0 + 1.1) +
-                    0.45f * kotlin.math.cos(u * kotlin.math.PI * 21.0 + 0.4)
-                ).toFloat() * dp
+                val posFrac = i.toFloat() / (n - 1).coerceAtLeast(1)
 
-                val outerOff = kotlin.math.max(0f, (baseThick + lump) * taper)
-                val innerOff = -overlap * taper
-                val shadeTopOff = innerOff + shadeThick * taper
+                // Arc length based transitions
+                val arcLenDeg = 82f // from 188 to 270 is 82 deg
+                // Let's compute continuous arc blending via angle or arc distance:
+                // Left arc: angles from 188 to 270. Right arc: 270 to 352.
+                val angleDeg = e.angles[i] * 180f / Math.PI.toFloat()
+                val leftArcEndDeg = 270f
+                val rightArcStartDeg = 270f
 
-                ox[i] = px[i] + nx[i] * outerOff
-                oy[i] = py[i] + ny[i] * outerOff
-                ix[i] = px[i] + nx[i] * innerOff
-                iy[i] = py[i] + ny[i] * innerOff
-                sx[i] = px[i] + nx[i] * shadeTopOff
-                sy[i] = py[i] + ny[i] * shadeTopOff
+                val baseThick = if (e.isFlat[i]) {
+                    6f * dp + 3f * dp * 1f
+                } else {
+                    // Check proximity to flat top within last 30 degrees of each arc
+                    val blend: Float = if (angleDeg < leftArcEndDeg) {
+                        val distFromFlat = leftArcEndDeg - angleDeg
+                        smoothStep(30f, 0f, distFromFlat)
+                    } else {
+                        val distFromFlat = angleDeg - rightArcStartDeg
+                        smoothStep(30f, 0f, distFromFlat)
+                    }
+                    6f * dp + 3f * dp * blend
+                }
+
+                val lump = 1.6f * dp * (kotlin.math.sin(posFrac * 25.0f) * 0.5f + 0.5f)
+
+                val angleFromStart = kotlin.math.abs(e.angles[i] - 188.0f * kotlin.math.PI / 180.0f)
+                val angleFromEnd = kotlin.math.abs(e.angles[i] - 352.0f * kotlin.math.PI / 180.0f)
+                val taperAngleRange = 45.0f * kotlin.math.PI / 180.0f
+                val taperFactor = when {
+                    !e.isFlat[i] && angleFromStart < taperAngleRange -> {
+                        smoothStep(0f, taperAngleRange.toFloat(), angleFromStart.toFloat())
+                    }
+                    !e.isFlat[i] && angleFromEnd < taperAngleRange -> {
+                        smoothStep(0f, taperAngleRange.toFloat(), angleFromEnd.toFloat())
+                    }
+                    else -> 1f
+                }
+
+                val currentThick = (baseThick + lump * taperFactor) * progress * taperFactor
+                val currentOverlap = overlap * progress * taperFactor
+
+                outerX[i] = e.ptsX[i] + e.normsX[i] * currentThick
+                outerY[i] = e.ptsY[i] + e.normsY[i] * currentThick
+                val innerX = e.ptsX[i] - e.normsX[i] * currentOverlap
+                val innerY = e.ptsY[i] - e.normsY[i] * currentOverlap
+
+                blueOuterX[i] = innerX
+                blueOuterY[i] = innerY
+                // Blue strip: bottom edge = band bottom (-overlap*taper*progress), top edge = bottom + 3dp*taper*progress measured along outward normal
+                blueInnerX[i] = innerX + e.normsX[i] * (3f * dp * taperFactor * progress)
+                blueInnerY[i] = innerY + e.normsY[i] * (3f * dp * taperFactor * progress)
             }
 
-            traceBand(e.snow, ox, oy, ix, iy, n)
-            traceBand(e.shade, sx, sy, ix, iy, n)
+            e.topPath.moveTo(outerX[0], outerY[0])
+            for (i in 0 until n - 1) {
+                val midX = (outerX[i] + outerX[i + 1]) / 2f
+                val midY = (outerY[i] + outerY[i + 1]) / 2f
+                e.topPath.quadTo(outerX[i], outerY[i], midX, midY)
+            }
+            e.topPath.lineTo(outerX[n - 1], outerY[n - 1])
 
-            val icicleAngles = floatArrayOf(220f, 246f, 294f, 320f)
-            val icicleLens = floatArrayOf(6f * dp, 8.5f * dp, 7.2f * dp, 5.5f * dp)
-            val icicleHalfW = floatArrayOf(1.9f * dp, 2.3f * dp, 2.1f * dp, 1.8f * dp)
-            for (i in icicleAngles.indices) {
-                val deg = icicleAngles[i]
-                val rad = deg * degToRad
-                val cx = if (deg < 270f) lcx else rcx
-                val bx = cx + r * kotlin.math.cos(rad).toFloat()
-                val by = cy + r * kotlin.math.sin(rad).toFloat()
-                addIcicle(e.icicles, bx, by, icicleHalfW[i], icicleLens[i])
+            for (i in n - 1 downTo 0) {
+                val baseInnerX = e.ptsX[i] - e.normsX[i] * (overlap * smoothStep(0f, 10f, (elapsed - e.startDelays[i]).coerceIn(0f, 12f)))
+                val baseInnerY = e.ptsY[i] - e.normsY[i] * (overlap * smoothStep(0f, 10f, (elapsed - e.startDelays[i]).coerceIn(0f, 12f)))
+                if (i == n - 1) e.topPath.lineTo(baseInnerX, baseInnerY)
+                else {
+                    val nextInnerX = e.ptsX[i + 1] - e.normsX[i + 1] * (overlap * smoothStep(0f, 10f, (elapsed - e.startDelays[i + 1]).coerceIn(0f, 12f)))
+                    val nextInnerY = e.ptsY[i + 1] - e.normsY[i + 1] * (overlap * smoothStep(0f, 10f, (elapsed - e.startDelays[i + 1]).coerceIn(0f, 12f)))
+                    val midX = (baseInnerX + nextInnerX) / 2f
+                    val midY = (baseInnerY + nextInnerY) / 2f
+                    e.topPath.quadTo(nextInnerX, nextInnerY, midX, midY)
+                }
+            }
+            e.topPath.close()
+
+            e.bluePath.moveTo(blueOuterX[0], blueOuterY[0])
+            for (i in 0 until n - 1) {
+                val midX = (blueOuterX[i] + blueOuterX[i + 1]) / 2f
+                val midY = (blueOuterY[i] + blueOuterY[i + 1]) / 2f
+                e.bluePath.quadTo(blueOuterX[i], blueOuterY[i], midX, midY)
+            }
+            e.bluePath.lineTo(blueOuterX[n - 1], blueOuterY[n - 1])
+            for (i in n - 1 downTo 0) {
+                if (i == n - 1) e.bluePath.lineTo(blueInnerX[i], blueInnerY[i])
+                else {
+                    val midX = (blueInnerX[i] + blueInnerX[i + 1]) / 2f
+                    val midY = (blueInnerY[i] + blueInnerY[i + 1]) / 2f
+                    e.bluePath.quadTo(blueInnerX[i + 1], blueInnerY[i + 1], midX, midY)
+                }
+            }
+            e.bluePath.close()
+
+            if (elapsed > 8.0f) {
+                val icicleProgress = smoothStep(8f, 16f, elapsed)
+                val fixedIcicleLengths = floatArrayOf(8f, 14f, 6f, 18f, 10f, 12f, 16f, 7f, 15f, 11f)
+                val leftArcIndices = intArrayOf(12, 18, 24)
+                val rightArcIndices = intArrayOf(n - 25, n - 19, n - 13)
+                val targetIndices = leftArcIndices + rightArcIndices
+
+                for (idxPass in targetIndices.indices) {
+                    val idx = targetIndices[idxPass]
+                    if (idx in 0 until n) {
+                        val ix = e.ptsX[idx]
+                        val iy = e.ptsY[idx]
+                        val lenVal = fixedIcicleLengths[idxPass % fixedIcicleLengths.size]
+                        val icicleLen = lenVal * dp * icicleProgress
+                        if (icicleLen > 2f) {
+                            e.iciclePath.moveTo(ix - 1.5f * dp, iy)
+                            e.iciclePath.quadTo(ix, iy + icicleLen, ix + 1.5f * dp, iy)
+                        }
+                    }
+                }
             }
         }
 
-        private fun traceBand(path: Path, ox: FloatArray, oy: FloatArray, ix: FloatArray, iy: FloatArray, count: Int) {
-            if (count < 2) return
-            path.moveTo(ox[0], oy[0])
-            for (i in 1 until count - 1) {
-                val mx = (ox[i] + ox[i + 1]) * 0.5f
-                val my = (oy[i] + oy[i + 1]) * 0.5f
-                path.quadTo(ox[i], oy[i], mx, my)
-            }
-            path.lineTo(ox[count - 1], oy[count - 1])
-            path.lineTo(ix[count - 1], iy[count - 1])
-            for (i in count - 2 downTo 1) {
-                val mx = (ix[i] + ix[i - 1]) * 0.5f
-                val my = (iy[i] + iy[i - 1]) * 0.5f
-                path.quadTo(ix[i], iy[i], mx, my)
-            }
-            path.lineTo(ix[0], iy[0])
-            path.close()
-        }
-
-        private fun addIcicle(path: Path, bx: Float, by: Float, halfW: Float, len: Float) {
-            val topY = by - 0.8f * dp
-            val tipY = by + len
-            path.moveTo(bx - halfW, topY)
-            path.quadTo(bx - halfW * 0.35f, by + len * 0.45f, bx, tipY)
-            path.quadTo(bx + halfW * 0.35f, by + len * 0.45f, bx + halfW, topY)
-            path.close()
+        private fun smoothStep(edge0: Float, edge1: Float, x: Float): Float {
+            val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1.0f)
+            return t * t * (3f - 2f * t)
         }
 
         private fun initFlakes(w: Int, h: Int) {
@@ -6893,39 +6734,53 @@ internal class SnowOverlay(
         }
 
         override fun onDraw(canvas: Canvas) {
-            if (!flakesReady && width > 0 && height > 0) initFlakes(width, height)
-            val acc = (elapsed / 10f).coerceIn(0f, 1f)
-            val capS = acc * acc * (3f - 2f * acc)
-            val iceRaw = ((acc - 0.55f) / 0.45f).coerceIn(0f, 1f)
-            val iceS = iceRaw * iceRaw * (3f - 2f * iceRaw)
+            super.onDraw(canvas)
+            paint.alpha = 255
+            if (!flakesReady && width > 0 && height > 0) {
+                initFlakes(width, height)
+            }
             getLocationInWindow(selfLoc)
+
             for (i in 0 until capCount) {
                 val e = caps[i]
                 val v = e.view ?: continue
                 if (!v.isShown) continue
                 v.getLocationInWindow(loc)
+
+                val targetW = v.width
+                val targetH = v.height
+                val targetInset = e.inset
+                if (e.w != targetW || e.h != targetH || e.inset != targetInset || e.ptsX.isEmpty()) {
+                    buildCap(e, targetW, targetH, targetInset)
+                }
+
+                updateCapPaths(e, elapsed)
+
                 canvas.save()
                 canvas.translate((loc[0] - selfLoc[0]).toFloat(), (loc[1] - selfLoc[1]).toFloat())
-                paint.color = 0xFFFFFFFF.toInt()
-                paint.alpha = (242 * capS).toInt()
-                canvas.drawPath(e.snow, paint)
+
+                paint.color = android.graphics.Color.WHITE
+                paint.style = Paint.Style.FILL
+                canvas.drawPath(e.topPath, paint)
+
                 paint.color = 0xFFB5DCF5.toInt()
-                paint.alpha = (165 * capS).toInt()
-                canvas.drawPath(e.shade, paint)
-                if (iceS > 0.01f) {
-                    canvas.restore()
-                    canvas.save()
-                    canvas.translate((loc[0] - selfLoc[0]).toFloat(), (loc[1] - selfLoc[1]).toFloat())
-                    paint.color = 0xFFD9F0FF.toInt()
-                    paint.alpha = (210 * iceS).toInt()
-                    canvas.drawPath(e.icicles, paint)
+                canvas.drawPath(e.bluePath, paint)
+
+                if (!e.iciclePath.isEmpty) {
+                    paint.color = android.graphics.Color.WHITE
+                    canvas.drawPath(e.iciclePath, paint)
                 }
+
                 canvas.restore()
             }
-            paint.color = 0xFFFFFFFF.toInt()
-            for (f in flakes) {
-                paint.alpha = f.alpha
-                canvas.drawCircle(f.x + sin(f.phase) * f.amp, f.y, f.r, paint)
+
+            if (flakesReady) {
+                paint.style = Paint.Style.FILL
+                paint.color = android.graphics.Color.WHITE
+                for (f in flakes) {
+                    paint.alpha = f.alpha
+                    canvas.drawCircle(f.x + kotlin.math.sin(f.phase) * f.amp, f.y, f.r, paint)
+                }
             }
         }
     }
@@ -12801,6 +12656,7 @@ class MainActivity : AppCompatActivity() {
         setupBackNavigation()
         applyThemeLive()
         watchNetwork()
+        watchServiceWorkerRequests()
         installPinkHeader()
 
         binding.videoPlayingPill.setOnClickListener {
@@ -14053,62 +13909,71 @@ class MainActivity : AppCompatActivity() {
         startDownload(OnniDownloader.Option(name, url, false), name, downloadHeaders())
     }
 
+    private var videoSearchRunning = false
+
+    private fun isAdMediaUrl(url: String): Boolean {
+        val lower = url.lowercase()
+        return AdShield.isAd(url) || adPatterns.any { lower.contains(it) }
+    }
+
+    private fun watchServiceWorkerRequests() {
+        if (android.os.Build.VERSION.SDK_INT < 24) return
+        try {
+            android.webkit.ServiceWorkerController.getInstance().setServiceWorkerClient(object : android.webkit.ServiceWorkerClient() {
+                override fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? {
+                    try {
+                        val id = currentTab()?.id
+                        if (id != null) VideoDetector.onRequest(id, request.url.toString(), request.method, request.requestHeaders ?: emptyMap())
+                    } catch (_: Exception) {
+                    }
+                    return null
+                }
+            })
+        } catch (_: Exception) {
+        }
+    }
+
     fun downloadVideo() {
         val wv = currentWebView() ?: return
+        val tabId = currentTab()?.id ?: return
+        val host = Uri.parse(wv.url ?: "").host ?: ""
+        if (host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be") {
+            Toast.makeText(this, "YouTube videos cannot be downloaded", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (videoSearchRunning) return
+        videoSearchRunning = true
+        Toast.makeText(this, "Finding video qualities…", Toast.LENGTH_SHORT).show()
+        findVideos(wv, tabId, 0)
+    }
+
+    private fun findVideos(wv: WebView, tabId: String, attempt: Int) {
         val headers = downloadHeaders()
         val title = wv.title?.takeIf { it.isNotBlank() } ?: "video"
-        val js = "(function(){" +
-            "var r=[],seen={};function add(u){try{if(!u)return;u=new URL(u,location.href).href;if(/^https?:/i.test(u)&&!seen[u]){seen[u]=1;r.push(u);}}catch(e){}}" +
-            "document.querySelectorAll('video').forEach(function(v){" +
-            "add(v.currentSrc);add(v.src);v.querySelectorAll('source').forEach(function(x){add(x.src);add(x.getAttribute('src'));});" +
-            "['data-src','data-video','data-url','data-hls'].forEach(function(k){add(v.getAttribute(k));});" +
-            "});" +
-            "document.querySelectorAll('video source,video source[type^=\\\"video/\\\"]').forEach(function(e){add(e.src||e.href||e.getAttribute('src'));});" +
-            "(window.__onniMediaRequests||[]).forEach(add);" +
-            "performance.getEntriesByType('resource').forEach(function(e){" +
-            "var n=e.name||'',t=(e.initiatorType||'').toLowerCase();" +
-            "if(/[.](m3u8|mp4|webm|m4v|mpd)([?#]|$)/i.test(n)||t==='video')add(n);" +
-            "});" +
-            "var ds=[];document.querySelectorAll('video').forEach(function(v){if(Number.isFinite(v.duration)&&v.duration>0)ds.push(v.duration);});" +
-            "return JSON.stringify({urls:r,duration:ds.length?Math.max.apply(Math,ds):-1});})();"
-        wv.evaluateJavascript(js) { result ->
-            val fromPage = ArrayList<String>()
-            var knownDuration = -1.0
-            try {
-                val raw = org.json.JSONTokener(result).nextValue() as? String
-                if (!raw.isNullOrBlank()) {
-                    val obj = org.json.JSONObject(raw)
-                    val arr = obj.optJSONArray("urls") ?: org.json.JSONArray()
-                    for (i in 0 until arr.length()) fromPage.add(arr.optString(i))
-                    knownDuration = obj.optDouble("duration", -1.0)
-                }
-            } catch (_: Exception) {
-                // Backward-compatible fallback for older WebView JS results.
-                try {
-                    val arr = org.json.JSONArray(org.json.JSONTokener(result).nextValue() as String)
-                    for (i in 0 until arr.length()) fromPage.add(arr.getString(i))
-                } catch (_: Exception) { }
-            }
-            if (knownDuration > 0.0 && knownDuration < 180.0) {
-                Toast.makeText(this, "Video is shorter than 3 minutes and cannot be downloaded", Toast.LENGTH_LONG).show()
-                return@evaluateJavascript
-            }
-            Toast.makeText(this, "Finding video qualities…", Toast.LENGTH_SHORT).show()
+        val pageUrl = wv.url
+        wv.evaluateJavascript(VideoDetector.PAGE_JS) { result ->
+            val page = VideoDetector.parsePage(result)
             Thread {
-                val options = try {
-                    OnniDownloader.options(fromPage + OnniDownloader.sniffed(), headers)
+                val found = try {
+                    VideoDetector.analyze(tabId, page, headers) { isAdMediaUrl(it) }
                 } catch (_: Exception) {
-                    emptyList<OnniDownloader.Option>()
+                    VideoDetector.Result(emptyList(), false)
                 }
                 runOnUiThread {
-                    if (isFinishing || isDestroyed) return@runOnUiThread
-                    if (options.isEmpty()) {
-                        val host = Uri.parse(headers["Referer"] ?: "").host ?: ""
-                        val msg = if (host.endsWith("youtube.com") || host == "youtu.be") "YouTube videos cannot be downloaded"
-                            else "No downloadable video found. This player may use unsupported or protected streaming."
-                        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                    if (isFinishing || isDestroyed || currentWebView() !== wv || wv.url != pageUrl) {
+                        videoSearchRunning = false
+                    } else if (found.options.isNotEmpty()) {
+                        videoSearchRunning = false
+                        DownloadSheet.show(this, title, found.options) { startDownload(it, title, headers) }
+                    } else if (attempt < 2 && !found.protectedSeen) {
+                        // start the player so its stream gets requested, then look again
+                        if (attempt == 0) wv.evaluateJavascript("(function(){var v=document.querySelector('video');if(v&&v.paused){var p=v.play();if(p&&p.catch)p.catch(function(){});}})();", null)
+                        wv.postDelayed({ findVideos(wv, tabId, attempt + 1) }, 3500L)
                     } else {
-                        DownloadUi.pickQuality(this, options) { startDownload(it, title, headers) }
+                        videoSearchRunning = false
+                        val msg = if (found.protectedSeen) "This video is protected (encrypted) and cannot be downloaded"
+                            else "Video link not detected. Play the video, then tap download again."
+                        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
                     }
                 }
             }.start()
@@ -14169,10 +14034,6 @@ class MainActivity : AppCompatActivity() {
         val js = "(function(){" +
             "if(window.__onniVideoHooked)return;" +
             "window.__onniVideoHooked=true;" +
-            "window.__onniMediaRequests=window.__onniMediaRequests||[];" +
-            "function remember(u,ct){try{if(!u)return;ct=(ct||'').toLowerCase();if(ct.indexOf('video/')>=0||ct.indexOf('mpegurl')>=0||ct.indexOf('dash+xml')>=0){var x=new URL(u,location.href).href;if(/^https?:/i.test(x)&&window.__onniMediaRequests.indexOf(x)<0)window.__onniMediaRequests.push(x);if(window.__onniMediaRequests.length>100)window.__onniMediaRequests.shift();}}catch(e){}}" +
-            "if(!window.__onniFetchHooked&&window.fetch){window.__onniFetchHooked=true;var oldFetch=window.fetch;window.fetch=function(){var a=arguments;return oldFetch.apply(this,a).then(function(resp){try{remember(resp.url||a[0],resp.headers&&resp.headers.get('content-type'));}catch(e){}return resp;});};}" +
-            "if(!window.__onniXhrHooked&&window.XMLHttpRequest){window.__onniXhrHooked=true;var oldOpen=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){this.__onniUrl=u;return oldOpen.apply(this,arguments);};XMLHttpRequest.prototype.addEventListener&&XMLHttpRequest.prototype.addEventListener;var oldSend=XMLHttpRequest.prototype.send;XMLHttpRequest.prototype.send=function(){this.addEventListener('load',function(){try{remember(this.responseURL||this.__onniUrl,this.getResponseHeader('content-type'));}catch(e){}},{once:true});return oldSend.apply(this,arguments);};}" +
             "function bindVideo(v){" +
             "if(v.__onniBound)return;" +
             "v.__onniBound=true;" +
@@ -14318,7 +14179,7 @@ class MainActivity : AppCompatActivity() {
 
                     override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
                         request?.url?.toString()?.let { requestUrl ->
-                            OnniDownloader.sniff(requestUrl, request?.requestHeaders ?: emptyMap())
+                            VideoDetector.onRequest(tab.id, requestUrl, request.method ?: "GET", request.requestHeaders ?: emptyMap())
                             if (request?.isForMainFrame == false && storage.getSettings().adBlockerEnabled && AdShield.isAd(requestUrl)) {
                                 storage.incrementAdsBlocked()
                                 return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
@@ -14335,7 +14196,7 @@ class MainActivity : AppCompatActivity() {
                     }
 
                     override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                        OnniDownloader.resetSniffed()
+                        VideoDetector.clear(tab.id)
                         if (url != offlineFailedUrl) offlineFailedUrl = null
                         OfflineScreen.hide(b.root, wv)
                         if (url != null && url.startsWith("http") && OfflineScreen.hasNoNetwork(this@MainActivity)) {
@@ -17857,6 +17718,1308 @@ class PinkTopBarView @JvmOverloads constructor(
         android:strokeLineJoin="round"
         android:pathData="M9,12l2,2 4,-4" />
 </vector>
+''',
+    "app/src/main/java/com/onni/browser/DownloadSheet.kt": r'''package com.onni.browser
+
+import android.app.Activity
+import android.app.Dialog
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
+import android.os.Build
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import java.util.concurrent.atomic.AtomicBoolean
+
+internal object DownloadSheet {
+
+    fun show(
+        activity: Activity,
+        title: String,
+        options: List<OnniDownloader.Option>,
+        onPick: (OnniDownloader.Option) -> Unit
+    ) {
+        if (activity.isFinishing) return
+
+        val density = activity.resources.displayMetrics.density
+        val screenHeight = activity.resources.displayMetrics.heightPixels
+
+        val dialog = Dialog(activity)
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+
+        // Content Sheet container anchored to bottom with rounded top corners
+        val sheetRadius = 28f * density
+        val bgDrawable = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadii = floatArrayOf(
+                sheetRadius, sheetRadius,
+                sheetRadius, sheetRadius,
+                0f, 0f,
+                0f, 0f
+            )
+            setColor(Color.parseColor("#F2161822")) // Dark translucent background
+        }
+
+        val contentLayout = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = Gravity.BOTTOM
+            }
+            background = bgDrawable
+            setPadding(
+                (20 * density).toInt(),
+                (12 * density).toInt(),
+                (20 * density).toInt(),
+                (24 * density).toInt()
+            )
+            // Prevent clicks on the sheet from dismissing the dialog
+            setOnClickListener { }
+        }
+
+        // Root container: fills screen, catches outside clicks to dismiss
+        val rootLayout = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.BOTTOM
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            setOnClickListener {
+                dismissWithAnimation(dialog, contentLayout) {
+                    if (!activity.isFinishing) dialog.dismiss()
+                }
+            }
+        }
+
+        // 1. Small drag handle at the top center
+        val handleLayout = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = (12 * density).toInt()
+            }
+        }
+        val handleView = View(activity).apply {
+            val w = (36 * density).toInt()
+            val h = (4 * density).toInt()
+            layoutParams = LinearLayout.LayoutParams(w, h)
+            val handleDrawable = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 2f * density
+                setColor(Color.parseColor("#40FFFFFF"))
+            }
+            background = handleDrawable
+        }
+        handleLayout.addView(handleView)
+        contentLayout.addView(handleLayout)
+
+        // 2. Header 'Download video'
+        val headerText = TextView(activity).apply {
+            text = "Download video"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = (8 * density).toInt()
+            }
+        }
+        contentLayout.addView(headerText)
+
+        // 3. Page title on one line ellipsized
+        val titleText = TextView(activity).apply {
+            text = title
+            setTextColor(Color.parseColor("#B0B4C3"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = (4 * density).toInt()
+            }
+        }
+        contentLayout.addView(titleText)
+
+        // 4. Count text 'N found'
+        val count = options.size
+        val countText = TextView(activity).apply {
+            text = "$count found"
+            setTextColor(Color.parseColor("#8C90A0"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = (16 * density).toInt()
+            }
+        }
+        contentLayout.addView(countText)
+
+        // 5. Scrollable list of rows (max height 55% of screen)
+        val maxHeight = (screenHeight * 0.55).toInt()
+        val listContainer = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        val pickState = AtomicBoolean(false)
+        for (opt in options) {
+            listContainer.addView(createOptionRow(activity, opt, density) {
+                if (pickState.compareAndSet(false, true)) {
+                    dismissWithAnimation(dialog, contentLayout) {
+                        if (!activity.isFinishing) dialog.dismiss()
+                    }
+                    onPick(opt)
+                }
+            })
+        }
+
+        val scrollView = object : ScrollView(activity) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val constrainedHeightSpec = View.MeasureSpec.makeMeasureSpec(maxHeight, View.MeasureSpec.AT_MOST)
+                super.onMeasure(widthMeasureSpec, constrainedHeightSpec)
+            }
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = (16 * density).toInt()
+            }
+            isVerticalScrollBarEnabled = false
+            addView(listContainer)
+        }
+
+        val scrollViewWrapper = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            addView(scrollView)
+        }
+
+        contentLayout.addView(scrollViewWrapper)
+
+        // 6. Cancel text at the bottom
+        val cancelText = TextView(activity).apply {
+            text = "Cancel"
+            setTextColor(Color.parseColor("#8C90A0"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (4 * density).toInt()
+                bottomMargin = (8 * density).toInt()
+            }
+            setOnClickListener {
+                if (pickState.compareAndSet(false, true)) {
+                    dismissWithAnimation(dialog, contentLayout) {
+                        if (!activity.isFinishing) dialog.dismiss()
+                    }
+                }
+            }
+        }
+        contentLayout.addView(cancelText)
+
+        rootLayout.addView(contentLayout)
+        dialog.setContentView(rootLayout)
+
+        val window = dialog.window ?: return
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        window.setLayout(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT
+        )
+        window.setGravity(Gravity.BOTTOM)
+        window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        window.setDimAmount(0.6f)
+
+        // Slide-up entrance animation
+        contentLayout.translationY = screenHeight.toFloat()
+        contentLayout.animate()
+            .translationY(0f)
+            .setDuration(250)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+
+        try {
+            dialog.show()
+        } catch (e: Exception) {
+            // WindowManager bad token edge case protection
+        }
+    }
+
+    private fun createOptionRow(
+        activity: Activity,
+        option: OnniDownloader.Option,
+        density: Float,
+        onClick: () -> Unit
+    ): View {
+        val rowLayout = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = (10 * density).toInt()
+            }
+            val rowBg = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 14f * density
+                setColor(Color.parseColor("#1AFFFFFF"))
+            }
+            background = rowBg
+            setPadding(
+                (12 * density).toInt(),
+                (12 * density).toInt(),
+                (12 * density).toInt(),
+                (12 * density).toInt()
+            )
+            setOnClickListener { onClick() }
+        }
+
+        // Left: Pink (#FF4D7D) rounded badge with the label (e.g. '720p')
+        val badge = TextView(activity).apply {
+            text = option.label
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER
+            val badgeBg = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 8f * density
+                setColor(Color.parseColor("#FF4D7D"))
+            }
+            background = badgeBg
+            val w = (68 * density).toInt()
+            val h = (36 * density).toInt()
+            layoutParams = LinearLayout.LayoutParams(w, h).apply {
+                marginEnd = (12 * density).toInt()
+            }
+        }
+        rowLayout.addView(badge)
+
+        // Middle: white label 'Video' above detail text in light grey
+        val middleContainer = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1f
+            ).apply {
+                marginEnd = (12 * density).toInt()
+            }
+        }
+
+        val typeLabel = TextView(activity).apply {
+            text = "Video"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+        }
+        middleContainer.addView(typeLabel)
+
+        val detailLabel = TextView(activity).apply {
+            text = option.detail
+            setTextColor(Color.parseColor("#B0B4C3"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (2 * density).toInt()
+            }
+        }
+        middleContainer.addView(detailLabel)
+        rowLayout.addView(middleContainer)
+
+        // Right: round pink button with a white down-arrow text
+        val actionButton = TextView(activity).apply {
+            text = "↓"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER
+            val btnSize = (36 * density).toInt()
+            layoutParams = LinearLayout.LayoutParams(btnSize, btnSize)
+            
+            val btnBgNormal = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#FF4D7D"))
+            }
+            val btnBgPressed = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#E03E6C"))
+            }
+            
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                background = android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(Color.parseColor("#40FFFFFF")),
+                    btnBgNormal,
+                    null
+                )
+            } else {
+                background = StateListDrawable().apply {
+                    addState(intArrayOf(android.R.attr.state_pressed), btnBgPressed)
+                    addState(intArrayOf(), btnBgNormal)
+                }
+            }
+            
+            setOnClickListener { onClick() }
+        }
+        rowLayout.addView(actionButton)
+
+        return rowLayout
+    }
+
+    private fun dismissWithAnimation(dialog: Dialog, contentLayout: View, onEnd: () -> Unit) {
+        val screenHeight = dialog.context.resources.displayMetrics.heightPixels
+        contentLayout.animate()
+            .translationY(screenHeight.toFloat())
+            .setDuration(200)
+            .setInterpolator(DecelerateInterpolator())
+            .withEndAction {
+                onEnd()
+            }
+            .start()
+    }
+}
+''',
+    "app/src/main/java/com/onni/browser/HlsMuxer.kt": r'''package com.onni.browser
+
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMuxer
+import java.io.File
+import java.io.IOException
+import java.nio.ByteBuffer
+
+internal object HlsMuxer {
+
+    fun merge(video: File, audio: File, out: File) {
+        var videoExtractor: MediaExtractor? = null
+        var audioExtractor: MediaExtractor? = null
+        var muxer: MediaMuxer? = null
+
+        try {
+            videoExtractor = MediaExtractor().apply { setDataSource(video.absolutePath) }
+            audioExtractor = MediaExtractor().apply { setDataSource(audio.absolutePath) }
+
+            muxer = MediaMuxer(out.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+
+            val videoTrackIndex = selectTrack(videoExtractor, "video/")
+            val audioTrackIndex = selectTrack(audioExtractor, "audio/")
+
+            if (videoTrackIndex < 0 || audioTrackIndex < 0) {
+                throw IOException("Both a video track in the video file and an audio track in the audio file are required.")
+            }
+
+            var videoOutIndex = -1
+            var audioOutIndex = -1
+            var maxBufferSize = 4 * 1024 * 1024 // 4 MB default direct buffer
+
+            videoExtractor.selectTrack(videoTrackIndex)
+            val videoFormat = videoExtractor.getTrackFormat(videoTrackIndex)
+            videoOutIndex = muxer.addTrack(videoFormat)
+            if (videoFormat.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+                maxBufferSize = maxOf(maxBufferSize, videoFormat.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE))
+            }
+
+            audioExtractor.selectTrack(audioTrackIndex)
+            val audioFormat = audioExtractor.getTrackFormat(audioTrackIndex)
+            audioOutIndex = muxer.addTrack(audioFormat)
+            if (audioFormat.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+                maxBufferSize = maxOf(maxBufferSize, audioFormat.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE))
+            }
+
+            // Determine minimum start offset to keep A/V in sync and avoid negative timestamps
+            val videoFirstTime = getFirstSampleTime(videoExtractor)
+            val audioFirstTime = getFirstSampleTime(audioExtractor)
+            val startOffset = minOf(videoFirstTime, audioFirstTime)
+
+            muxer.start()
+
+            val buffer = ByteBuffer.allocateDirect(maxBufferSize)
+            val bufferInfo = android.media.MediaCodec.BufferInfo()
+
+            var isVideoDone = false
+            var isAudioDone = false
+
+            while (!isVideoDone || !isAudioDone) {
+                val videoTime = if (!isVideoDone) videoExtractor.sampleTime else Long.MAX_VALUE
+                val audioTime = if (!isAudioDone) audioExtractor.sampleTime else Long.MAX_VALUE
+
+                // Interleave samples by timestamp
+                if (!isVideoDone && (videoTime <= audioTime || isAudioDone)) {
+                    bufferInfo.offset = 0
+                    bufferInfo.size = videoExtractor.readSampleData(buffer, 0)
+                    if (bufferInfo.size < 0) {
+                        isVideoDone = true
+                    } else {
+                        bufferInfo.presentationTimeUs = maxOf(0L, videoExtractor.sampleTime - startOffset)
+                        bufferInfo.flags = translateFlags(videoExtractor.sampleFlags)
+                        muxer.writeSampleData(videoOutIndex, buffer, bufferInfo)
+                        videoExtractor.advance()
+                    }
+                } else if (!isAudioDone) {
+                    bufferInfo.offset = 0
+                    bufferInfo.size = audioExtractor.readSampleData(buffer, 0)
+                    if (bufferInfo.size < 0) {
+                        isAudioDone = true
+                    } else {
+                        bufferInfo.presentationTimeUs = maxOf(0L, audioExtractor.sampleTime - startOffset)
+                        bufferInfo.flags = translateFlags(audioExtractor.sampleFlags)
+                        muxer.writeSampleData(audioOutIndex, buffer, bufferInfo)
+                        audioExtractor.advance()
+                    }
+                }
+            }
+
+            muxer.stop()
+
+        } catch (e: Exception) {
+            if (out.exists()) {
+                out.delete()
+            }
+            throw if (e is IOException) e else IOException("Failed to merge HLS streams: ${e.message}", e)
+        } finally {
+            try {
+                videoExtractor?.release()
+            } catch (_: Exception) {}
+            try {
+                audioExtractor?.release()
+            } catch (_: Exception) {}
+            try {
+                muxer?.release()
+            } catch (_: Exception) {}
+        }
+    }
+
+    private fun selectTrack(extractor: MediaExtractor, mimePrefix: String): Int {
+        for (i in 0 until extractor.trackCount) {
+            val format = extractor.getTrackFormat(i)
+            val mime = format.getString(MediaFormat.KEY_MIME) ?: continue
+            if (mime.startsWith(mimePrefix, ignoreCase = true)) {
+                return i
+            }
+        }
+        return -1
+    }
+
+    private fun getFirstSampleTime(extractor: MediaExtractor): Long {
+        return if (extractor.sampleTime >= 0) extractor.sampleTime else 0L
+    }
+
+    private fun translateFlags(extractorFlags: Int): Int {
+        var flags = 0
+        if ((extractorFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
+            flags = flags or android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME
+        }
+        return flags
+    }
+}
+''',
+    "app/src/main/java/com/onni/browser/VideoDetector.kt": r'''package com.onni.browser
+
+import android.webkit.CookieManager
+import org.json.JSONArray
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Collections
+import java.util.LinkedHashMap
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.regex.Pattern
+
+internal object VideoDetector {
+
+    data class PageVideo(val url: String, val duration: Double, val height: Int, val playing: Boolean)
+    data class Result(val options: List<OnniDownloader.Option>, val protectedSeen: Boolean)
+
+    private const val MAX_STRONG = 100
+    private const val MAX_WEAK = 80
+    private val strongMap = ConcurrentHashMap<String, LinkedHashMap<String, Map<String, String>>>()
+    private val weakMap = ConcurrentHashMap<String, LinkedHashMap<String, Map<String, String>>>()
+
+    private val ignoredExtensions = setOf(
+        "ts", "m4s", "js", "css", "png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "ico",
+        "woff", "woff2", "ttf", "json", "html", "htm", "vtt", "srt", "aac", "mp3"
+    )
+    private val strongExtensions = setOf("mp4", "webm", "m4v", "mkv", "mov", "m3u8")
+
+    private val adRegex = Pattern.compile("(?i)(/vast|/vmap|/ads/|/adv/|preroll|midroll|adserver|ad-delivery)")
+
+    val PAGE_JS: String = """
+        (function() {
+            var set = new Set();
+            var list = [];
+            function add(u, d, h, p) {
+                if (!u || typeof u !== 'string') return;
+                if (u.indexOf('http') !== 0) return;
+                if (set.has(u)) return;
+                set.add(u);
+                list.push({u: u, d: Number(d) || 0, h: Number(h) || 0, p: !!p});
+            }
+            function scanEl(el) {
+                if (!el) return;
+                var src = el.currentSrc || el.src;
+                var d = el.duration;
+                var h = el.videoHeight || el.height || 0;
+                var p = !el.paused;
+                if (isNaN(d) || !isFinite(d)) d = 0;
+                if (src) add(src, d, h, p);
+                var sources = el.querySelectorAll('source');
+                for (var i = 0; i < sources.length; i++) {
+                    var s = sources[i].src;
+                    if (s) add(s, d, h, p);
+                }
+            }
+            var vids = document.querySelectorAll('video');
+            for (var i = 0; i < vids.length; i++) {
+                scanEl(vids[i]);
+            }
+            var anchors = document.querySelectorAll('a');
+            for (var i = 0; i < anchors.length; i++) {
+                var href = anchors[i].href;
+                if (href && /\.(mp4|webm|m3u8|mkv)(\?|#|$)/i.test(href)) {
+                    add(href, 0, 0, false);
+                }
+            }
+            try {
+                var res = performance.getEntriesByType('resource');
+                for (var i = 0; i < res.length; i++) {
+                    var name = res[i].name;
+                    if (name && /(m3u8|mp4|webm)/i.test(name)) {
+                        add(name, 0, 0, false);
+                    }
+                }
+            } catch (e) {}
+            try {
+                var iframes = document.querySelectorAll('iframe');
+                for (var i = 0; i < iframes.length; i++) {
+                    try {
+                        var idoc = iframes[i].contentDocument;
+                        if (idoc) {
+                            var ivids = idoc.querySelectorAll('video');
+                            for (var j = 0; j < ivids.length; j++) {
+                                scanEl(ivids[j]);
+                            }
+                        }
+                    } catch (e) {}
+                }
+            } catch (e) {}
+            return JSON.stringify(list);
+        })();
+    """.trimIndent()
+
+    private fun updateTabMap(mapTarget: ConcurrentHashMap<String, LinkedHashMap<String, Map<String, String>>>, tabId: String, url: String, headers: Map<String, String>, maxCap: Int) {
+        val inner = mapTarget.getOrPut(tabId) { LinkedHashMap() }
+        synchronized(inner) {
+            inner.remove(url)
+            inner[url] = headers
+            while (inner.size > maxCap) {
+                val iterator = inner.iterator()
+                if (iterator.hasNext()) {
+                    iterator.next()
+                    iterator.remove()
+                } else {
+                    break
+                }
+            }
+        }
+    }
+
+    private fun getTabSnapshot(mapTarget: ConcurrentHashMap<String, LinkedHashMap<String, Map<String, String>>>, tabId: String): Map<String, Map<String, String>> {
+        val inner = mapTarget[tabId] ?: return emptyMap()
+        synchronized(inner) {
+            return LinkedHashMap(inner)
+        }
+    }
+
+    private fun isValidUrl(url: String): Boolean {
+        if (!url.startsWith("http://") && !url.startsWith("https://")) return false
+        val host = try { URL(url).host.lowercase(Locale.ROOT) } catch (e: Exception) { "" }
+        if (host.contains("youtube.com") || host.contains("googlevideo")) return false
+
+        val path = try { URL(url).path.lowercase(Locale.ROOT) } catch (e: Exception) { url.lowercase(Locale.ROOT) }
+        val ext = path.substringAfterLast('.', "")
+        if (ignoredExtensions.contains(ext)) return false
+        return true
+    }
+
+    fun onRequest(tabId: String, url: String, method: String, headers: Map<String, String>) {
+        if (!method.equals("GET", ignoreCase = true)) return
+        if (!isValidUrl(url)) return
+
+        val path = try { URL(url).path.lowercase(Locale.ROOT) } catch (e: Exception) { url.lowercase(Locale.ROOT) }
+        val ext = path.substringAfterLast('.', "")
+
+        val lcUrl = url.lowercase(Locale.ROOT)
+        var isStrong = strongExtensions.contains(ext)
+        if (!isStrong) {
+            if (lcUrl.contains("m3u8") || lcUrl.contains("mime=video") || lcUrl.contains("video/mp4") || lcUrl.contains("/hls/")) {
+                isStrong = true
+            } else {
+                val accept = headers.entries.find { it.key.equals("Accept", ignoreCase = true) }?.value ?: ""
+                if (accept.startsWith("video/")) isStrong = true
+                else if (headers.keys.any { it.equals("Range", ignoreCase = true) }) isStrong = true
+            }
+        }
+
+        if (isStrong) {
+            updateTabMap(strongMap, tabId, url, headers, MAX_STRONG)
+        } else {
+            updateTabMap(weakMap, tabId, url, headers, MAX_WEAK)
+        }
+    }
+
+    fun clear(tabId: String) {
+        strongMap.remove(tabId)
+        weakMap.remove(tabId)
+    }
+
+    fun parsePage(jsResult: String?): List<PageVideo> {
+        if (jsResult.isNullOrEmpty()) return emptyList()
+        val list = mutableListOf<PageVideo>()
+        try {
+            val cleaned = if (jsResult.startsWith("\"") && jsResult.endsWith("\"")) {
+                org.json.JSONTokener(jsResult).nextValue() as? String ?: jsResult
+            } else jsResult
+            val arr = JSONArray(cleaned)
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                val u = obj.optString("u", "")
+                val d = obj.optDouble("d", 0.0)
+                val h = obj.optInt("h", 0)
+                val p = obj.optBoolean("p", false)
+                if (u.isNotEmpty() && isValidUrl(u)) {
+                    list.add(PageVideo(u, d, h, p))
+                }
+            }
+        } catch (e: Exception) {}
+        return list
+    }
+
+    fun analyze(tabId: String, page: List<PageVideo>, pageHeaders: Map<String, String>, isAd: (String) -> Boolean): Result {
+        val strongTab = getTabSnapshot(strongMap, tabId)
+        val weakTab = getTabSnapshot(weakMap, tabId)
+
+        val pageUrls = page.map { it.url }
+        val strongUrls = strongTab.keys.toList()
+
+        val candidates = (pageUrls + strongUrls).distinct().filter { url ->
+            if (isAd(url)) return@filter false
+            if (adRegex.matcher(url).find()) return@filter false
+            true
+        }
+
+        val sniffedHeadersMap = mutableMapOf<String, Map<String, String>>()
+        strongTab.forEach { (k, v) -> sniffedHeadersMap[k] = v }
+        weakTab.forEach { (k, v) -> sniffedHeadersMap.putIfAbsent(k, v) }
+
+        val pool = Executors.newFixedThreadPool(6)
+        val analyzedResults = java.util.Collections.synchronizedList(mutableListOf<AnalyzedItem>())
+        val masterKnownUrls = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+        val protectedSeenGlobal = AtomicBoolean(false)
+
+        for (url in candidates) {
+            pool.submit {
+                val sniffed = sniffedHeadersMap[url] ?: emptyMap()
+                val item = processUrl(url, sniffed, pageHeaders, isAd)
+                if (item != null) {
+                    if (item.protected) {
+                        protectedSeenGlobal.set(true)
+                    } else {
+                        if (item.isMaster) {
+                            item.masterChildUrls.forEach { masterKnownUrls.add(it) }
+                        }
+                        analyzedResults.add(item)
+                    }
+                }
+            }
+        }
+
+        pool.shutdown()
+        try {
+            pool.awaitTermination(20, TimeUnit.SECONDS)
+        } catch (e: Exception) {}
+        pool.shutdownNow()
+
+        var workingResults = analyzedResults.filter { !masterKnownUrls.contains(it.url) }
+
+        if (workingResults.isEmpty()) {
+            val weakCandidates = weakTab.keys.reversed().take(30).filter { url ->
+                !isAd(url) && !adRegex.matcher(url).find()
+            }
+            if (weakCandidates.isNotEmpty()) {
+                val weakPool = Executors.newFixedThreadPool(6)
+                val weakAnalyzed = java.util.Collections.synchronizedList(mutableListOf<AnalyzedItem>())
+                val weakMasterKnown = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+                for (url in weakCandidates) {
+                    weakPool.submit {
+                        val sniffed = weakTab[url] ?: emptyMap()
+                        val item = processUrl(url, sniffed, pageHeaders, isAd)
+                        if (item != null) {
+                            if (item.protected) {
+                                protectedSeenGlobal.set(true)
+                            } else {
+                                if (item.isMaster) {
+                                    item.masterChildUrls.forEach { weakMasterKnown.add(it) }
+                                }
+                                weakAnalyzed.add(item)
+                            }
+                        }
+                    }
+                }
+                weakPool.shutdown()
+                try {
+                    weakPool.awaitTermination(10, TimeUnit.SECONDS)
+                } catch (e: Exception) {}
+                weakPool.shutdownNow()
+
+                workingResults = weakAnalyzed.filter { !weakMasterKnown.contains(it.url) }
+            }
+        }
+
+        val pageVideoMap = page.associateBy { it.url }
+
+        val filteredOptions = mutableListOf<ParsedOption>()
+        for (res in workingResults) {
+            for (opt in res.options) {
+                val dur = if (opt.isHls) res.duration else {
+                    pageVideoMap[opt.url]?.duration ?: res.duration
+                }
+                val size = res.sizeBytes
+                val pageHeight = pageVideoMap[opt.url]?.height ?: 0
+                val height = if (!opt.isHls && pageHeight > 0) pageHeight else extractHeightFromUrl(opt.label)
+
+                val isProgressive = !opt.isHls
+                if (isProgressive) {
+                    if (size > 0 && size < 500 * 1024) continue
+                }
+                val named = if (opt.label == "MP4 video" && height > 0) opt.copy(label = "${height}p") else opt
+                filteredOptions.add(ParsedOption(named, dur, size, height, isProgressive))
+            }
+        }
+
+        val maxDuration = filteredOptions.maxOfOrNull { it.duration } ?: 0.0
+        val hasLargeProgressive = filteredOptions.any { it.isProgressive && it.sizeBytes >= 5L * 1024 * 1024 }
+
+        val finalOptList = mutableListOf<ParsedOption>()
+        for (fo in filteredOptions) {
+            if (maxDuration >= 90.0 && fo.duration > 0.0 && fo.duration < 60.0) continue
+            if (hasLargeProgressive && fo.isProgressive && fo.sizeBytes > 0L && fo.sizeBytes < 2L * 1024 * 1024) continue
+            finalOptList.add(fo)
+        }
+
+        val playingPageVideo = page.find { it.playing }
+        val playingUrl = playingPageVideo?.url
+        val playingDur = playingPageVideo?.duration ?: 0.0
+        val prioritizePlaying = playingUrl != null && (playingDur == 0.0 || playingDur >= 60.0)
+
+        val sorted = finalOptList.sortedWith(Comparator { a, b ->
+            val aIsPlaying = if (prioritizePlaying) (a.option.url == playingUrl || a.option.audioUrl == playingUrl) else false
+            val bIsPlaying = if (prioritizePlaying) (b.option.url == playingUrl || b.option.audioUrl == playingUrl) else false
+            if (aIsPlaying != bIsPlaying) return@Comparator if (aIsPlaying) -1 else 1
+
+            if (a.duration != b.duration) return@Comparator b.duration.compareTo(a.duration)
+            if (a.height != b.height) return@Comparator b.height.compareTo(a.height)
+            b.sizeBytes.compareTo(a.sizeBytes)
+        }).distinctBy { it.option.url }
+
+        val limited = sorted.take(30).map { it.toFinalOption() }
+        return Result(limited, protectedSeenGlobal.get())
+    }
+
+    private data class ParsedOption(
+        val option: OnniDownloader.Option,
+        val duration: Double,
+        val sizeBytes: Long,
+        val height: Int,
+        val isProgressive: Boolean
+    ) {
+        fun toFinalOption(): OnniDownloader.Option {
+            val detailParts = mutableListOf<String>()
+            if (duration > 0) {
+                detailParts.add(formatDuration(duration))
+            }
+            if (sizeBytes > 0) {
+                val mb = sizeBytes.toDouble() / (1024 * 1024)
+                val prefix = if (option.isHls) "~" else ""
+                detailParts.add(String.format(Locale.ROOT, "%s%.1f MB", prefix, mb))
+            }
+            if (option.isHls && option.detail.isNotEmpty()) detailParts.add(option.detail)
+            val fmt = if (option.isHls) "HLS" else {
+                val ext = option.url.substringAfterLast('.', "").uppercase(Locale.ROOT)
+                if (ext.length in 2..4) ext else "MP4"
+            }
+            detailParts.add(fmt)
+
+            val detailStr = detailParts.joinToString(" • ")
+            return option.copy(detail = detailStr)
+        }
+    }
+
+    private fun formatDuration(sec: Double): String {
+        val totalSec = sec.toLong()
+        val h = totalSec / 3600
+        val m = (totalSec % 3600) / 60
+        val s = totalSec % 60
+        return if (h > 0) {
+            String.format(Locale.ROOT, "%d:%02d:%02d", h, m, s)
+        } else {
+            String.format(Locale.ROOT, "%d:%02d", m, s)
+        }
+    }
+
+    private data class AnalyzedItem(
+        val url: String,
+        val options: List<OnniDownloader.Option>,
+        val duration: Double,
+        val sizeBytes: Long,
+        val protected: Boolean,
+        val isMaster: Boolean,
+        val masterChildUrls: List<String>
+    )
+
+    private fun processUrl(url: String, sniffedHeaders: Map<String, String>, pageHeaders: Map<String, String>, isAd: (String) -> Boolean): AnalyzedItem? {
+        val finalHeaders = buildHeaders(url, sniffedHeaders, pageHeaders)
+        val fetchResult = fetchWithRetries(url, finalHeaders, "GET", full = false) ?: return null
+
+        val code = fetchResult.code
+        val contentType = fetchResult.contentType
+        val contentRange = fetchResult.contentRange
+        val contentLength = fetchResult.contentLength
+        val bodyBytes = fetchResult.bodyBytes
+        val usedHeaders = fetchResult.headers
+
+        if (code !in 200..299 && code != 206) {
+            return null
+        }
+
+        val textHead = String(bodyBytes, 0, minOf(bodyBytes.size, 1024), Charsets.UTF_8)
+        val trimmedHead = textHead.trimStart()
+        if (trimmedHead.startsWith("#EXTM3U")) {
+            val fullFetch = if (trimmedHead.contains("#EXT-X-STREAM-INF") || trimmedHead.contains("#EXT-X-MEDIA") || trimmedHead.contains("#EXTINF")) {
+                fetchWithRetries(url, finalHeaders, "GET", full = true) ?: fetchResult
+            } else {
+                fetchResult
+            }
+            return parseHls(url, fullFetch.bodyBytes, usedHeaders)
+        }
+
+        val isProg = isProgressive(contentType, bodyBytes)
+        if (!isProg) return null
+
+        val size = parseSize(contentRange, contentLength, bodyBytes.size.toLong())
+        val height = extractHeightFromUrl(url)
+        val label = if (height > 0) "${height}p" else "MP4 video"
+
+        val opt = OnniDownloader.Option(
+            label = label,
+            url = url,
+            isHls = false,
+            headers = usedHeaders,
+            audioUrl = null,
+            fmp4 = false,
+            detail = ""
+        )
+
+        return AnalyzedItem(
+            url = url,
+            options = listOf(opt),
+            duration = 0.0,
+            sizeBytes = size,
+            protected = false,
+            isMaster = false,
+            masterChildUrls = emptyList()
+        )
+    }
+
+    private data class FetchResult(
+        val code: Int,
+        val contentType: String,
+        val contentRange: String,
+        val contentLength: Long,
+        val bodyBytes: ByteArray,
+        val headers: Map<String, String>
+    )
+
+    private fun fetchWithRetries(urlStr: String, initialHeaders: Map<String, String>, method: String, full: Boolean): FetchResult? {
+        val strategies = listOf(
+            initialHeaders,
+            initialHeaders.toMutableMap().apply {
+                val origin = try { URL(urlStr).let { "${it.protocol}://${it.authority}" } } catch (e: Exception) { "" }
+                if (origin.isNotEmpty()) put("Referer", origin)
+            },
+            initialHeaders.toMutableMap().apply { remove("Referer") }
+        )
+
+        for (hMap in strategies) {
+            val res = executeHttp(urlStr, hMap, method, full)
+            if (res != null && (res.code in 200..299 || res.code == 206)) {
+                return res
+            }
+        }
+        val resFirst = executeHttp(urlStr, initialHeaders, method, full)
+        if (resFirst != null) return resFirst
+        return null
+    }
+
+    private fun executeHttp(urlStr: String, headers: Map<String, String>, method: String, full: Boolean): FetchResult? {
+        return try {
+            val conn = URL(urlStr).openConnection() as HttpURLConnection
+            conn.requestMethod = method
+            conn.connectTimeout = 8000
+            conn.readTimeout = 8000
+            conn.instanceFollowRedirects = true
+
+            headers.forEach { (k, v) ->
+                if (!k.equals("Cookie", ignoreCase = true)) {
+                    conn.setRequestProperty(k, v)
+                }
+            }
+            if (!full) {
+                conn.setRequestProperty("Range", "bytes=0-1023")
+            }
+
+            val cookie = CookieManager.getInstance().getCookie(urlStr)
+            if (!cookie.isNullOrEmpty()) {
+                conn.setRequestProperty("Cookie", cookie)
+            }
+
+            conn.connect()
+            val code = conn.responseCode
+            val contentType = conn.contentType ?: ""
+            val contentRange = conn.getHeaderField("Content-Range") ?: ""
+            val contentLength = conn.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
+
+            val stream = try { conn.inputStream } catch (e: Exception) { conn.errorStream }
+            val bytes = mutableListOf<Byte>()
+            stream?.use {
+                val limit = if (full) 3 * 1024 * 1024 else 1024
+                val buf = cpBytes(8192)
+                var total = 0
+                var read = it.read(buf)
+                while (read != -1 && total < limit) {
+                    val toTake = if (total + read > limit) limit - total else read
+                    for (i in 0 until toTake) {
+                        bytes.add(buf[i])
+                    }
+                    total += toTake
+                    if (total >= limit) break
+                    read = it.read(buf)
+                }
+            }
+
+            val respHeaders = mutableMapOf<String, String>()
+            headers.forEach { (k, v) -> respHeaders[k] = v }
+            if (!cookie.isNullOrEmpty()) {
+                respHeaders["Cookie"] = cookie
+            }
+
+            FetchResult(code, contentType, contentRange, contentLength, bytes.toByteArray(), respHeaders)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun cpBytes(size: Int): ByteArray = ByteArray(size)
+
+    private fun buildHeaders(url: String, sniffed: Map<String, String>, pageHeaders: Map<String, String>): Map<String, String> {
+        val result = mutableMapOf<String, String>()
+        pageHeaders.forEach { (k, v) ->
+            if (!k.equals("Cookie", ignoreCase = true)) {
+                result[k] = v
+            }
+        }
+        sniffed.forEach { (k, v) ->
+            if (!k.equals("Range", ignoreCase = true) &&
+                !k.equals("Accept-Encoding", ignoreCase = true) &&
+                !k.keysMatchPrefix("If-", k)) {
+                val matchKey = result.keys.find { it.equals(k, ignoreCase = true) }
+                if (matchKey != null) result.remove(matchKey)
+                result[k] = v
+            }
+        }
+        val cookie = CookieManager.getInstance().getCookie(url)
+        if (!cookie.isNullOrEmpty()) {
+            result["Cookie"] = cookie
+        }
+        return result
+    }
+
+    private fun String.keysMatchPrefix(prefix: String, target: String): Boolean {
+        return target.startsWith(prefix, ignoreCase = true)
+    }
+
+    private fun isProgressive(contentType: String, bytes: ByteArray): Boolean {
+        val ct = contentType.lowercase(Locale.ROOT)
+        if (ct.startsWith("video/") && !ct.startsWith("video/mp2t")) return true
+        if (bytes.size >= 8) {
+            val ftyp = bytes[4] == 'f'.code.toByte() && bytes[5] == 't'.code.toByte() && bytes[6] == 'y'.code.toByte() && bytes[7] == 'p'.code.toByte()
+            if (ftyp) return true
+        }
+        if (bytes.size >= 4) {
+            val webm = bytes[0] == 0x1A.toByte() && bytes[1] == 0x45.toByte() && bytes[2] == 0xDF.toByte() && bytes[3] == 0xA3.toByte()
+            if (webm) return true
+        }
+        return false
+    }
+
+    private fun parseSize(contentRange: String, contentLength: Long, fallback: Long): Long {
+        if (contentRange.contains("/")) {
+            val totalStr = contentRange.substringAfterLast('/').trim()
+            val total = totalStr.toLongOrNull()
+            if (total != null && total > 0) return total
+        }
+        if (contentLength > 0) return contentLength
+        return fallback
+    }
+
+    private fun extractHeightFromUrl(url: String): Int {
+        val m = Pattern.compile("(\\d{3,4})p").matcher(url)
+        if (m.find()) {
+            return m.group(1)?.toIntOrNull() ?: 0
+        }
+        return 0
+    }
+
+    private fun parseHls(baseUrl: String, bodyBytes: ByteArray, headers: Map<String, String>): AnalyzedItem {
+        val textHead = String(bodyBytes, Charsets.UTF_8)
+        val isMaster = textHead.contains("#EXT-X-STREAM-INF") || textHead.contains("#EXT-X-MEDIA")
+        val childUrls = mutableListOf<String>()
+
+        if (isMaster) {
+            val lines = textHead.split("\n")
+            var currentStreamInf: String? = null
+            val variants = mutableListOf<HlsVariant>()
+            val audioTracks = mutableMapOf<String, MutableList<HlsAudioTrack>>()
+
+            for (rawLine in lines) {
+                val line = rawLine.trim()
+                if (line.startsWith("#EXT-X-STREAM-INF:")) {
+                    currentStreamInf = line.substring(18)
+                } else if (line.startsWith("#EXT-X-MEDIA:")) {
+                    val attrs = parseAttributes(line.substring(13))
+                    val type = attrs["TYPE"] ?: ""
+                    if (type.equals("AUDIO", ignoreCase = true)) {
+                        val groupId = attrs["GROUP-ID"] ?: ""
+                        val uri = attrs["URI"] ?: ""
+                        val defaultVal = attrs["DEFAULT"] ?: "NO"
+                        val name = attrs["NAME"] ?: ""
+                        if (groupId.isNotEmpty() && uri.isNotEmpty()) {
+                            val resolvedUri = resolveUrl(baseUrl, uri)
+                            childUrls.add(resolvedUri)
+                            audioTracks.getOrPut(groupId) { mutableListOf() }
+                                .add(HlsAudioTrack(resolvedUri, defaultVal.equals("YES", ignoreCase = true), name))
+                        }
+                    }
+                } else if (line.isNotEmpty() && !line.startsWith("#") && currentStreamInf != null) {
+                    val variantUrl = resolveUrl(baseUrl, line)
+                    childUrls.add(variantUrl)
+                    val attrs = parseAttributes(currentStreamInf)
+                    val bandwidth = attrs["BANDWIDTH"]?.toLongOrNull() ?: attrs["AVERAGE-BANDWIDTH"]?.toLongOrNull() ?: 0L
+                    val resolution = attrs["RESOLUTION"] ?: ""
+                    val audioGroup = attrs["AUDIO"] ?: ""
+
+                    var height = 0
+                    if (resolution.contains("x")) {
+                        height = resolution.substringAfter('x').toIntOrNull() ?: 0
+                    }
+                    if (height == 0) {
+                        height = extractHeightFromUrl(variantUrl)
+                    }
+
+                    variants.add(HlsVariant(variantUrl, bandwidth, height, audioGroup))
+                    currentStreamInf = null
+                }
+            }
+
+            if (variants.isEmpty()) {
+                return AnalyzedItem(baseUrl, emptyList(), 0.0, 0L, false, true, childUrls)
+            }
+
+            var variantDuration = 0.0
+            var variantFmp4 = false
+            var variantProtected = false
+
+            if (variants.isNotEmpty()) {
+                val firstVar = variants.first()
+                val mediaRes = fetchWithRetries(firstVar.url, headers, "GET", full = true)
+                if (mediaRes != null) {
+                    val mediaText = String(mediaRes.bodyBytes, Charsets.UTF_8)
+                    variantDuration = parseMediaPlaylistDuration(mediaText)
+                    variantFmp4 = mediaText.contains("#EXT-X-MAP")
+                    variantProtected = mediaText.contains("#EXT-X-KEY") && !mediaText.contains("#EXT-X-KEY:METHOD=NONE")
+                }
+            }
+
+            if (variantProtected) {
+                return AnalyzedItem(baseUrl, emptyList(), 0.0, 0L, true, true, childUrls)
+            }
+
+            val options = mutableListOf<OnniDownloader.Option>()
+            val sortedVariants = variants.sortedByDescending { it.bandwidth }
+
+            for (v in sortedVariants) {
+                val label = if (v.height > 0) "${v.height}p" else if (v.bandwidth > 0) "${v.bandwidth / 1000}kbps" else "HLS Video"
+                var audioUrl: String? = null
+                if (v.audioGroup.isNotEmpty()) {
+                    val tracks = audioTracks[v.audioGroup]
+                    if (!tracks.isNullOrEmpty()) {
+                        val defTrack = tracks.find { it.isDefault } ?: tracks.first()
+                        audioUrl = defTrack.url
+                    }
+                }
+
+                options.add(
+                    OnniDownloader.Option(
+                        label = label,
+                        url = v.url,
+                        isHls = true,
+                        headers = headers,
+                        audioUrl = audioUrl,
+                        fmp4 = variantFmp4,
+                        detail = if (v.bandwidth > 0 && variantDuration > 0) String.format(Locale.ROOT, "~%.0f MB", v.bandwidth * variantDuration / 8 / 1048576) else ""
+                    )
+                )
+            }
+
+            return AnalyzedItem(
+                url = baseUrl,
+                options = options,
+                duration = variantDuration,
+                sizeBytes = 0L,
+                protected = false,
+                isMaster = true,
+                masterChildUrls = childUrls
+            )
+
+        } else {
+            val mediaText = textHead
+            val duration = parseMediaPlaylistDuration(mediaText)
+            val fmp4 = mediaText.contains("#EXT-X-MAP")
+            val protected = mediaText.contains("#EXT-X-KEY") && !mediaText.contains("#EXT-X-KEY:METHOD=NONE")
+
+            if (protected) {
+                return AnalyzedItem(baseUrl, emptyList(), 0.0, 0L, true, false, emptyList())
+            }
+
+            val height = extractHeightFromUrl(baseUrl)
+            val label = if (height > 0) "${height}p" else "Auto quality"
+
+            val opt = OnniDownloader.Option(
+                label = label,
+                url = baseUrl,
+                isHls = true,
+                headers = headers,
+                audioUrl = null,
+                fmp4 = fmp4,
+                detail = ""
+            )
+
+            return AnalyzedItem(
+                url = baseUrl,
+                options = listOf(opt),
+                duration = duration,
+                sizeBytes = 0L,
+                protected = false,
+                isMaster = false,
+                masterChildUrls = emptyList()
+            )
+        }
+    }
+
+    private data class HlsVariant(val url: String, val bandwidth: Long, val height: Int, val audioGroup: String)
+    private data class HlsAudioTrack(val url: String, val isDefault: Boolean, val name: String)
+
+    private fun parseAttributes(attrStr: String): Map<String, String> {
+        val map = mutableMapOf<String, String>()
+        val sb = StringBuilder()
+        var inQuotes = false
+        var key: String? = null
+
+        var i = 0
+        while (i < attrStr.length) {
+            val c = attrStr[i]
+            if (c == '"') {
+                inQuotes = !inQuotes
+                sb.append(c)
+            } else if (c == '=' && !inQuotes) {
+                key = sb.toString().trim()
+                sb.setLength(0)
+            } else if (c == ',' && !inQuotes) {
+                if (key != null) {
+                    map[key] = sb.toString().trim().removeSurrounding("\"")
+                    key = null
+                }
+                sb.setLength(0)
+            } else {
+                sb.append(c)
+            }
+            i++
+        }
+        if (key != null) {
+            map[key] = sb.toString().trim().removeSurrounding("\"")
+        }
+        return map
+    }
+
+    private fun resolveUrl(baseUrl: String, relUrl: String): String {
+        return try {
+            URL(URL(baseUrl), relUrl).toString()
+        } catch (e: Exception) {
+            relUrl
+        }
+    }
+
+    private fun parseMediaPlaylistDuration(playlistText: String): Double {
+        var total = 0.0
+        val lines = playlistText.split("\n")
+        for (line in lines) {
+            val l = line.trim()
+            if (l.startsWith("#EXTINF:")) {
+                val durStr = l.substring(8).substringBefore(',').trim()
+                val d = durStr.toDoubleOrNull() ?: 0.0
+                total += d
+            }
+        }
+        return total
+    }
+}
 ''',
 }
 
