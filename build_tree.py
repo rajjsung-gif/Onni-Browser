@@ -7862,6 +7862,391 @@ internal object ScreenshotGallery {
 }
 ''',
 
+    "app/src/main/java/com/onni/browser/Sound3D.kt": r'''package com.onni.browser
+
+import android.content.Context
+import android.media.audiofx.BassBoost
+import android.media.audiofx.DynamicsProcessing
+import android.media.audiofx.Equalizer
+import android.media.audiofx.LoudnessEnhancer
+import android.media.audiofx.Virtualizer
+import android.os.Build
+import android.webkit.WebView
+
+data class Sound3dParams(
+    val preset: String = "Cinema",
+    val width: Int = 70,
+    val depth: Int = 50,
+    val room: Int = 35,
+    val reverb: Int = 20,
+    val surround: Int = 55,
+    val bass: Int = 55,
+    val subBass: Int = 40,
+    val voice: Int = 55,
+    val treble: Int = 50,
+    val loudness: Int = 30,
+    val balance: Int = 50,
+    val night: Boolean = false
+)
+
+internal object Sound3D {
+    private const val PREFS = "sound3d"
+    private var dp: DynamicsProcessing? = null
+    private var eq: Equalizer? = null
+    private var bassBoost: BassBoost? = null
+    private var virtualizer: Virtualizer? = null
+    private var enhancer: LoudnessEnhancer? = null
+
+    val presets: LinkedHashMap<String, Sound3dParams> = linkedMapOf(
+        "Cinema" to Sound3dParams("Cinema", 70, 50, 35, 20, 55, 55, 40, 55, 50, 30, 50, false),
+        "Music" to Sound3dParams("Music", 60, 40, 25, 15, 35, 55, 45, 50, 55, 20, 50, false),
+        "Concert Hall" to Sound3dParams("Concert Hall", 85, 70, 75, 55, 70, 50, 35, 45, 50, 25, 50, false),
+        "Dialogue" to Sound3dParams("Dialogue", 35, 25, 10, 5, 20, 35, 20, 80, 55, 35, 50, false),
+        "Gaming" to Sound3dParams("Gaming", 90, 80, 30, 15, 85, 60, 50, 60, 65, 30, 50, false),
+        "Bass Boost" to Sound3dParams("Bass Boost", 60, 45, 25, 15, 45, 85, 80, 45, 45, 35, 50, false),
+        "Headphones Wide" to Sound3dParams("Headphones Wide", 100, 75, 45, 25, 90, 50, 40, 55, 55, 25, 50, false),
+        "Night" to Sound3dParams("Night", 45, 30, 15, 10, 30, 35, 20, 65, 45, 45, 50, true)
+    )
+
+    fun load(context: Context): Sound3dParams {
+        val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val d = Sound3dParams()
+        fun i(k: String, def: Int) = sp.getInt(k, def).coerceIn(0, 100)
+        return Sound3dParams(
+            preset = sp.getString("preset", d.preset) ?: d.preset,
+            width = i("width", d.width), depth = i("depth", d.depth),
+            room = i("room", d.room), reverb = i("reverb", d.reverb),
+            surround = i("surround", d.surround), bass = i("bass", d.bass),
+            subBass = i("subBass", d.subBass), voice = i("voice", d.voice),
+            treble = i("treble", d.treble), loudness = i("loudness", d.loudness),
+            balance = i("balance", d.balance), night = sp.getBoolean("night", d.night)
+        )
+    }
+
+    fun save(context: Context, p: Sound3dParams) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("preset", p.preset).putInt("width", p.width).putInt("depth", p.depth)
+            .putInt("room", p.room).putInt("reverb", p.reverb).putInt("surround", p.surround)
+            .putInt("bass", p.bass).putInt("subBass", p.subBass).putInt("voice", p.voice)
+            .putInt("treble", p.treble).putInt("loudness", p.loudness).putInt("balance", p.balance)
+            .putBoolean("night", p.night).apply()
+    }
+
+    fun enable(webView: WebView, p: Sound3dParams) {
+        val js = buildApplyJs(p)
+        webView.evaluateJavascript(js) { raw ->
+            when (raw?.trim()?.trim('"')) {
+                "web" -> releaseNative()
+                "wait" -> releaseNative()
+                else -> applyNative(p)
+            }
+        }
+    }
+
+    fun update(webView: WebView, p: Sound3dParams) = enable(webView, p)
+
+    fun disable(webView: WebView) {
+        releaseNative()
+        val js = "(function(){var s=window.__onniS3D;if(!s||!s.ctx||!s.init)return;var t=s.ctx.currentTime;" +
+            "try{s.dry.gain.cancelScheduledValues(t);s.wet.gain.cancelScheduledValues(t);" +
+            "s.dry.gain.setValueAtTime(s.dry.gain.value,t);s.wet.gain.setValueAtTime(s.wet.gain.value,t);" +
+            "s.dry.gain.linearRampToValueAtTime(1.0,t+0.08);s.wet.gain.linearRampToValueAtTime(0.0,t+0.08);" +
+            "s.active=false;}catch(e){}})();"
+        webView.evaluateJavascript(js, null)
+    }
+
+    private fun buildApplyJs(p: Sound3dParams): String {
+        val w = (p.width / 100f).coerceIn(0f, 1f)
+        val dep = (p.depth / 100f).coerceIn(0f, 1f)
+        val room = (p.room / 100f).coerceIn(0f, 1f)
+        val rev = (p.reverb / 100f).coerceIn(0f, 1f)
+        val sur = (p.surround / 100f).coerceIn(0f, 1f)
+        val bassDb = (p.bass - 50) * 0.24f
+        val subDb = (p.subBass - 40) * 0.20f
+        val voiceDb = (p.voice - 50) * 0.20f
+        val trebDb = (p.treble - 50) * 0.22f
+        val makeup = 0.72f + (p.loudness / 100f) * 0.28f
+        val bal = ((p.balance - 50) / 50f).coerceIn(-1f, 1f)
+        val compThr = if (p.night) -26f else -10f
+        val compRatio = if (p.night) 10f else 6f
+        return """(function(){
+try{
+var v=window.__onniActiveVideo||document.querySelector('video');
+if(!v)return 'unsafe';
+var src=v.currentSrc||v.src||'';
+if(!src)return 'unsafe';
+var safe=false;
+if(src.indexOf('blob:')===0||src.indexOf('data:')===0){safe=true;}
+else{try{var u=new URL(src,location.href);if(u.origin===location.origin)safe=true;}catch(e){}}
+if(!safe)return 'unsafe';
+var s=window.__onniS3D;
+if(!s){s={srcs:new WeakMap(),room:-1,active:false};window.__onniS3D=s;}
+if(!s.ctx){var AC=window.AudioContext||window.webkitAudioContext;if(!AC)return 'unsafe';s.ctx=new AC();}
+var c=s.ctx;
+if(c.state!=='running'){try{c.resume();}catch(e){}return 'wait';}
+if(!s.init){
+s.in=c.createGain();s.dry=c.createGain();s.wet=c.createGain();
+s.in.channelCount=2;s.in.channelCountMode='explicit';
+s.dry.gain.value=1;s.wet.gain.value=0;
+s.in.connect(s.dry);s.dry.connect(c.destination);
+s.sp=c.createChannelSplitter(2);s.mg=c.createChannelMerger(2);
+s.midL=c.createGain();s.midR=c.createGain();s.midL.gain.value=0.5;s.midR.gain.value=0.5;
+s.sidL=c.createGain();s.sidR=c.createGain();s.sidL.gain.value=0.5;s.sidR.gain.value=-0.5;
+s.mid=c.createGain();s.sid=c.createGain();s.wSid=c.createGain();s.invSid=c.createGain();s.invSid.gain.value=-1;
+s.sub=c.createBiquadFilter();s.sub.type='lowshelf';s.sub.frequency.value=65;
+s.bass=c.createBiquadFilter();s.bass.type='lowshelf';s.bass.frequency.value=150;
+s.voice=c.createBiquadFilter();s.voice.type='peaking';s.voice.frequency.value=1800;s.voice.Q.value=1.0;
+s.treb=c.createBiquadFilter();s.treb.type='highshelf';s.treb.frequency.value=6800;
+s.in.connect(s.sp);
+s.sp.connect(s.midL,0);s.sp.connect(s.midR,1);s.midL.connect(s.mid);s.midR.connect(s.mid);
+s.sp.connect(s.sidL,0);s.sp.connect(s.sidR,1);s.sidL.connect(s.sid);s.sidR.connect(s.sid);
+s.mid.connect(s.sub);s.sub.connect(s.bass);s.bass.connect(s.voice);
+s.voice.connect(s.mg,0,0);s.voice.connect(s.mg,0,1);
+s.sid.connect(s.wSid);s.wSid.connect(s.mg,0,0);s.wSid.connect(s.invSid);s.invSid.connect(s.mg,0,1);
+s.mg.connect(s.treb);
+s.surMix=c.createGain();s.panSum=c.createGain();
+function mkP(x,y,z){var p=c.createPanner();p.panningModel='HRTF';p.distanceModel='inverse';p.positionX.value=x;p.positionY.value=y;p.positionZ.value=z;return p;}
+s.pFL=mkP(-0.9,0,-1);s.pFR=mkP(0.9,0,-1);s.pRL=mkP(-1.1,0,0.8);s.pRR=mkP(1.1,0,0.8);
+s.dL=c.createDelay(0.1);s.dR=c.createDelay(0.1);s.dL.delayTime.value=0.011;s.dR.delayTime.value=0.019;
+s.pInv=c.createGain();s.pInv.gain.value=-1;
+s.wSid.connect(s.pFL);s.wSid.connect(s.pInv);s.pInv.connect(s.pFR);
+s.wSid.connect(s.dL);s.dL.connect(s.pRL);s.pInv.connect(s.dR);s.dR.connect(s.pRR);
+s.pFL.connect(s.surMix);s.pFR.connect(s.surMix);s.pRL.connect(s.surMix);s.pRR.connect(s.surMix);
+s.treb.connect(s.panSum);s.surMix.connect(s.panSum);
+s.conv=c.createConvolver();s.revG=c.createGain();
+s.panSum.connect(s.conv);s.conv.connect(s.revG);
+s.mk=c.createGain();s.panSum.connect(s.mk);s.revG.connect(s.mk);
+s.bal=c.createStereoPanner();s.comp=c.createDynamicsCompressor();
+s.comp.knee.value=12;s.comp.attack.value=0.004;s.comp.release.value=0.14;
+s.mk.connect(s.bal);s.bal.connect(s.comp);s.comp.connect(s.wet);s.wet.connect(c.destination);
+s.init=true;}
+if(s.video!==v){
+if(s.curSrc){try{s.curSrc.disconnect();}catch(e){}}
+var ns=s.srcs.get(v);if(!ns){ns=c.createMediaElementSource(v);s.srcs.set(v,ns);}
+ns.connect(s.in);s.curSrc=ns;s.video=v;}
+var t=c.currentTime;
+s.sub.gain.setTargetAtTime($subDb,t,0.03);
+s.bass.gain.setTargetAtTime($bassDb,t,0.03);
+s.voice.gain.setTargetAtTime($voiceDb,t,0.03);
+s.treb.gain.setTargetAtTime($trebDb,t,0.03);
+s.wSid.gain.setTargetAtTime(0.25+${w}*1.25,t,0.03);
+s.surMix.gain.setTargetAtTime(${sur}*0.32,t,0.03);
+s.dL.delayTime.setTargetAtTime(0.007+${dep}*0.016,t,0.03);
+s.dR.delayTime.setTargetAtTime(0.012+${dep}*0.022,t,0.03);
+s.pRL.positionZ.setTargetAtTime(0.3+${dep}*1.2,t,0.04);
+s.pRR.positionZ.setTargetAtTime(0.3+${dep}*1.2,t,0.04);
+s.revG.gain.setTargetAtTime(${rev}*0.42,t,0.04);
+s.mk.gain.setTargetAtTime($makeup,t,0.03);
+s.bal.pan.setTargetAtTime($bal,t,0.03);
+s.comp.threshold.setTargetAtTime($compThr,t,0.03);
+s.comp.ratio.setTargetAtTime($compRatio,t,0.03);
+if(Math.abs(s.room-$room)>0.02){
+var dur=0.18+${room}*1.6,len=Math.max(64,Math.floor(c.sampleRate*dur)),buf=c.createBuffer(2,len,c.sampleRate);
+for(var ch=0;ch<2;ch++){var d=buf.getChannelData(ch);for(var i=0;i<len;i++){d[i]=(Math.random()*2-1)*Math.pow(1-i/len,2.6)*0.5;}}
+s.conv.buffer=buf;s.room=$room;}
+if(!s.active){
+s.dry.gain.cancelScheduledValues(t);s.wet.gain.cancelScheduledValues(t);
+s.dry.gain.setValueAtTime(s.dry.gain.value,t);s.wet.gain.setValueAtTime(s.wet.gain.value,t);
+s.dry.gain.linearRampToValueAtTime(0.0,t+0.08);s.wet.gain.linearRampToValueAtTime(1.0,t+0.08);
+s.active=true;}
+return 'web';
+}catch(e){return 'unsafe';}})();"""
+    }
+
+    private fun applyNative(p: Sound3dParams) {
+        if (Build.VERSION.SDK_INT >= 28) {
+            try {
+                val freqs = floatArrayOf(65f, 150f, 500f, 1800f, 6800f)
+                val gains = floatArrayOf(
+                    (p.subBass - 40) * 0.2f, (p.bass - 50) * 0.24f, 0f,
+                    (p.voice - 50) * 0.2f, (p.treble - 50) * 0.22f
+                )
+                val effect = dp ?: DynamicsProcessing(
+                    0, 0,
+                    DynamicsProcessing.Config.Builder(
+                        DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
+                        2, false, 0, false, 0, true, freqs.size, true
+                    ).build()
+                ).also { dp = it }
+                for (i in freqs.indices) {
+                    effect.setPostEqBandAllChannelsTo(i, DynamicsProcessing.EqBand(true, freqs[i], gains[i]))
+                }
+                val thr = if (p.night) -20f else -6f
+                val ratio = if (p.night) 8f else 4f
+                effect.setLimiterAllChannelsTo(
+                    DynamicsProcessing.Limiter(true, true, 0, 2f, 80f, ratio, thr, 0f)
+                )
+                effect.enabled = true
+            } catch (_: Throwable) {}
+        } else {
+            try {
+                val e = eq ?: Equalizer(0, 0).also { eq = it }
+                val range = e.bandLevelRange
+                val n = e.numberOfBands.toInt()
+                for (b in 0 until n) {
+                    val hz = e.getCenterFreq(b.toShort()) / 1000
+                    val db = when {
+                        hz < 100 -> (p.subBass - 40) * 0.2f
+                        hz < 300 -> (p.bass - 50) * 0.24f
+                        hz < 3500 -> (p.voice - 50) * 0.2f
+                        else -> (p.treble - 50) * 0.22f
+                    }
+                    val mb = (db * 100f).toInt().coerceIn(range[0].toInt(), range[1].toInt())
+                    e.setBandLevel(b.toShort(), mb.toShort())
+                }
+                e.enabled = true
+            } catch (_: Throwable) {}
+            try {
+                val bb = bassBoost ?: BassBoost(0, 0).also { bassBoost = it }
+                if (bb.strengthSupported) bb.setStrength((p.bass * 10).coerceIn(0, 1000).toShort())
+                bb.enabled = true
+            } catch (_: Throwable) {}
+        }
+        try {
+            val v = virtualizer ?: Virtualizer(0, 0).also { virtualizer = it }
+            if (v.strengthSupported) v.setStrength((p.width * 10).coerceIn(0, 1000).toShort())
+            v.enabled = true
+        } catch (_: Throwable) {}
+        try {
+            val le = enhancer ?: LoudnessEnhancer(0).also { enhancer = it }
+            le.setTargetGain(((p.loudness * 8) + if (p.night) 200 else 0).coerceIn(0, 1000))
+            le.enabled = true
+        } catch (_: Throwable) {}
+    }
+
+    private fun releaseNative() {
+        try { dp?.release() } catch (_: Throwable) {} ; dp = null
+        try { eq?.release() } catch (_: Throwable) {} ; eq = null
+        try { bassBoost?.release() } catch (_: Throwable) {} ; bassBoost = null
+        try { virtualizer?.release() } catch (_: Throwable) {} ; virtualizer = null
+        try { enhancer?.release() } catch (_: Throwable) {} ; enhancer = null
+    }
+}
+''',
+
+    "app/src/main/java/com/onni/browser/Sound3dDialog.kt": r'''package com.onni.browser
+
+import android.app.Dialog
+import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.Window
+import android.widget.Button
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.Switch
+import android.widget.TextView
+
+internal object Sound3dDialog {
+    private data class SliderRow(val bar: SeekBar, val valView: TextView, val get: (Sound3dParams) -> Int, val fmt: (Int) -> String)
+
+    fun show(context: Context, onChange: (Sound3dParams) -> Unit) {
+        val dm = context.resources.displayMetrics
+        fun dp(v: Int) = (v * dm.density).toInt()
+        fun bg(color: Int, radius: Int, stroke: Int = 0) = GradientDrawable().apply {
+            setColor(color); cornerRadius = dp(radius).toFloat()
+            if (stroke != 0) setStroke(dp(1), stroke)
+        }
+        val dialog = Dialog(context).apply {
+            requestWindowFeature(Window.FEATURE_NO_TITLE)
+            window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        }
+        var cur = Sound3D.load(context)
+        var syncing = false
+        val rows = ArrayList<SliderRow>()
+        val chips = LinkedHashMap<String, TextView>()
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = bg(Color.argb(232, 16, 20, 28), 20, Color.argb(70, 255, 255, 255))
+            setPadding(dp(18), dp(16), dp(18), dp(14))
+        }
+        val nightSwitch = Switch(context).apply {
+            text = "Night Mode"; setTextColor(Color.WHITE); setPadding(0, dp(8), 0, dp(8))
+        }
+        fun styleChips() = chips.forEach { (k, tv) ->
+            val sel = k == cur.preset
+            tv.background = bg(if (sel) Color.rgb(64, 156, 255) else Color.argb(50, 255, 255, 255), 16, if (sel) 0 else Color.argb(50, 255, 255, 255))
+            tv.setTextColor(if (sel) Color.WHITE else Color.argb(215, 225, 232, 242))
+        }
+        fun syncUi() {
+            syncing = true
+            rows.forEach { val v = it.get(cur).coerceIn(0, 100); it.bar.progress = v; it.valView.text = it.fmt(v) }
+            nightSwitch.isChecked = cur.night; styleChips(); syncing = false
+        }
+        fun commit(p: Sound3dParams) {
+            cur = p; Sound3D.save(context, p); onChange(p); styleChips()
+        }
+        root.addView(TextView(context).apply { text = "3D Sound"; textSize = 19f; setTextColor(Color.WHITE); setPadding(0, 0, 0, dp(10)) })
+        val chipRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        Sound3D.presets.forEach { (name, p) ->
+            val tv = TextView(context).apply {
+                text = name; textSize = 13f; setPadding(dp(14), dp(7), dp(14), dp(7))
+                setOnClickListener { commit(p.copy(preset = name)); syncUi() }
+            }
+            chips[name] = tv
+            chipRow.addView(tv, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { rightMargin = dp(8) })
+        }
+        root.addView(HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(chipRow) }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(10) })
+        val body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        val pct: (Int) -> String = { "$it%" }
+        val balFmt: (Int) -> String = { if (it == 50) "C" else if (it < 50) "L${50 - it}" else "R${it - 50}" }
+        val specs: List<Triple<String, Pair<(Sound3dParams) -> Int, (Sound3dParams, Int) -> Sound3dParams>, (Int) -> String>> = listOf(
+            Triple("3D Width", { p: Sound3dParams -> p.width } to { p, v -> p.copy(width = v) }, pct),
+            Triple("Depth", { p: Sound3dParams -> p.depth } to { p, v -> p.copy(depth = v) }, pct),
+            Triple("Room Size", { p: Sound3dParams -> p.room } to { p, v -> p.copy(room = v) }, pct),
+            Triple("Reverb", { p: Sound3dParams -> p.reverb } to { p, v -> p.copy(reverb = v) }, pct),
+            Triple("Surround", { p: Sound3dParams -> p.surround } to { p, v -> p.copy(surround = v) }, pct),
+            Triple("Bass", { p: Sound3dParams -> p.bass } to { p, v -> p.copy(bass = v) }, pct),
+            Triple("Sub Bass", { p: Sound3dParams -> p.subBass } to { p, v -> p.copy(subBass = v) }, pct),
+            Triple("Voice Clarity", { p: Sound3dParams -> p.voice } to { p, v -> p.copy(voice = v) }, pct),
+            Triple("Treble", { p: Sound3dParams -> p.treble } to { p, v -> p.copy(treble = v) }, pct),
+            Triple("Loudness", { p: Sound3dParams -> p.loudness } to { p, v -> p.copy(loudness = v) }, pct),
+            Triple("Balance", { p: Sound3dParams -> p.balance } to { p, v -> p.copy(balance = v) }, balFmt)
+        )
+        specs.forEach { (label, pair, fmt) ->
+            val hdr = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            hdr.addView(TextView(context).apply { text = label; textSize = 13f; setTextColor(Color.argb(230, 235, 240, 248)) }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            val vv = TextView(context).apply { textSize = 12f; setTextColor(Color.rgb(130, 195, 255)) }
+            hdr.addView(vv)
+            val bar = SeekBar(context).apply { max = 100 }
+            bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    vv.text = fmt(p); if (!syncing && fromUser) commit(pair.second(cur, p).copy(preset = "Custom"))
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+            rows += SliderRow(bar, vv, pair.first, fmt)
+            body.addView(hdr); body.addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(6) })
+        }
+        nightSwitch.setOnCheckedChangeListener { _, checked -> if (!syncing) commit(cur.copy(preset = "Custom", night = checked)) }
+        body.addView(nightSwitch)
+        root.addView(ScrollView(context).apply { addView(body) }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        val btns = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END; setPadding(0, dp(10), 0, 0) }
+        val defPreset = Sound3D.presets.entries.firstOrNull()
+        btns.addView(Button(context).apply {
+            text = "Reset"; isAllCaps = false; setTextColor(Color.WHITE); background = bg(Color.argb(55, 255, 255, 255), 10)
+            setOnClickListener { val p = defPreset?.let { it.value.copy(preset = it.key) } ?: cur; commit(p); syncUi() }
+        }, LinearLayout.LayoutParams(WRAP_CONTENT, dp(38)).apply { rightMargin = dp(10) })
+        btns.addView(Button(context).apply {
+            text = "Done"; isAllCaps = false; setTextColor(Color.WHITE); background = bg(Color.rgb(64, 156, 255), 10)
+            setOnClickListener { dialog.dismiss() }
+        }, LinearLayout.LayoutParams(WRAP_CONTENT, dp(38)))
+        root.addView(btns)
+        syncUi()
+        dialog.setContentView(root, LinearLayout.LayoutParams(MATCH_PARENT, (dm.heightPixels * 0.85f).toInt()))
+        dialog.show()
+        dialog.window?.setLayout((dm.widthPixels * 0.92f).toInt(), (dm.heightPixels * 0.85f).toInt())
+    }
+}
+''',
+
     "app/src/main/java/com/onni/browser/SplashActivity.kt": """/**
  * File: app/src/main/java/com/onni/browser/SplashActivity.kt
  * Project: Onni Browser (com.onni.browser)
@@ -9405,7 +9790,7 @@ class OnniVideoPlayerOverlay(
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 tvResetZoomValue.text = "${(zoomScale * 100f).roundToInt()}%"
-                tv3dSettingsMenuValue.text = "${storage.getSettings().spatial3dWidth}% ›"
+                tv3dSettingsMenuValue.text = "${Sound3D.load(activity).preset} ›"
                 updateNextSubtitleLabel()
                 menuBackdrop.setBackgroundColor(Color.TRANSPARENT)
                 menuBackdrop.elevation = 30f * density
@@ -9491,12 +9876,14 @@ class OnniVideoPlayerOverlay(
         tv3dSettingsMenuValue = addMenuRow(
             R.drawable.ic_player_audio3d,
             "3D Sound Settings",
-            "${storage.getSettings().spatial3dWidth}% ›"
+            "${Sound3D.load(activity).preset} ›"
         ) {
             menuBackdrop.visibility = View.GONE
-            sync3dPopupSlidersFromStorage()
-            sound3dBackdrop.visibility = View.VISIBLE
-            handler.removeCallbacks(hideControlsRunnable)
+            Sound3dDialog.show(activity) { params ->
+                tv3dSettingsMenuValue.text = "${params.preset} ›"
+                if (is3dSurroundOn) webView?.let { Sound3D.update(it, params) } else turn3dOn()
+            }
+            scheduleHideControls()
         }
         menuSheet.addDivider()
         tvMirrorValue = addMenuRow(R.drawable.ic_player_mirror, "Mirror / Flip Video", "OFF") { toggleMirrorVideo() }
@@ -10560,10 +10947,7 @@ class OnniVideoPlayerOverlay(
         tv3dBassLabel.text = "Bass Punch: $b%"
         tv3dSettingsMenuValue.text = "$w% ›"
 
-        is3dSurroundOn = true
-        tvAudio3dValue.text = "ON"
-        ensure3dDspCreated(resolveActiveAudioSessionId())
-        update3dDspParametersLive()
+        turn3dOn()
     }
 
     private fun expandLargestVideoOrIframeInWebView() {
@@ -10598,275 +10982,37 @@ class OnniVideoPlayerOverlay(
         safeEvalJs(js)
     }
 
-    private fun resolveActiveAudioSessionId(): Int {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            try {
-                val configs = audioManager?.activePlaybackConfigurations ?: emptyList()
-                for (cfg in configs) {
-                    val sid = try {
-                        cfg.javaClass.getMethod("getAudioSessionId").invoke(cfg) as? Int
-                    } catch (_: Exception) {
-                        null
-                    }
-                    if (sid != null && sid > 0) {
-                        return sid
-                    }
-                }
-            } catch (_: Exception) {
-            }
+    // re-applies while ON so a new or reloaded video picks the effect up
+    private val sound3dTicker = object : Runnable {
+        override fun run() {
+            if (isReleased || !is3dSurroundOn) return
+            webView?.let { Sound3D.update(it, Sound3D.load(activity)) }
+            handler.postDelayed(this, 1500L)
         }
-        return 0
+    }
+
+    private fun turn3dOn() {
+        is3dSurroundOn = true
+        tvAudio3dValue.text = "ON"
+        handler.removeCallbacks(sound3dTicker)
+        handler.post(sound3dTicker)
     }
 
     private fun toggle3dSurroundSound() {
-        is3dSurroundOn = !is3dSurroundOn
         if (is3dSurroundOn) {
-            ensure3dDspCreated(resolveActiveAudioSessionId())
-            update3dDspParametersLive()
-            Toast.makeText(activity, "3D Spatial Surround ON", Toast.LENGTH_SHORT).show()
-        } else {
             releaseAudioEffects()
-            disconnectSameOriginHaasWidener()
-            Toast.makeText(activity, "3D Spatial Surround OFF", Toast.LENGTH_SHORT).show()
+            tvAudio3dValue.text = "OFF"
+            Toast.makeText(activity, "3D Sound OFF", Toast.LENGTH_SHORT).show()
+        } else {
+            turn3dOn()
+            Toast.makeText(activity, "3D Sound ON", Toast.LENGTH_SHORT).show()
         }
-        tvAudio3dValue.text = if (is3dSurroundOn) "ON" else "OFF"
-    }
-
-    private fun ensure3dDspCreated(sessionId: Int) {
-        if (dspInitialized) return
-        dspInitialized = true
-
-        try {
-            virtualizer = Virtualizer(0, sessionId).apply {
-                try {
-                    if (!forceVirtualizationMode(Virtualizer.VIRTUALIZATION_MODE_BINAURAL)) {
-                        forceVirtualizationMode(Virtualizer.VIRTUALIZATION_MODE_AUTO)
-                    }
-                } catch (_: Exception) {
-                    try {
-                        forceVirtualizationMode(Virtualizer.VIRTUALIZATION_MODE_AUTO)
-                    } catch (_: Exception) {
-                    }
-                }
-                enabled = true
-            }
-        } catch (_: Exception) {
-        }
-
-        try {
-            presetReverb = PresetReverb(0, sessionId).apply {
-                preset = PresetReverb.PRESET_SMALLROOM
-                enabled = true
-            }
-        } catch (_: Exception) {
-        }
-
-        var createdDynamics = false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            try {
-                val config = DynamicsProcessing.Config.Builder(
-                    DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
-                    2,
-                    true, 10,
-                    true, 4,
-                    true, 10,
-                    true
-                ).build()
-
-                val dp = DynamicsProcessing(0, sessionId, config)
-                val limiter = DynamicsProcessing.Limiter(
-                    true, true, 0, 1f, 60f, 8f, -1.0f, 0.0f
-                )
-                dp.setLimiterAllChannelsTo(limiter)
-                dp.enabled = true
-                dynamicsProcessing = dp
-                createdDynamics = true
-            } catch (_: Exception) {
-                createdDynamics = false
-            }
-        }
-
-        if (!createdDynamics) {
-            try {
-                equalizer = Equalizer(0, sessionId).apply { enabled = true }
-            } catch (_: Exception) {
-            }
-            try {
-                bassBoost = BassBoost(0, sessionId).apply { enabled = true }
-            } catch (_: Exception) {
-            }
-        }
-
-        attachSafeSameOriginHaasWidener()
-    }
-
-    private fun update3dDspParametersLive() {
-        val s = storage.getSettings()
-        val widthNorm = (s.spatial3dWidth / 100f).coerceIn(0f, 1f)
-        val voiceNorm = (s.spatial3dVoiceClarity / 100f).coerceIn(0f, 1f)
-        val bassNorm = (s.spatial3dBass / 100f).coerceIn(0f, 1f)
-
-        try {
-            virtualizer?.setStrength((s.spatial3dWidth * 10).coerceIn(0, 1000).toShort())
-        } catch (_: Exception) {
-        }
-
-        try {
-            presetReverb?.preset = when {
-                s.spatial3dWidth < 25 -> PresetReverb.PRESET_NONE
-                s.spatial3dWidth < 70 -> PresetReverb.PRESET_SMALLROOM
-                else -> PresetReverb.PRESET_MEDIUMROOM
-            }
-        } catch (_: Exception) {
-        }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            dynamicsProcessing?.let { dp ->
-                try {
-                    val bandCutoffs = floatArrayOf(
-                        31f, 62f, 125f, 250f, 500f,
-                        1000f, 2000f, 4000f, 8000f, 16000f
-                    )
-                    val bandGainsDb = floatArrayOf(
-                        -4.0f + 13.0f * bassNorm,
-                        -3.0f + 11.5f * bassNorm,
-                        -2.0f + 7.0f * bassNorm,
-                        -2.0f,
-                        -1.5f,
-                        -3.0f + 10.0f * voiceNorm,
-                        -3.0f + 11.5f * voiceNorm,
-                        -2.0f + 9.5f * voiceNorm,
-                        0.0f + 8.0f * widthNorm,
-                        0.0f + 9.5f * widthNorm
-                    )
-                    val preEq = dp.getPreEqByChannelIndex(0)
-                    val postEq = dp.getPostEqByChannelIndex(0)
-                    for (i in bandCutoffs.indices) {
-                        preEq.getBand(i).apply {
-                            isEnabled = true
-                            cutoffFrequency = bandCutoffs[i]
-                            gain = bandGainsDb[i] * 0.45f
-                        }
-                        postEq.getBand(i).apply {
-                            isEnabled = true
-                            cutoffFrequency = bandCutoffs[i]
-                            gain = bandGainsDb[i] * 0.55f
-                        }
-                    }
-                    dp.setPreEqAllChannelsTo(preEq)
-                    dp.setPostEqAllChannelsTo(postEq)
-                } catch (_: Exception) {
-                }
-            }
-        }
-
-        equalizer?.let { eq ->
-            try {
-                val bands = eq.numberOfBands.toInt()
-                val minLevel = eq.bandLevelRange[0].toInt()
-                val maxLevel = eq.bandLevelRange[1].toInt()
-                for (b in 0 until bands) {
-                    val ratio = if (bands > 1) b.toFloat() / (bands - 1) else 0.5f
-                    val targetMb = when {
-                        ratio <= 0.22f -> (minLevel + (maxLevel - minLevel) * bassNorm).roundToInt()
-                        ratio <= 0.42f -> (minLevel * 0.25f).roundToInt()
-                        ratio <= 0.72f -> (minLevel + (maxLevel - minLevel) * voiceNorm).roundToInt()
-                        else -> (maxLevel * widthNorm).roundToInt()
-                    }.coerceIn(minLevel, maxLevel)
-                    eq.setBandLevel(b.toShort(), targetMb.toShort())
-                }
-            } catch (_: Exception) {
-            }
-        }
-        try {
-            bassBoost?.setStrength((s.spatial3dBass * 10).coerceIn(0, 1000).toShort())
-        } catch (_: Exception) {
-        }
-
-        val haasDelaySec = 0.004 + (s.spatial3dWidth / 100.0) * 0.022
-        val bassGainDb = (s.spatial3dBass - 50) * 0.26
-        val voiceGainDb = (s.spatial3dVoiceClarity - 50) * 0.24
-        val js = "(function(){" +
-            "try{" +
-            "if(window.__onniDryGain)window.__onniDryGain.gain.value=0;" +
-            "if(window.__onniWetGain)window.__onniWetGain.gain.value=1;" +
-            "if(window.__onniHaasDelay)window.__onniHaasDelay.delayTime.value=$haasDelaySec;" +
-            "if(window.__onniBassFilter)window.__onniBassFilter.gain.value=$bassGainDb;" +
-            "if(window.__onniVoiceFilter)window.__onniVoiceFilter.gain.value=$voiceGainDb;" +
-            "}catch(e){}" +
-            "})();"
-        safeEvalJs(js)
-    }
-
-    private fun attachSafeSameOriginHaasWidener() {
-        val s = storage.getSettings()
-        val haasDelaySec = 0.004 + (s.spatial3dWidth / 100.0) * 0.022
-        val bassGainDb = (s.spatial3dBass - 50) * 0.26
-        val voiceGainDb = (s.spatial3dVoiceClarity - 50) * 0.24
-        val js = "(function(){" +
-            "try{" +
-            "var v=window.__onniActiveVideo||document.querySelector('video');" +
-            "if(!v)return;" +
-            "if(v.__onniHaasAttached){" +
-            "if(window.__onniDryGain)window.__onniDryGain.gain.value=0;" +
-            "if(window.__onniWetGain)window.__onniWetGain.gain.value=1;" +
-            "if(window.__onniHaasDelay)window.__onniHaasDelay.delayTime.value=$haasDelaySec;" +
-            "if(window.__onniBassFilter)window.__onniBassFilter.gain.value=$bassGainDb;" +
-            "if(window.__onniVoiceFilter)window.__onniVoiceFilter.gain.value=$voiceGainDb;" +
-            "return;" +
-            "}" +
-            "var AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;" +
-            "var ctx=window.__onniAudioCtx||new AC();" +
-            "window.__onniAudioCtx=ctx;" +
-            "var src=ctx.createMediaElementSource(v);" +
-            "var bassFilter=ctx.createBiquadFilter();bassFilter.type='lowshelf';bassFilter.frequency.value=110;bassFilter.gain.value=$bassGainDb;" +
-            "var voiceFilter=ctx.createBiquadFilter();voiceFilter.type='peaking';voiceFilter.frequency.value=2200;voiceFilter.Q.value=1.1;voiceFilter.gain.value=$voiceGainDb;" +
-            "var dryGain=ctx.createGain();dryGain.gain.value=0;" +
-            "var wetGain=ctx.createGain();wetGain.gain.value=1;" +
-            "var split=ctx.createChannelSplitter(2);" +
-            "var merge=ctx.createChannelMerger(2);" +
-            "var delay=ctx.createDelay(0.05);delay.delayTime.value=$haasDelaySec;" +
-            "window.__onniDryGain=dryGain;" +
-            "window.__onniWetGain=wetGain;" +
-            "window.__onniHaasDelay=delay;" +
-            "window.__onniBassFilter=bassFilter;" +
-            "window.__onniVoiceFilter=voiceFilter;" +
-            "src.connect(dryGain);dryGain.connect(ctx.destination);" +
-            "src.connect(bassFilter);bassFilter.connect(voiceFilter);voiceFilter.connect(split);" +
-            "split.connect(merge,0,0);" +
-            "split.connect(delay,1);delay.connect(merge,0,1);" +
-            "merge.connect(wetGain);wetGain.connect(ctx.destination);" +
-            "v.__onniHaasAttached=true;" +
-            "if(ctx.state==='suspended'&&ctx.resume){try{ctx.resume();}catch(e){}}" +
-            "}catch(e){}" +
-            "})();"
-        safeEvalJs(js)
-    }
-
-    private fun disconnectSameOriginHaasWidener() {
-        val js = "(function(){" +
-            "try{" +
-            "if(window.__onniWetGain)window.__onniWetGain.gain.value=0;" +
-            "if(window.__onniDryGain)window.__onniDryGain.gain.value=1;" +
-            "}catch(e){}" +
-            "})();"
-        safeEvalJs(js)
     }
 
     private fun releaseAudioEffects() {
-        dspInitialized = false
-        try { virtualizer?.enabled = false; virtualizer?.release() } catch (_: Exception) {}
-        try { presetReverb?.enabled = false; presetReverb?.release() } catch (_: Exception) {}
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            try { dynamicsProcessing?.enabled = false; dynamicsProcessing?.release() } catch (_: Exception) {}
-        }
-        try { equalizer?.enabled = false; equalizer?.release() } catch (_: Exception) {}
-        try { bassBoost?.enabled = false; bassBoost?.release() } catch (_: Exception) {}
-        virtualizer = null
-        presetReverb = null
-        dynamicsProcessing = null
-        equalizer = null
-        bassBoost = null
+        is3dSurroundOn = false
+        handler.removeCallbacks(sound3dTicker)
+        webView?.let { Sound3D.disable(it) }
     }
 
     private fun currentVideoFingerprint(): String {
@@ -12043,7 +12189,6 @@ function isolate(doc) {
         clearFrameCache()
         destroyHiddenSubtitleWebView()
         releaseAudioEffects()
-        disconnectSameOriginHaasWidener()
         if (videoContainerView == null) {
             restoreExpandedIframeInWebView()
         }
@@ -12601,8 +12746,8 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun update3dSoundSummary() {
-        val s = storage.getSettings()
-        binding.tv3dSoundSummary.text = "Width ${s.spatial3dWidth}% • Voice ${s.spatial3dVoiceClarity}% • Bass ${s.spatial3dBass}%"
+        val p = Sound3D.load(this)
+        binding.tv3dSoundSummary.text = "${p.preset} • Width ${p.width}% • Bass ${p.bass}%"
     }
 
     private fun applyBentoCardsAndAnimate() {
@@ -12645,133 +12790,7 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun show3dSoundSettingsDialog() {
-        val current = storage.getSettings()
-        var widthVal = current.spatial3dWidth.coerceIn(0, 100)
-        var voiceVal = current.spatial3dVoiceClarity.coerceIn(0, 100)
-        var bassVal = current.spatial3dBass.coerceIn(0, 100)
-        val density = resources.displayMetrics.density
-
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding((20 * density).toInt(), (16 * density).toInt(), (20 * density).toInt(), (8 * density).toInt())
-        }
-
-        val widthLabel = TextView(this).apply {
-            text = "3D Spatial Width: $widthVal%"
-            setTextColor(Color.parseColor("#F5F7FA"))
-            textSize = 14f
-        }
-        val voiceLabel = TextView(this).apply {
-            text = "Voice Clarity: $voiceVal%"
-            setTextColor(Color.parseColor("#F5F7FA"))
-            textSize = 14f
-            setPadding(0, (10 * density).toInt(), 0, 0)
-        }
-        val bassLabel = TextView(this).apply {
-            text = "Cinema Bass: $bassVal%"
-            setTextColor(Color.parseColor("#F5F7FA"))
-            textSize = 14f
-            setPadding(0, (10 * density).toInt(), 0, 0)
-        }
-
-        val seekWidth = SeekBar(this).apply {
-            max = 100
-            progress = widthVal
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
-                    widthVal = p
-                    widthLabel.text = "3D Spatial Width: $p%"
-                }
-                override fun onStartTrackingTouch(s: SeekBar?) {}
-                override fun onStopTrackingTouch(s: SeekBar?) {}
-            })
-        }
-        val seekVoice = SeekBar(this).apply {
-            max = 100
-            progress = voiceVal
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
-                    voiceVal = p
-                    voiceLabel.text = "Voice Clarity: $p%"
-                }
-                override fun onStartTrackingTouch(s: SeekBar?) {}
-                override fun onStopTrackingTouch(s: SeekBar?) {}
-            })
-        }
-        val seekBass = SeekBar(this).apply {
-            max = 100
-            progress = bassVal
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
-                    bassVal = p
-                    bassLabel.text = "Cinema Bass: $p%"
-                }
-                override fun onStartTrackingTouch(s: SeekBar?) {}
-                override fun onStopTrackingTouch(s: SeekBar?) {}
-            })
-        }
-
-        val presetRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = (14 * density).toInt()
-            }
-        }
-        fun addPresetChip(label: String, w: Int, v: Int, b: Int) {
-            presetRow.addView(TextView(this).apply {
-                text = label
-                textSize = 12f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER
-                setPadding((6 * density).toInt(), (9 * density).toInt(), (6 * density).toInt(), (9 * density).toInt())
-                background = GradientDrawable().apply {
-                    cornerRadius = 16f * density
-                    setColor(Color.parseColor("#334DD0E1"))
-                    setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor("#804DD0E1"))
-                }
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    setMargins((3 * density).toInt(), 0, (3 * density).toInt(), 0)
-                }
-                setOnClickListener {
-                    widthVal = w; voiceVal = v; bassVal = b
-                    seekWidth.progress = w
-                    seekVoice.progress = v
-                    seekBass.progress = b
-                    widthLabel.text = "3D Spatial Width: $w%"
-                    voiceLabel.text = "Voice Clarity: $v%"
-                    bassLabel.text = "Cinema Bass: $b%"
-                }
-            })
-        }
-        addPresetChip("Cinema", 85, 65, 80)
-        addPresetChip("Voice Focus", 55, 95, 35)
-        addPresetChip("360° Spatial", 100, 70, 75)
-
-        container.addView(presetRow)
-        container.addView(widthLabel)
-        container.addView(seekWidth)
-        container.addView(voiceLabel)
-        container.addView(seekVoice)
-        container.addView(bassLabel)
-        container.addView(seekBass)
-
-        MaterialAlertDialogBuilder(this)
-            .setTitle("3D Sound Settings")
-            .setView(container)
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Save") { _, _ ->
-                storage.saveSettings(
-                    storage.getSettings().copy(
-                        spatial3dWidth = widthVal,
-                        spatial3dVoiceClarity = voiceVal,
-                        spatial3dBass = bassVal
-                    )
-                )
-                update3dSoundSummary()
-                Toast.makeText(this, "3D Sound settings saved", Toast.LENGTH_SHORT).show()
-            }
-            .create().also { MenuGlass.showDialog(this, it) }
+        Sound3dDialog.show(this) { update3dSoundSummary() }
     }
 
     private fun showSubtitleStyleDialog() {
