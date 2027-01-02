@@ -7103,9 +7103,12 @@ internal object AdShield {
         return "(function(){if(window.__onniCln)return;window.__onniCln=1;var d=document,css=\"$css\";function st(){if(!css||d.getElementById('__onniCss'))return;var e=d.createElement('style');e.id='__onniCss';e.textContent=css;(d.head||d.documentElement).appendChild(e);}var rx=/^(reject all|reject|decline all|decline|deny all|deny|necessary only|only necessary|essential only|only essential|manage.*reject|continue without accepting|do not accept)/i;function act(){st();if($doCookies){var bs=d.querySelectorAll('button,[role=button],a');for(var i=0;i<bs.length;i++){var b=bs[i],t=(b.innerText||b.getAttribute('aria-label')||'').trim();if(t.length>0&&t.length<40&&rx.test(t)&&!b.__onniClk){b.__onniClk=1;try{b.click();}catch(e){}}}var h=d.documentElement,bd=d.body;if(h&&/hidden|clip/.test(getComputedStyle(h).overflowY))h.style.setProperty('overflow','auto','important');if(bd&&/hidden|clip/.test(getComputedStyle(bd).overflowY))bd.style.setProperty('overflow','auto','important');if(bd&&bd.classList)bd.classList.remove('modal-open','no-scroll','overflow-hidden','cookie-open');}if($doAds&&location.hostname.indexOf('youtube.com')>=0){var sk=d.querySelector('.ytp-ad-skip-button,.ytp-skip-ad-button,.ytp-ad-skip-button-modern');if(sk)try{sk.click();}catch(e){}var m=d.querySelector('.html5-video-player.ad-showing video');if(m&&isFinite(m.duration)&&m.duration>0)try{m.currentTime=m.duration;}catch(e){}}}act();var tm=0;new MutationObserver(function(){if(tm)return;tm=setTimeout(function(){tm=0;act();},450);}).observe(d.documentElement,{childList:true,subtree:true});})();"
     }
 
+    private val guarded = java.util.Collections.newSetFromMap(java.util.WeakHashMap<WebView, Boolean>())
+
     fun installPopupGuard(webView: WebView) {
+        if (!guarded.add(webView)) return
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
-        val js = "(function(){if(window.__onniPop)return;window.__onniPop=1;var lt=0,orig=window.open;document.addEventListener('click',function(e){if(e.isTrusted)lt=Date.now();},true);var ok=/(^|\\.)(accounts\\.google\\.com|google\\.com|appleid\\.apple\\.com|facebook\\.com|fb\\.com|login\\.microsoftonline\\.com)$/i;var bad=/(doubleclick|popads|popcash|propellerads|exoclick|adsterra|monetag|clickadu|adcash|juicyads|trafficjunky|hilltopads|taboola|outbrain)/i;window.open=function(u,n,f){try{var s=String(u||'');if(!s||s==='about:blank')return null;var p=new URL(s,location.href),h=p.hostname.toLowerCase();if(ok.test(h))return orig.apply(this,arguments);if(bad.test(h))return null;if((Date.now()-lt)>=1200)return null;var same=h===location.hostname.toLowerCase()||h.endsWith('.'+location.hostname.toLowerCase());if(!same)return null;}catch(e){return null;}return orig.apply(this,arguments);};})();"
+        val js = "(function(){if(window.__onniPop)return;window.__onniPop=1;var lt=0,orig=window.open;document.addEventListener('click',function(e){if(e.isTrusted)lt=Date.now();},true);var ok=/(^|\\.)(accounts\\.google\\.com|google\\.com|appleid\\.apple\\.com|facebook\\.com|fb\\.com|login\\.microsoftonline\\.com)$/i;var bad=/(doubleclick|popads|popcash|propellerads|exoclick|adsterra|monetag|clickadu|adcash|juicyads|trafficjunky|hilltopads|taboola|outbrain)/i;window.open=function(u,n,f){try{var s=String(u||'');if(!s||s==='about:blank')return (Date.now()-lt)<1200?orig.apply(this,arguments):null;var p=new URL(s,location.href),h=p.hostname.toLowerCase();if(ok.test(h))return orig.apply(this,arguments);if(bad.test(h))return null;if((Date.now()-lt)>=1200)return null;}catch(e){return null;}return orig.apply(this,arguments);};})();"
         try { WebViewCompat.addDocumentStartJavaScript(webView, js, setOf("*")) } catch (_: Throwable) {}
     }
 }
@@ -8409,7 +8412,10 @@ if(window.parent&&window.parent!==window){try{window.parent.postMessage({__onni3
 })();
 """.trimIndent()
 
+    private val installed = java.util.Collections.newSetFromMap(java.util.WeakHashMap<WebView, Boolean>())
+
     fun install(webView: WebView) {
+        if (!installed.add(webView)) return
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                 WebViewCompat.addDocumentStartJavaScript(webView, AGENT, setOf("*"))
@@ -14059,6 +14065,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingImageSearch: ByteArray? = null
     private var pendingImageTabId: String? = null
     private val pendingNavigation = mutableSetOf<String>()
+    private val forceLoad = mutableSetOf<String>()
 
     private val imageSearchLauncher = registerForActivityResult(
         ActivityResultContracts.GetContent()
@@ -15236,7 +15243,9 @@ class MainActivity : AppCompatActivity() {
     fun loadUrlInCurrentTab(url: String) {
         val tab = currentTab()
         if (tab != null) {
-            if (webViewCache[tab.id]?.url != url) pendingNavigation.add(tab.id)
+            // an address the user asks for is always loaded, even if the page view still reports it (blank page)
+            pendingNavigation.add(tab.id)
+            forceLoad.add(tab.id)
             tab.url = url
             tab.lastVisitedUrl = url
             tab.isStartPage = false
@@ -15699,7 +15708,7 @@ class MainActivity : AppCompatActivity() {
                 b.swipeRefreshLayout.setProgressBackgroundColorSchemeColor(Color.parseColor("#E6181B24"))
 
                 val wv = b.webView
-                wv.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                wv.setLayerType(View.LAYER_TYPE_NONE, null)
                 webViewCache[tab.id] = wv
                 val currentSettings = storage.getSettings()
                 CookieManager.getInstance().setAcceptCookie(true)
@@ -15903,49 +15912,34 @@ class MainActivity : AppCompatActivity() {
                             return false
                         }
                         val s = storage.getSettings()
-                        val href = view?.hitTestResult?.extra ?: ""
-                        if (s.popupBlockerEnabled && href.isNotBlank() && AdShield.isAd(href)) {
+                        if (s.popupBlockerEnabled && !isUserGesture && !s.askBeforeNewTab) {
                             storage.incrementPopupsBlocked()
                             return false
                         }
-                        if (s.popupBlockerEnabled && s.askBeforeNewTab) {
-                            DialogsAndScreens.showPopupPermissionDialog(
-                                this@MainActivity,
-                                onAllow = {
-                                    if (href.isNotBlank()) {
-                                        createNewTab(href, isPrivate = isPrivateMode, switchTo = true)
-                                    } else {
-                                        val transport = resultMsg?.obj as? WebView.WebViewTransport
-                                        val temp = WebView(this@MainActivity)
-                                        temp.webViewClient = object : WebViewClient() {
-                                            override fun shouldOverrideUrlLoading(v: WebView?, req: WebResourceRequest?): Boolean {
-                                                req?.url?.toString()?.let { targetUrl ->
-                                                    createNewTab(targetUrl, isPrivate = isPrivateMode, switchTo = true)
-                                                }
-                                                temp.destroy()
-                                                return true
-                                            }
-                                        }
-                                        transport?.webView = temp
-                                        resultMsg?.sendToTarget()
-                                    }
-                                },
-                                onBlock = {
-                                    storage.incrementPopupsBlocked()
-                                    Toast.makeText(this@MainActivity, "Pop-up tab blocked", Toast.LENGTH_SHORT).show()
-                                }
-                            )
-                            return true
+                        // The touched element may be a picture, so take the address from the new window itself
+                        val hit = view?.hitTestResult
+                        val tappedLink = if (hit?.type == WebView.HitTestResult.SRC_ANCHOR_TYPE) hit.extra else null
+                        val pageUrl = view?.url
+                        return LinkHelper.openPopup(this@MainActivity, resultMsg) { target ->
+                            val open = { createNewTab(target, isPrivate = isPrivateMode, switchTo = true) }
+                            val blocked = {
+                                storage.incrementPopupsBlocked()
+                                Toast.makeText(this@MainActivity, "Pop-up tab blocked", Toast.LENGTH_SHORT).show()
+                            }
+                            if (s.popupBlockerEnabled && AdShield.isAd(target)) {
+                                blocked()
+                            } else if (s.popupBlockerEnabled && (s.askBeforeNewTab ||
+                                    (target != tappedLink && !LinkHelper.sameSite(target, pageUrl)))
+                            ) {
+                                DialogsAndScreens.showPopupPermissionDialog(
+                                    this@MainActivity,
+                                    onAllow = { open() },
+                                    onBlock = { blocked() }
+                                )
+                            } else {
+                                open()
+                            }
                         }
-                        if (s.popupBlockerEnabled && !isUserGesture) {
-                            storage.incrementPopupsBlocked()
-                            return false
-                        }
-                        if (href.isNotBlank()) {
-                            createNewTab(href, isPrivate = isPrivateMode, switchTo = true)
-                            return true
-                        }
-                        return false
                     }
                 }
 
@@ -15962,12 +15956,9 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 wv.setOnLongClickListener {
-                    val extra = wv.hitTestResult.extra
-                    if (!extra.isNullOrBlank()) {
-                        DialogsAndScreens.showLongPressContextSheet(this@MainActivity, extra)
-                        true
-                    } else {
-                        false
+                    LinkHelper.longPress(wv) { link, image ->
+                        val target = link?.takeIf { it.isNotBlank() } ?: image
+                        if (target != null) DialogsAndScreens.showLongPressContextSheet(this@MainActivity, target, image)
                     }
                 }
                 b.swipeRefreshLayout.setOnRefreshListener { wv.reload() }
@@ -15976,7 +15967,10 @@ class MainActivity : AppCompatActivity() {
                 wv.tag = tab.id
                 webViewCache.entries.removeAll { it.value === wv && it.key != tab.id }
                 if (reused) wv.setTag(R.id.webView, true)
-                if ((reused || wv.url != tab.url) && tab.url.isNotBlank()) {
+                val forced = forceLoad.remove(tab.id)
+                if (forced) OfflineScreen.hide(b.root, wv)
+                if ((forced || reused || wv.url != tab.url) && tab.url.isNotBlank()) {
+                    wv.stopLoading()
                     wv.loadUrl(tab.url)
                 }
             }
@@ -16458,7 +16452,7 @@ object DialogsAndScreens {
         }
     }
 
-    fun showLongPressContextSheet(activity: MainActivity, targetUrl: String) {
+    fun showLongPressContextSheet(activity: MainActivity, targetUrl: String, imageUrl: String? = null) {
         val density = activity.resources.displayMetrics.density
         fun dp(dpVal: Float): Int = (dpVal * density + 0.5f).toInt()
 
@@ -16533,8 +16527,7 @@ object DialogsAndScreens {
             activity.loadUrlInCurrentTab(targetUrl)
         })
         scrollContent.addView(createRow(com.onni.browser.R.drawable.ic_ctx_new_tab, "Open in new tab") {
-            activity.createNewTab(targetUrl, isPrivate = false, switchTo = false)
-            Toast.makeText(activity, "Opened in background tab", Toast.LENGTH_SHORT).show()
+            activity.createNewTab(targetUrl, isPrivate = false, switchTo = true)
         })
         scrollContent.addView(createRow(com.onni.browser.R.drawable.ic_ctx_background, "Open in background tab") {
             activity.createNewTab(targetUrl, isPrivate = false, switchTo = false)
@@ -16553,33 +16546,36 @@ object DialogsAndScreens {
             activity.copyToClipboard("Link text", targetUrl)
         })
 
-        scrollContent.addView(createDivider())
+        val image = imageUrl
+        if (image != null) {
+            scrollContent.addView(createDivider())
 
-        scrollContent.addView(createRow(com.onni.browser.R.drawable.ic_ctx_download, "Download image") {
-            activity.downloadUrl(targetUrl)
-        })
-        scrollContent.addView(createRow(com.onni.browser.R.drawable.ic_ctx_image, "Show image") {
-            activity.loadUrlInCurrentTab(targetUrl)
-        })
-        scrollContent.addView(createRow(com.onni.browser.R.drawable.ic_ctx_copy, "Copy image") {
-            activity.copyToClipboard("Image", targetUrl)
-        })
-        scrollContent.addView(createRow(com.onni.browser.R.drawable.ic_ctx_share, "Share image") {
-            activity.shareText(targetUrl)
-        })
-        scrollContent.addView(createRow(com.onni.browser.R.drawable.ic_ctx_search, "Search image") {
-            if (targetUrl.startsWith("http")) {
-                activity.createNewTab(ImageSearch.urlFor(targetUrl), isPrivate = false, switchTo = true)
-            } else {
-                val bytes = try {
-                    android.util.Base64.decode(targetUrl.substringAfter("base64,"), android.util.Base64.DEFAULT)
-                } catch (_: Exception) {
-                    null
+            scrollContent.addView(createRow(com.onni.browser.R.drawable.ic_ctx_download, "Download image") {
+                activity.downloadUrl(image)
+            })
+            scrollContent.addView(createRow(com.onni.browser.R.drawable.ic_ctx_image, "Show image") {
+                activity.loadUrlInCurrentTab(image)
+            })
+            scrollContent.addView(createRow(com.onni.browser.R.drawable.ic_ctx_copy, "Copy image") {
+                activity.copyToClipboard("Image", image)
+            })
+            scrollContent.addView(createRow(com.onni.browser.R.drawable.ic_ctx_share, "Share image") {
+                activity.shareText(image)
+            })
+            scrollContent.addView(createRow(com.onni.browser.R.drawable.ic_ctx_search, "Search image") {
+                if (image.startsWith("http")) {
+                    activity.createNewTab(ImageSearch.urlFor(image), isPrivate = false, switchTo = true)
+                } else {
+                    val bytes = try {
+                        android.util.Base64.decode(image.substringAfter("base64,"), android.util.Base64.DEFAULT)
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (image.startsWith("data:") && bytes != null) activity.searchImageBytes(bytes)
+                    else Toast.makeText(activity, "This image cannot be searched", Toast.LENGTH_SHORT).show()
                 }
-                if (targetUrl.startsWith("data:") && bytes != null) activity.searchImageBytes(bytes)
-                else Toast.makeText(activity, "This image cannot be searched", Toast.LENGTH_SHORT).show()
-            }
-        })
+            })
+        }
 
         val widthSpec = View.MeasureSpec.makeMeasureSpec(dp(290f), View.MeasureSpec.EXACTLY)
         val heightSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
@@ -21183,6 +21179,162 @@ internal object MediaHook {
             } catch (e) {}
         })();
     """
+}
+''',
+    "app/src/main/java/com/onni/browser/LinkHelper.kt": r'''package com.onni.browser
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.os.Message
+import android.view.ViewGroup
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import java.net.URI
+
+internal object LinkHelper {
+
+    fun longPress(wv: WebView, show: (link: String?, image: String?) -> Unit): Boolean {
+        val hit = wv.hitTestResult ?: return false
+        val extra = hit.extra
+
+        when (hit.type) {
+            WebView.HitTestResult.UNKNOWN_TYPE,
+            WebView.HitTestResult.EDIT_TEXT_TYPE -> {
+                return false
+            }
+            WebView.HitTestResult.SRC_ANCHOR_TYPE -> {
+                if (extra.isNullOrEmpty()) return false
+                show(extra, null)
+                return true
+            }
+            WebView.HitTestResult.IMAGE_TYPE -> {
+                if (extra.isNullOrEmpty()) return false
+                show(null, extra)
+                return true
+            }
+            WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
+                val imageExtra = extra
+                val reply = Handler(Looper.getMainLooper(), Handler.Callback { msg ->
+                    show(msg.data.getString("url"), imageExtra)
+                    true
+                })
+                wv.requestFocusNodeHref(reply.obtainMessage())
+                return true
+            }
+            WebView.HitTestResult.PHONE_TYPE,
+            WebView.HitTestResult.EMAIL_TYPE,
+            WebView.HitTestResult.GEO_TYPE -> {
+                if (extra.isNullOrEmpty()) return false
+                show(extra, null)
+                return true
+            }
+            else -> {
+                if (extra.isNullOrEmpty()) return false
+                show(extra, null)
+                return true
+            }
+        }
+    }
+
+    fun openPopup(context: Context, resultMsg: Message?, onUrl: (String) -> Unit): Boolean {
+        if (resultMsg == null) return false
+        val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
+
+        val tempWv = WebView(context)
+        tempWv.layoutParams = ViewGroup.LayoutParams(1, 1)
+
+        var delivered = false
+        val handler = Handler(Looper.getMainLooper())
+
+        var destroyed = false
+        val cleanup = Runnable {
+            if (destroyed) return@Runnable
+            destroyed = true
+            try {
+                tempWv.stopLoading()
+                tempWv.destroy()
+            } catch (_: Exception) {}
+        }
+
+        val checkUrl: (String?) -> Unit = { url ->
+            if (!delivered && !url.isNullOrEmpty() && !url.equals("about:blank", ignoreCase = true)) {
+                if (url.startsWith("http://") || url.startsWith("https://")) {
+                    delivered = true
+                    onUrl(url)
+                    handler.post(cleanup)
+                }
+            }
+        }
+
+        tempWv.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
+                checkUrl(url)
+                return true
+            }
+
+            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                checkUrl(url)
+            }
+        }
+
+        transport.webView = tempWv
+        resultMsg.sendToTarget()
+
+        handler.postDelayed(cleanup, 10000)
+
+        return true
+    }
+
+    fun sameSite(a: String?, b: String?): Boolean {
+        val hostA = extractHost(a) ?: return false
+        val hostB = extractHost(b) ?: return false
+
+        val labelsA = hostA.split(".")
+        val labelsB = hostB.split(".")
+
+        val effectiveLabelsCount = minOf(labelsA.size, labelsB.size)
+        if (effectiveLabelsCount == 0) return false
+
+        val takeCount = if (effectiveLabelsCount >= 3) {
+            val secondLast = labelsA[labelsA.size - 2]
+            val secondLastB = labelsB[labelsB.size - 2]
+            if ((secondLast.length <= 2 && labelsA.last().length <= 3) ||
+                (secondLastB.length <= 2 && labelsB.last().length <= 3)) {
+                3
+            } else {
+                2
+            }
+        } else {
+            2
+        }
+
+        val subA = labelsA.takeLast(takeCount)
+        val subB = labelsB.takeLast(takeCount)
+
+        return subA == subB
+    }
+
+    private fun extractHost(urlStr: String?): String? {
+        if (urlStr.isNullOrEmpty()) return null
+        return try {
+            val uri = URI(urlStr)
+            var host = uri.host
+            if (host == null && !urlStr.contains("://")) {
+                val fixed = URI("http://$urlStr")
+                host = fixed.host
+            }
+            host?.lowercase()
+        } catch (_: Exception) {
+            try {
+                val fixed = URI("http://$urlStr")
+                fixed.host?.lowercase()
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
 }
 ''',
 }
