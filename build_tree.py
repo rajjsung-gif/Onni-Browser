@@ -6947,63 +6947,125 @@ internal object DownloadUi {
 
     "app/src/main/java/com/onni/browser/AdShield.kt": r'''package com.onni.browser
 
-import java.net.URI
+import android.content.Context
+import android.net.Uri
+import android.webkit.WebView
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import java.io.File
+import java.net.URL
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 
 internal object AdShield {
-    private val blockedHosts = arrayOf(
-        "doubleclick.net", "googlesyndication.com", "googleadservices.com", "googletagservices.com", "googletagmanager.com", "google-analytics.com", "adservice.google.com", "adnxs.com", "rubiconproject.com", "pubmatic.com", "openx.net", "casalemedia.com", "criteo.com", "criteo.net", "taboola.com", "outbrain.com", "mgid.com", "revcontent.com", "adroll.com", "adsrvr.org", "advertising.com", "smartadserver.com", "indexww.com", "sharethrough.com", "media.net", "amazon-adsystem.com", "moatads.com", "scorecardresearch.com", "quantserve.com", "hotjar.com", "mixpanel.com", "segment.io", "amplitude.com", "popads.net", "popcash.net", "propellerads.com", "exoclick.com", "juicyads.com", "trafficjunky.net", "adsterra.com", "clickadu.com", "onclkds.com", "monetag.com", "cookielaw.org", "onetrust.com", "cookiebot.com", "usercentrics.eu", "trustarc.com", "didomi.io", "quantcast.com", "sourcepoint.net", "klaro.org"
+    private const val PREFS = "ad_shield_prefs"
+    private const val KEY_STRONG = "strong_lists"
+    private const val KEY_COOKIE = "cookie_block"
+    private const val HOSTS_FILE = "adshield_hosts.txt"
+    private const val HOSTS_URL = "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"
+    private const val MAX_AGE_MS = 3L * 24 * 60 * 60 * 1000
+    private val refreshing = AtomicBoolean(false)
+
+    @Volatile var strongLists: Boolean = true
+    @Volatile var cookieBlock: Boolean = true
+    @Volatile private var remoteHosts: Set<String> = emptySet()
+
+    private val safeSuffixes = listOf(
+        "google.com", "lens.google.com", "gstatic.com", "youtube.com", "googlevideo.com", "search.app.goo.gl"
     )
-    private val mediaExt = arrayOf(
-        ".mp4", ".webm", ".m3u8", ".ts", ".m4s", ".mp3", ".ogg", ".wav", ".aac", ".m4a", ".flac",
-        ".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif", ".svg", ".ico", ".woff2"
+    private val mediaExts = setOf(
+        "mp4", "webm", "mkv", "mov", "m3u8", "mpd", "ts", "mp3", "m4a", "aac", "ogg", "wav",
+        "flac", "jpg", "jpeg", "png", "gif", "webp", "svg", "avif", "ico", "woff", "woff2", "ttf", "otf"
+    )
+    private val builtIn = setOf(
+        "doubleclick.net", "googlesyndication.com", "googleadservices.com", "googletagservices.com",
+        "googletagmanager.com", "google-analytics.com", "pagead2.googlesyndication.com", "adservice.google.com",
+        "adnxs.com", "adsrvr.org", "adroll.com", "adform.net", "advertising.com", "admob.com",
+        "amazon-adsystem.com", "criteo.com", "criteo.net", "taboola.com", "outbrain.com", "pubmatic.com",
+        "rubiconproject.com", "openx.net", "casalemedia.com", "smartadserver.com", "indexww.com",
+        "bidswitch.net", "mathtag.com", "quantserve.com", "scorecardresearch.com", "hotjar.com",
+        "mixpanel.com", "amplitude.com", "segment.io", "segment.com", "clarity.ms", "bat.bing.com",
+        "connect.facebook.net", "analytics.tiktok.com", "ads-twitter.com", "popads.net", "popcash.net",
+        "propellerads.com", "exoclick.com", "juicyads.com", "trafficjunky.net", "adsterra.com", "mgid.com",
+        "revcontent.com", "monetag.com", "hilltopads.com", "clickadu.com", "adcash.com", "pushground.com"
     )
 
-    fun isAd(url: String): Boolean {
-        val uri = try { URI(url) } catch (_: Exception) { return false }
-        val host = uri.host?.lowercase()?.trimEnd('.') ?: return false
-        val path = uri.rawPath?.lowercase() ?: ""
-        if (mediaExt.any { path.endsWith(it) }) return false
-        if (blockedHosts.any { host == it || host.endsWith(".$it") }) return true
-        return path.contains("/popunder") || path.contains("/vast.xml") || path.contains("prebid")
+    fun init(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        strongLists = prefs.getBoolean(KEY_STRONG, true)
+        cookieBlock = prefs.getBoolean(KEY_COOKIE, true)
+        val file = File(context.filesDir, HOSTS_FILE)
+        val stale = !file.exists() || System.currentTimeMillis() - file.lastModified() > MAX_AGE_MS
+        if (file.exists()) thread(isDaemon = true) { runCatching { remoteHosts = parseHosts(file.readLines()) } }
+        if (stale && refreshing.compareAndSet(false, true)) thread(isDaemon = true) {
+            try {
+                val conn = URL(HOSTS_URL).openConnection().apply { connectTimeout = 10000; readTimeout = 15000 }
+                val lines = conn.getInputStream().bufferedReader().use { it.readLines() }
+                val parsed = parseHosts(lines)
+                if (parsed.isNotEmpty()) {
+                    val tmp = File(context.filesDir, "$HOSTS_FILE.tmp")
+                    tmp.writeText(parsed.joinToString("\n"))
+                    tmp.renameTo(file)
+                    remoteHosts = parsed
+                }
+            } catch (_: Throwable) {
+            } finally { refreshing.set(false) }
+        }
     }
 
-    val cleanupJs: String = """
-        (function(){
-          if(window.__onniAdShield)return;
-          window.__onniAdShield=true;
-          var css='ins.adsbygoogle,[id^="google_ads_iframe"],[id^="div-gpt-ad"],.ad-banner,.ad-container,.ad-slot,.ad-wrapper,.sponsored-content,'+
-            '#onetrust-consent-sdk,#onetrust-banner-sdk,.onetrust-pc-dark-filter,#CybotCookiebotDialog,#CybotCookiebotDialogBodyUnderlay,'+
-            '#qc-cmp2-container,.didomi-popup-backdrop,#didomi-host,#usercentrics-root,.truste_overlay,.truste_box_overlay,'+
-            '.cc-window,.cc-banner,.cookie-banner,.cookie-consent,#cookie-law-info-bar,#ez-cookie-dialog-wrapper{display:none!important;visibility:hidden!important;pointer-events:none!important;}';
-          var st=document.getElementById('__onni_ad_css');
-          if(!st){st=document.createElement('style');st.id='__onni_ad_css';st.textContent=css;(document.head||document.documentElement).appendChild(st);}
-          var rejectSel='#onetrust-reject-all-handler,#CybotCookiebotDialogBodyButtonDecline,#CybotCookiebotDialogBodyLevelButtonLevelOptinDecline,'+
-            '#didomi-notice-disagree-button,[data-testid="uc-deny-all-button"],[data-cookie-action="reject"],button.fc-cta-do-not-consent,'+
-            '.qc-cmp2-summary-buttons button[mode="secondary"],.cc-deny,#ez-accept-necessary,#cookie_action_close_header_reject';
-          var rejectRe=/^(reject all|decline all|deny all|refuse all|only necessary|necessary only|essential only|continue without accepting|use necessary cookies only)/i;
-          var acceptRe=/accept|agree|allow all|got it|ok\b|yes/i;
-          var timer=null;
-          function clean(){
-            timer=null;
-            var btns=document.querySelectorAll(rejectSel);
-            for(var i=0;i<btns.length;i++){try{if(btns[i].offsetParent!==null&&!btns[i].dataset.onniClicked){btns[i].dataset.onniClicked='1';btns[i].click();}}catch(e){}}
-            var banners=document.querySelectorAll('[id*="cookie" i],[class*="cookie" i],[id*="consent" i],[class*="consent" i],[role="dialog"]');
-            for(var j=0;j<banners.length;j++){
-              var bs=banners[j].querySelectorAll('button,a[role="button"]');
-              for(var k=0;k<bs.length;k++){
-                var t=(bs[k].innerText||'').trim();
-                if(t&&t.length<45&&rejectRe.test(t)&&!bs[k].dataset.onniClicked){try{bs[k].dataset.onniClicked='1';bs[k].click();}catch(e){}}
-              }
-            }
-            var h=document.documentElement,b=document.body;
-            if(h&&h.style.overflow==='hidden')h.style.setProperty('overflow','auto','important');
-            if(b&&b.style.overflow==='hidden'){b.style.setProperty('overflow','auto','important');b.style.setProperty('position','static','important');}
-          }
-          function sched(){if(!timer)timer=setTimeout(clean,250);}
-          clean();
-          new MutationObserver(sched).observe(document.documentElement,{childList:true,subtree:true});
-        })();
-    """.trimIndent()
+    fun setStrong(context: Context, value: Boolean) {
+        strongLists = value
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_STRONG, value).apply()
+    }
+
+    fun setCookie(context: Context, value: Boolean) {
+        cookieBlock = value
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_COOKIE, value).apply()
+    }
+
+    fun isAd(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
+        val path = uri.encodedPath?.lowercase().orEmpty()
+        val dot = path.lastIndexOf('.')
+        if (dot >= 0 && path.substring(dot + 1) in mediaExts) return false
+        var host = uri.host?.lowercase()?.trimEnd('.') ?: return false
+        // built-in ad hosts win over the safe list (e.g. adservice.google.com)
+        if (builtIn.any { host == it || host.endsWith(".$it") }) return true
+        if (safeSuffixes.any { host == it || host.endsWith(".$it") }) return false
+        val extra = if (strongLists) remoteHosts else emptySet()
+        while (host.isNotEmpty()) {
+            if (host in extra) return true
+            val i = host.indexOf('.')
+            host = if (i >= 0) host.substring(i + 1) else ""
+        }
+        return false
+    }
+
+    private fun parseHosts(lines: List<String>): Set<String> = HashSet<String>(lines.size).apply {
+        for (raw in lines) {
+            val s = raw.substringBefore('#').trim()
+            if (s.isEmpty()) continue
+            val host = (if (s.startsWith("0.0.0.0 ") || s.startsWith("127.0.0.1 ")) s.substringAfter(' ') else s).trim().lowercase()
+            if (host.contains('.') && host != "localhost" && safeSuffixes.none { host == it || host.endsWith(".$it") }) add(host)
+        }
+    }
+
+    fun cleanupJs(ads: Boolean, cookies: Boolean): String {
+        val css = buildList {
+            if (ads) add("ins.adsbygoogle,.adsbygoogle,[id*='google_ads'],[id*='ad-slot'],[id*='ad_banner'],.ad-container,.ad-wrapper,.ad-banner,.sponsored-post,iframe[src*='doubleclick'],iframe[src*='googlesyndication'],iframe[src*='adnxs'],ytd-ad-slot-renderer,.ytp-ad-overlay-container,.video-ads{display:none!important;visibility:hidden!important;height:0!important;max-height:0!important;pointer-events:none!important}")
+            if (cookies) add("#onetrust-consent-sdk,#onetrust-banner-sdk,.onetrust-pc-dark-filter,#CybotCookiebotDialog,#didomi-host,#didomi-notice,.qc-cmp2-container,.cc-window,.cc-banner,.cookie-banner,.cookie-consent,.cookie-modal,#cookie-banner,#cookie-consent,[aria-label*='cookie' i][role='dialog'],[id*='sp_message_container']{display:none!important;visibility:hidden!important;pointer-events:none!important}")
+        }.joinToString("")
+        val doCookies = if (cookies) "1" else "0"
+        val doAds = if (ads) "1" else "0"
+        return "(function(){if(window.__onniCln)return;window.__onniCln=1;var d=document,css=\"$css\";function st(){if(!css||d.getElementById('__onniCss'))return;var e=d.createElement('style');e.id='__onniCss';e.textContent=css;(d.head||d.documentElement).appendChild(e);}var rx=/^(reject all|reject|decline all|decline|deny all|deny|necessary only|only necessary|essential only|only essential|manage.*reject|continue without accepting|do not accept)/i;function act(){st();if($doCookies){var bs=d.querySelectorAll('button,[role=button],a');for(var i=0;i<bs.length;i++){var b=bs[i],t=(b.innerText||b.getAttribute('aria-label')||'').trim();if(t.length>0&&t.length<40&&rx.test(t)&&!b.__onniClk){b.__onniClk=1;try{b.click();}catch(e){}}}var h=d.documentElement,bd=d.body;if(h&&/hidden|clip/.test(getComputedStyle(h).overflowY))h.style.setProperty('overflow','auto','important');if(bd&&/hidden|clip/.test(getComputedStyle(bd).overflowY))bd.style.setProperty('overflow','auto','important');if(bd&&bd.classList)bd.classList.remove('modal-open','no-scroll','overflow-hidden','cookie-open');}if($doAds&&location.hostname.indexOf('youtube.com')>=0){var sk=d.querySelector('.ytp-ad-skip-button,.ytp-skip-ad-button,.ytp-ad-skip-button-modern');if(sk)try{sk.click();}catch(e){}var m=d.querySelector('.html5-video-player.ad-showing video');if(m&&isFinite(m.duration)&&m.duration>0)try{m.currentTime=m.duration;}catch(e){}}}act();var tm=0;new MutationObserver(function(){if(tm)return;tm=setTimeout(function(){tm=0;act();},450);}).observe(d.documentElement,{childList:true,subtree:true});})();"
+    }
+
+    fun installPopupGuard(webView: WebView) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
+        val js = "(function(){if(window.__onniPop)return;window.__onniPop=1;var lt=0,orig=window.open;document.addEventListener('click',function(e){if(e.isTrusted)lt=Date.now();},true);var ok=/(^|\\.)(accounts\\.google\\.com|google\\.com|appleid\\.apple\\.com|facebook\\.com|fb\\.com|login\\.microsoftonline\\.com)$/i;var bad=/(doubleclick|popads|popcash|propellerads|exoclick|adsterra|monetag|clickadu|adcash|juicyads|trafficjunky|hilltopads|taboola|outbrain)/i;window.open=function(u,n,f){try{var s=String(u||'');if(!s||s==='about:blank')return null;var p=new URL(s,location.href),h=p.hostname.toLowerCase();if(ok.test(h))return orig.apply(this,arguments);if(bad.test(h))return null;if((Date.now()-lt)>=1200)return null;var same=h===location.hostname.toLowerCase()||h.endsWith('.'+location.hostname.toLowerCase());if(!same)return null;}catch(e){return null;}return orig.apply(this,arguments);};})();"
+        try { WebViewCompat.addDocumentStartJavaScript(webView, js, setOf("*")) } catch (_: Throwable) {}
+    }
 }
 ''',
 
@@ -8128,6 +8190,7 @@ if(!ctx){var AC=window.AudioContext||window.webkitAudioContext;if(!AC)return fal
 if(g)return true;
 var c=ctx,inp=c.createGain(),dry=c.createGain(),wet=c.createGain(),post=c.createGain();
 post.gain.value=0.9;
+inp.channelCount=2;inp.channelCountMode='explicit';inp.channelInterpretation='speakers';
 var bass=c.createBiquadFilter();bass.type='lowshelf';bass.frequency.value=120;
 var sub=c.createBiquadFilter();sub.type='peaking';sub.frequency.value=60;sub.Q.value=1.0;
 var treb=c.createBiquadFilter();treb.type='highshelf';treb.frequency.value=4200;
@@ -8429,6 +8492,66 @@ internal object Sound3dHelp {
         "Balance" to "Left-Right level. Kam karne se left, badhane se right side zyada; beech me dono barabar.",
         "Night Mode" to "Tez aur dheemi awaaz barabar karta hai. On karne se raat me aaram, off se normal sound."
     )
+}
+''',
+
+    "app/src/main/java/com/onni/browser/TabSwipe.kt": r'''package com.onni.browser
+
+import android.graphics.Canvas
+import androidx.recyclerview.widget.ItemTouchHelper
+import androidx.recyclerview.widget.RecyclerView
+import kotlin.math.abs
+
+internal object TabSwipe {
+    fun attach(recycler: RecyclerView, onRemove: (position: Int) -> Unit) {
+        val callback = object : ItemTouchHelper.SimpleCallback(
+            0,
+            ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT
+        ) {
+            override fun onMove(
+                rv: RecyclerView,
+                vh: RecyclerView.ViewHolder,
+                target: RecyclerView.ViewHolder
+            ) = false
+
+            override fun getSwipeThreshold(vh: RecyclerView.ViewHolder) = 0.35f
+
+            override fun onSwiped(vh: RecyclerView.ViewHolder, direction: Int) {
+                val pos = vh.bindingAdapterPosition
+                if (pos != RecyclerView.NO_POSITION) onRemove(pos)
+            }
+
+            override fun onChildDraw(
+                c: Canvas,
+                rv: RecyclerView,
+                vh: RecyclerView.ViewHolder,
+                dX: Float,
+                dY: Float,
+                actionState: Int,
+                isCurrentlyActive: Boolean
+            ) {
+                if (actionState == ItemTouchHelper.ACTION_STATE_SWIPE) {
+                    val v = vh.itemView
+                    val frac = (abs(dX) / v.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    v.alpha = 1f - frac * 0.85f
+                    val scale = 1f - frac * 0.08f
+                    v.scaleX = scale
+                    v.scaleY = scale
+                }
+                super.onChildDraw(c, rv, vh, dX, dY, actionState, isCurrentlyActive)
+            }
+
+            override fun clearView(rv: RecyclerView, vh: RecyclerView.ViewHolder) {
+                super.clearView(rv, vh)
+                vh.itemView.apply {
+                    alpha = 1f
+                    scaleX = 1f
+                    scaleY = 1f
+                }
+            }
+        }
+        ItemTouchHelper(callback).attachToRecyclerView(recycler)
+    }
 }
 ''',
 
@@ -13897,6 +14020,15 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.GetContent()
     ) { uri -> if (uri != null) searchImage(uri) }
 
+    private var lastImageSearchAt = 0L
+
+    private fun openImageSearchOnce() {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastImageSearchAt < 1500L) return
+        lastImageSearchAt = now
+        openImageSearch()
+    }
+
     // browser gallery and phone gallery, then Google Lens
     fun openImageSearch() {
         ScreenshotGallery.showPicker(
@@ -13996,6 +14128,7 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         OfflineView.preload(this)
+        AdShield.init(applicationContext)
         snowOverlay = SnowOverlay(
             this,
             binding.mainRoot,
@@ -14641,6 +14774,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleExternalScheme(view: WebView?, url: String): Boolean {
         val lowerUrl = url.lowercase()
+        // Google's camera button opens a "get the Google app" link: use our picker instead
+        if (lowerUrl.startsWith("https://search.app.goo.gl/")) {
+            openImageSearchOnce()
+            return true
+        }
         // Google's camera button tries to open the Lens app: use our own picker instead
         if ((lowerUrl.startsWith("intent:") || lowerUrl.startsWith("googleapp:") || lowerUrl.startsWith("googlelens:")) &&
             lowerUrl.contains("lens")
@@ -15522,6 +15660,7 @@ class MainActivity : AppCompatActivity() {
                 MediaHook.install(wv, tab.id)
 
                 Sound3dAgent.install(wv)
+                if (storage.getSettings().popupBlockerEnabled) AdShield.installPopupGuard(wv)
                 wv.settings.apply {
                     javaScriptEnabled = true
                     domStorageEnabled = true
@@ -15589,6 +15728,11 @@ class MainActivity : AppCompatActivity() {
                     }
 
                     override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                        if (url?.startsWith("https://search.app.goo.gl/") == true) {
+                            view?.stopLoading()
+                            if (view?.canGoBack() == true) view.goBack()
+                            openImageSearchOnce()
+                        }
                         if (url != tab.url) {
                             VideoDetector.clear(tab.id)
                             MediaHook.clear(tab.id)
@@ -15624,7 +15768,8 @@ class MainActivity : AppCompatActivity() {
                         if (failed != null) OfflineScreen.show(b.root, wv, failed) else OfflineScreen.hide(b.root, wv)
                         offlineFailedUrl = null
                         // Keep the page's first and last lines clear of the floating bars
-                        if (storage.getSettings().adBlockerEnabled) view?.evaluateJavascript(AdShield.cleanupJs, null)
+                        val adsOn = storage.getSettings().adBlockerEnabled
+                        if (adsOn || AdShield.cookieBlock) view?.evaluateJavascript(AdShield.cleanupJs(adsOn, AdShield.cookieBlock), null)
                         view?.evaluateJavascript(
                             "(function(){if(!document.body)return;document.body.style.paddingBottom='84px';})();",
                             null
@@ -15964,12 +16109,18 @@ object DialogsAndScreens {
         addShieldCard("Pop-up & Redirect Blocker", "${s.popupsBlockedCount} pop-ups blocked", s.popupBlockerEnabled) { enabled ->
             storage.saveSettings(storage.getSettings().copy(popupBlockerEnabled = enabled))
         }
+        addShieldCard("Cookie Banner Blocker", "Hides cookie popups and presses reject", AdShield.cookieBlock) { enabled ->
+            AdShield.setCookie(activity, enabled)
+        }
+        addShieldCard("Strong Filter Lists", "Large online ad and tracker list", AdShield.strongLists) { enabled ->
+            AdShield.setStrong(activity, enabled)
+        }
         addShieldCard("Ask before opening new tab", "Show confirmation prompt for auto-opened tabs", s.askBeforeNewTab) { enabled ->
             storage.saveSettings(storage.getSettings().copy(askBeforeNewTab = enabled))
         }
 
         root.addView(topBar)
-        root.addView(content)
+        root.addView(android.widget.ScrollView(activity).apply { addView(content) })
         dialog.setContentView(root)
         dialog.show()
     }
@@ -16710,6 +16861,10 @@ object DialogsAndScreens {
 
         b.rvTabGrid.layoutManager = GridLayoutManager(activity, 2)
         b.rvTabGrid.adapter = adapter
+        TabSwipe.attach(b.rvTabGrid) { position ->
+            activity.closeTab(position, showingPrivate)
+            adapter.notifyDataSetChanged()
+        }
 
         val privateDuck = DownloadUi.emptyDuck(activity, "ducks/private.webp", "No private tabs", "Private tabs will appear here")
         b.tabGridRoot.addView(privateDuck, 1, androidx.constraintlayout.widget.ConstraintLayout.LayoutParams(0, 0).apply {
