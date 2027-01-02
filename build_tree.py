@@ -7010,6 +7010,7 @@ internal object AdShield {
     "app/src/main/res/xml/file_paths.xml": r'''<?xml version="1.0" encoding="utf-8"?>
 <paths>
     <files-path name="downloads" path="downloads/" />
+    <files-path name="screenshots" path="screenshots/" />
 </paths>
 ''',
 
@@ -7553,6 +7554,310 @@ internal class SnowOverlay(
         fun setEnabled(context: Context, enabled: Boolean) {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_ENABLED, enabled).apply()
         }
+    }
+}
+''',
+
+    "app/src/main/java/com/onni/browser/ScreenshotGallery.kt": r'''package com.onni.browser
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.app.Dialog
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.text.TextUtils
+import android.util.LruCache
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.PixelCopy
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.BaseAdapter
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.GridView
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.core.content.FileProvider
+import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
+internal object ScreenshotGallery {
+    private val main = Handler(Looper.getMainLooper())
+    private val io = Executors.newSingleThreadExecutor()
+    private val cache = object : LruCache<String, Bitmap>(24) {}
+
+    private fun dir(ctx: Context): File = File(ctx.filesDir, "screenshots").apply { mkdirs() }
+    private fun uri(ctx: Context, f: File): Uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
+    private fun dp(ctx: Context, v: Int): Int = (v * ctx.resources.displayMetrics.density + 0.5f).toInt()
+    private fun listFiles(ctx: Context): List<File> =
+        dir(ctx).listFiles { f -> f.isFile && f.name.endsWith(".png", true) }
+            ?.sortedByDescending { it.lastModified() } ?: emptyList()
+
+    fun capture(activity: Activity, delayMs: Long = 350, onDone: () -> Unit = {}) {
+        val called = AtomicBoolean(false)
+        fun finish(msg: String?) {
+            main.post {
+                if (called.compareAndSet(false, true)) {
+                    if (msg != null) Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show()
+                    onDone()
+                }
+            }
+        }
+        main.postDelayed({
+            try {
+                if (activity.isFinishing || activity.isDestroyed) { finish("Screenshot failed"); return@postDelayed }
+                val window = activity.window ?: run { finish("Screenshot failed"); return@postDelayed }
+                val decor = window.decorView
+                if (decor.width <= 0 || decor.height <= 0) { finish("Screenshot failed"); return@postDelayed }
+                val bmp = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+                val save: () -> Unit = {
+                    io.execute {
+                        val f = File(dir(activity), "shot_${System.currentTimeMillis()}.png")
+                        try {
+                            FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                            finish("Saved to browser gallery")
+                        } catch (_: Throwable) {
+                            f.delete()
+                            finish("Screenshot failed")
+                        } finally {
+                            bmp.recycle()
+                        }
+                    }
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    PixelCopy.request(window, bmp, { code ->
+                        if (code == PixelCopy.SUCCESS) save()
+                        else { bmp.recycle(); finish("Screenshot failed") }
+                    }, main)
+                } else {
+                    decor.draw(Canvas(bmp))
+                    save()
+                }
+            } catch (_: Throwable) {
+                finish("Screenshot failed")
+            }
+        }, delayMs)
+    }
+
+    fun menuRow(context: Context, iconRes: Int, title: String, onClick: () -> Unit): View {
+        val tv = TypedValue()
+        context.theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true)
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = ViewGroup.LayoutParams(MATCH_PARENT, dp(context, 46))
+            setPadding(dp(context, 12), 0, dp(context, 12), 0)
+            setBackgroundResource(tv.resourceId)
+            isClickable = true
+            isFocusable = true
+            addView(ImageView(context).apply {
+                setImageResource(iconRes)
+                setColorFilter(Color.WHITE)
+                layoutParams = LinearLayout.LayoutParams(dp(context, 22), dp(context, 22)).apply {
+                    marginEnd = dp(context, 12)
+                }
+            })
+            addView(TextView(context).apply {
+                text = title
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setSingleLine(true)
+                ellipsize = TextUtils.TruncateAt.END
+            })
+            setOnClickListener { onClick() }
+        }
+    }
+
+    fun showGallery(activity: Activity) {
+        var refresh: () -> Unit = {}
+        val d = buildDialog(activity, "Screenshots", emptySet(), null, null) { f ->
+            showPreview(activity, f) { refresh() }
+        }.also { (_, r) -> refresh = r }.first
+        d.show()
+    }
+
+    fun showPicker(activity: Activity, allowMultiple: Boolean, onResult: (Array<Uri>?) -> Unit, onPhoneGallery: () -> Unit) {
+        var settled = false
+        val emit: (Array<Uri>?) -> Unit = { if (!settled) { settled = true; onResult(it) } }
+        val selected = LinkedHashSet<File>()
+        lateinit var dialog: Dialog
+        lateinit var refresh: () -> Unit
+        val doneBtn = if (allowMultiple) Button(activity).apply {
+            text = "Done"
+            isEnabled = false
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#3B82F6"))
+            setOnClickListener {
+                emit(selected.map { uri(activity, it) }.toTypedArray())
+                dialog.dismiss()
+            }
+        } else null
+        val phoneBtn = Button(activity).apply {
+            text = "Phone gallery / files"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#2563EB"))
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+                setMargins(dp(activity, 12), dp(activity, 10), dp(activity, 12), dp(activity, 8))
+            }
+            setOnClickListener { settled = true; dialog.dismiss(); onPhoneGallery() }
+        }
+        val pair = buildDialog(activity, "Choose image", selected, phoneBtn, doneBtn) { f ->
+            if (allowMultiple) {
+                if (!selected.remove(f)) selected.add(f)
+                doneBtn?.text = if (selected.isEmpty()) "Done" else "Done (${selected.size})"
+                doneBtn?.isEnabled = selected.isNotEmpty()
+                refresh()
+            } else {
+                emit(arrayOf(uri(activity, f)))
+                dialog.dismiss()
+            }
+        }
+        dialog = pair.first; refresh = pair.second
+        dialog.setOnDismissListener { emit(null) }
+        dialog.show()
+    }
+
+    private fun buildDialog(
+        activity: Activity, title: String, selected: Set<File>, topExtra: View?, doneBtn: View?,
+        onTap: (File) -> Unit
+    ): Pair<Dialog, () -> Unit> {
+        val dialog = Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        val root = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor("#121212")) }
+        val header = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#1E1E1E"))
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, dp(activity, 52))
+            addView(TextView(activity).apply {
+                text = "←"; setTextColor(Color.WHITE); setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+                gravity = Gravity.CENTER; setPadding(dp(activity, 14), 0, dp(activity, 14), 0)
+                layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT)
+                setOnClickListener { dialog.dismiss() }
+            })
+            addView(TextView(activity).apply {
+                text = title; setTextColor(Color.WHITE); setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+                layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
+            })
+            if (doneBtn != null) addView(doneBtn, LinearLayout.LayoutParams(WRAP_CONTENT, dp(activity, 36)).apply { marginEnd = dp(activity, 8) })
+        }
+        root.addView(header)
+        if (topExtra != null) root.addView(topExtra)
+        val empty = TextView(activity).apply {
+            text = "No screenshots yet"; setTextColor(Color.parseColor("#AAAAAA"))
+            gravity = Gravity.CENTER; setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f)
+        }
+        var files = listFiles(activity)
+        val thumbSize = (activity.resources.displayMetrics.widthPixels / 3).coerceAtLeast(100)
+        val adapter = object : BaseAdapter() {
+            override fun getCount() = files.size
+            override fun getItem(p: Int) = files[p]
+            override fun getItemId(p: Int) = p.toLong()
+            override fun getView(p: Int, convert: View?, parent: ViewGroup): View {
+                val cell = (convert as? SquareFrame) ?: SquareFrame(activity).apply {
+                    addView(ImageView(activity).apply { scaleType = ImageView.ScaleType.CENTER_CROP }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+                    addView(View(activity), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+                }
+                val f = files[p]
+                val iv = cell.getChildAt(0) as ImageView
+                val ov = cell.getChildAt(1)
+                iv.tag = f.absolutePath
+                val cached = cache.get(f.absolutePath)
+                if (cached != null) iv.setImageBitmap(cached) else {
+                    iv.setImageBitmap(null)
+                    iv.setBackgroundColor(Color.parseColor("#222222"))
+                    io.execute {
+                        val b = decodeSampled(f, thumbSize) ?: return@execute
+                        cache.put(f.absolutePath, b)
+                        main.post { if (iv.tag == f.absolutePath) iv.setImageBitmap(b) }
+                    }
+                }
+                ov.background = if (f in selected) GradientDrawable().apply {
+                    setColor(Color.parseColor("#443B82F6")); setStroke(dp(activity, 3), Color.parseColor("#3B82F6"))
+                } else null
+                cell.setOnClickListener { onTap(f) }
+                return cell
+            }
+        }
+        val grid = GridView(activity).apply {
+            numColumns = 3; horizontalSpacing = dp(activity, 2); verticalSpacing = dp(activity, 2)
+            setPadding(dp(activity, 2), dp(activity, 2), dp(activity, 2), dp(activity, 2))
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f)
+            this.adapter = adapter
+        }
+        root.addView(grid); root.addView(empty)
+        val refresh = {
+            files = listFiles(activity)
+            empty.visibility = if (files.isEmpty()) View.VISIBLE else View.GONE
+            grid.visibility = if (files.isEmpty()) View.GONE else View.VISIBLE
+            adapter.notifyDataSetChanged()
+        }
+        refresh()
+        dialog.setContentView(root)
+        return dialog to refresh
+    }
+
+    private fun showPreview(activity: Activity, file: File, onChanged: () -> Unit) {
+        val d = Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        val root = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
+        val iv = ImageView(activity).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f)
+        }
+        val maxDim = maxOf(activity.resources.displayMetrics.widthPixels, activity.resources.displayMetrics.heightPixels)
+        io.execute { val b = decodeSampled(file, maxDim); main.post { iv.setImageBitmap(b) } }
+        val bar = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setBackgroundColor(Color.parseColor("#1E1E1E"))
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, dp(activity, 52))
+            fun action(label: String, click: () -> Unit) = TextView(activity).apply {
+                text = label; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                layoutParams = LinearLayout.LayoutParams(0, MATCH_PARENT, 1f)
+                setOnClickListener { click() }
+            }
+            addView(action("Close") { d.dismiss() })
+            addView(action("Share") {
+                val i = Intent(Intent.ACTION_SEND).setType("image/png")
+                    .putExtra(Intent.EXTRA_STREAM, uri(activity, file))
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                activity.startActivity(Intent.createChooser(i, "Share"))
+            })
+            addView(action("Delete") {
+                AlertDialog.Builder(activity).setMessage("Do you want to delete?")
+                    .setPositiveButton("Delete") { _, _ -> file.delete(); cache.remove(file.absolutePath); d.dismiss(); onChanged() }
+                    .setNegativeButton("Cancel", null).show()
+            })
+        }
+        root.addView(iv); root.addView(bar)
+        d.setContentView(root); d.show()
+    }
+
+    private fun decodeSampled(file: File, req: Int): Bitmap? = try {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, o)
+        var s = 1
+        while (o.outWidth / s > req * 2 && o.outHeight / s > req * 2) s *= 2
+        BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = s })
+    } catch (_: Throwable) { null }
+
+    private class SquareFrame(c: Context) : FrameLayout(c) {
+        override fun onMeasure(w: Int, h: Int) = super.onMeasure(w, w)
     }
 }
 ''',
@@ -9221,6 +9526,14 @@ class OnniVideoPlayerOverlay(
             menuBackdrop.visibility = View.GONE
             if (activity is MainActivity) activity.downloadVideo()
             scheduleHideControls()
+        }
+        addMenuRow(android.R.drawable.ic_menu_camera, "Take screenshot", "") {
+            menuBackdrop.visibility = View.GONE
+            setControlsVisible(false)
+            ScreenshotGallery.capture(activity, 450) {
+                setControlsVisible(true)
+                scheduleHideControls()
+            }
         }
         addMenuRow(R.drawable.ic_player_rotate, "Rotate Screen", "") {
             isLandscape = !isLandscape
@@ -13219,6 +13532,7 @@ import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.URLUtil
 import android.webkit.WebResourceError
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -13306,6 +13620,47 @@ class MainActivity : AppCompatActivity() {
     private var isEdgeCandidate = false
     private var isEdgeDragging = false
     private var edgePreInsertedSide = 0
+
+    private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
+
+    private val phoneFileLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val callback = pendingFileCallback
+        pendingFileCallback = null
+        callback?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data))
+    }
+
+    private fun openFileChooser(callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams) {
+        pendingFileCallback?.onReceiveValue(null)
+        pendingFileCallback = null
+        val phone = {
+            pendingFileCallback = callback
+            try {
+                val intent = params.createIntent()
+                if (params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) {
+                    intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                }
+                phoneFileLauncher.launch(intent)
+            } catch (_: Exception) {
+                pendingFileCallback = null
+                callback.onReceiveValue(null)
+                Toast.makeText(this, "No file app found", Toast.LENGTH_SHORT).show()
+            }
+        }
+        val types = params.acceptTypes.filter { it.isNotBlank() }
+        val wantsImage = types.isEmpty() || types.any { it.contains("image") || it.contains("*/*") || it == ".png" }
+        if (wantsImage) {
+            ScreenshotGallery.showPicker(
+                this,
+                params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE,
+                { uris -> callback.onReceiveValue(uris) },
+                phone
+            )
+        } else {
+            phone()
+        }
+    }
 
     private val settingsLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -15023,6 +15378,16 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 wv.webChromeClient = object : WebChromeClient() {
+                    override fun onShowFileChooser(
+                        webView: WebView?,
+                        filePathCallback: ValueCallback<Array<Uri>>?,
+                        fileChooserParams: FileChooserParams?
+                    ): Boolean {
+                        if (filePathCallback == null || fileChooserParams == null) return false
+                        openFileChooser(filePathCallback, fileChooserParams)
+                        return true
+                    }
+
                     override fun onProgressChanged(view: WebView?, newProgress: Int) {
                         if (binding.tabViewPager.currentItem == holder.bindingAdapterPosition) {
                             binding.pageProgressBar.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
@@ -15799,6 +16164,12 @@ object DialogsAndScreens {
         b.menuContentLinear.background =
             MenuGlass.glass(b.menuContentLinear, activity.getMainRootView(), backdrop, 36f)
         b.menuActionsCard.background = MenuGlass.section(activity)
+        b.menuActionsCard.addView(ScreenshotGallery.menuRow(activity, android.R.drawable.ic_menu_camera, "Take screenshot") {
+            activity.dismissGlassOverlay { ScreenshotGallery.capture(activity) }
+        })
+        b.menuActionsCard.addView(ScreenshotGallery.menuRow(activity, android.R.drawable.ic_menu_gallery, "Screenshot gallery") {
+            activity.dismissGlassOverlay { ScreenshotGallery.showGallery(activity) }
+        })
         b.menuExitCard.background = MenuGlass.section(activity)
 
         b.chipClear.background = MenuGlass.chip(activity, OnniThemes.accent(activity, 0xFFFF4F93.toInt()))
