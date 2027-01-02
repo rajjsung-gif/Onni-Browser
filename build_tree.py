@@ -5902,6 +5902,8 @@ internal object OnniDownloader {
         val detail: String = ""
     )
 
+    init { System.setProperty("http.maxConnections", "24") }
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private val activeTasks = ConcurrentHashMap<File, TaskContext>()
     private val retryCache = ConcurrentHashMap<File, Triple<Option, String, Map<String, String>>>()
@@ -6003,7 +6005,7 @@ internal object OnniDownloader {
         val headers = triple.third
 
         val ext = when {
-            opt.isHls -> if (opt.fmp4 || opt.audioUrl != null) "mp4" else "ts"
+            opt.isHls -> "mp4"
             else -> {
                 val cleanName = sanitizeName(name)
                 val dotIdx = cleanName.lastIndexOf('.')
@@ -6051,7 +6053,7 @@ internal object OnniDownloader {
         if (!downloadsDir.exists()) downloadsDir.mkdirs()
 
         val ext = when {
-            opt.isHls -> if (opt.fmp4 || opt.audioUrl != null) "mp4" else "ts"
+            opt.isHls -> "mp4"
             else -> {
                 val cleanName = sanitizeName(name)
                 val dotIdx = cleanName.lastIndexOf('.')
@@ -6070,7 +6072,8 @@ internal object OnniDownloader {
         }
 
         val baseName = sanitizeName(name.substringBeforeLast('.', name))
-        val targetFile = makeUnique(downloadsDir, baseName, ext)
+        val pageExt = setOf("m3u8", "php", "html", "htm", "asp", "aspx", "jsp")
+        val targetFile = makeUnique(downloadsDir, baseName, if (ext.lowercase(Locale.US) in pageExt) "mp4" else ext)
         val errFile = File(downloadsDir, "${targetFile.name}.err")
 
         if (errFile.exists()) errFile.delete()
@@ -6101,10 +6104,16 @@ internal object OnniDownloader {
                 partFile.delete()
             }
 
-            if (opt.isHls) {
+            if (opt.isHls || opt.url.substringBefore('?').endsWith(".m3u8", true)) {
                 downloadHls(context, opt, partFile, taskContext, headers)
             } else {
                 downloadProgressive(opt, partFile, headers, taskContext)
+                if (!taskContext.cancelFlag.get() && isPlaylist(partFile)) {
+                    partFile.delete()
+                    taskContext.totalBytes.set(-1)
+                    taskContext.downloadedBytes.set(0)
+                    downloadHls(context, opt, partFile, taskContext, headers)
+                }
             }
 
             if (taskContext.cancelFlag.get()) {
@@ -6325,15 +6334,16 @@ internal object OnniDownloader {
             }
         }
 
-        if (totalSize > 0) {
+        var parallelDone = false
+        if (totalSize > 0) try {
             task.totalBytes.set(totalSize)
             RandomAccessFile(partFile, "rw").use { raf ->
                 raf.setLength(totalSize)
             }
 
-            val chunkSize = 4L * 1024 * 1024
+            val chunkSize = 2L * 1024 * 1024
             val chunkCount = ((totalSize + chunkSize - 1) / chunkSize).toInt()
-            val pool = Executors.newFixedThreadPool(5)
+            val pool = Executors.newFixedThreadPool(12)
             val futures = mutableListOf<Future<*>>()
 
             for (i in 0 until chunkCount) {
@@ -6369,7 +6379,14 @@ internal object OnniDownloader {
             if (partFile.length() != totalSize) {
                 throw IOException("Incomplete download: size mismatch")
             }
-        } else {
+            parallelDone = true
+        } catch (e: Exception) {
+            if (task.cancelFlag.get()) throw e
+            task.firstError.set(null)
+            task.downloadedBytes.set(0)
+            partFile.delete()
+        }
+        if (!parallelDone) {
             // Single stream fallback with resume
             var downloaded = 0L
             var attempts = 0
@@ -6400,7 +6417,7 @@ internal object OnniDownloader {
                     var bytesReadThisResponse = 0L
                     streamConn.inputStream.use { input ->
                         FileOutputStream(partFile, true).use { output ->
-                            val buf = ByteArray(8192)
+                            val buf = ByteArray(65536)
                             while (true) {
                                 if (task.cancelFlag.get()) break
                                 val read = input.read(buf)
@@ -6451,7 +6468,7 @@ internal object OnniDownloader {
                 conn.inputStream.use { input ->
                     RandomAccessFile(partFile, "rw").use { raf ->
                         raf.seek(currentStart)
-                        val buf = ByteArray(8192)
+                        val buf = ByteArray(65536)
                         while (true) {
                             if (task.cancelFlag.get()) break
                             val read = input.read(buf)
@@ -6465,7 +6482,6 @@ internal object OnniDownloader {
                         }
                     }
                 }
-                conn.disconnect()
                 if (chunkDownloaded >= chunkSize || task.cancelFlag.get()) break
                 if (streamEndedBeforeComplete) {
                     attempts++
@@ -6504,7 +6520,7 @@ internal object OnniDownloader {
         val videoSegments = parseHlsPlaylist(opt.url, headers)
         var audioSegments: List<HlsSegment>? = null
 
-        val audioUrl = opt.audioUrl
+        val audioUrl = opt.audioUrl ?: findGroupAudio(opt.url, headers)
         val tempAudioPart: File? = if (audioUrl != null) {
             val audioSegsDir = File(partFile.parentFile, "${partFile.name}_audio.segs")
             if (!audioSegsDir.exists()) audioSegsDir.mkdirs()
@@ -6516,7 +6532,7 @@ internal object OnniDownloader {
         task.totalSegments = totalSegs
         task.totalBytes.set(totalSegs.toLong())
 
-        val pool = Executors.newFixedThreadPool(5)
+        val pool = Executors.newFixedThreadPool(12)
         val videoTmpFile = File(partFile.parentFile, "${partFile.name}_video.tmp")
 
         for ((idx, seg) in videoSegments.withIndex()) {
@@ -6615,7 +6631,12 @@ internal object OnniDownloader {
                 File(partFile.parentFile, "${partFile.name}_audio.segs").deleteRecursively()
             } catch (_: Exception) {}
         } else {
-            videoTmpFile.renameTo(partFile)
+            synchronized(task) { task.stateString = "Making MP4\u2026" }
+            try {
+                HlsMuxer.remux(videoTmpFile, partFile)
+            } catch (e: Exception) {
+                videoTmpFile.renameTo(partFile)
+            }
         }
 
         videoTmpFile.delete()
@@ -6628,10 +6649,31 @@ internal object OnniDownloader {
         }
     }
 
+    private fun isPlaylist(file: File): Boolean = file.length() < 4_000_000 &&
+        file.inputStream().use { input ->
+            val head = ByteArray(32)
+            val n = input.read(head)
+            n > 0 && String(head, 0, n).trimStart('\uFEFF', ' ', '\n', '\r').startsWith("#EXTM3U")
+        }
+
+    private fun findGroupAudio(masterUrl: String, headers: Map<String, String>): String? {
+        val text = connect(masterUrl, headers, null).inputStream.bufferedReader().use { it.readText() }
+        val lines = text.lines().map { it.trim() }
+        fun attr(line: String, key: String) = Regex("(?:^|[:,])$key=\"([^\"]*)\"").find(line)?.groupValues?.get(1)
+        val best = lines.filter { it.startsWith("#EXT-X-STREAM-INF:") }.maxByOrNull {
+            Regex("[:,]BANDWIDTH=(\\d+)").find(it)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+        } ?: return null
+        val group = attr(best, "AUDIO") ?: return null
+        val tracks = lines.filter {
+            it.startsWith("#EXT-X-MEDIA:") && it.contains("TYPE=AUDIO") && attr(it, "GROUP-ID") == group && attr(it, "URI") != null
+        }
+        val track = tracks.firstOrNull { it.contains("DEFAULT=YES") } ?: tracks.firstOrNull() ?: return null
+        return URL(URL(masterUrl), attr(track, "URI")!!).toString()
+    }
+
     private fun parseHlsPlaylist(playlistUrl: String, headers: Map<String, String>): List<HlsSegment> {
         val conn = connect(playlistUrl, headers, null)
         val content = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-        conn.disconnect()
 
         if (!content.trimStart('\uFEFF', ' ', '\n', '\r').startsWith("#EXTM3U")) {
             throw IOException("Link is not a video playlist (expired?)")
@@ -6745,7 +6787,6 @@ internal object OnniDownloader {
                 
                 val expected = conn.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
                 val data = conn.inputStream.use { it.readBytes() }
-                conn.disconnect()
                 if (expected > 0 && data.size < expected) throw IOException("Segment cut off")
 
                 if (data.isNotEmpty() && data[0].toInt() == '<'.code) {
@@ -6753,7 +6794,8 @@ internal object OnniDownloader {
                 }
 
                 var processedData = data
-                if (fixTs && !seg.isInit && processedData.size >= 188) {
+                val isMp4 = data.size > 8 && String(data, 4, 4) in setOf("ftyp", "styp", "moof", "sidx")
+                if (fixTs && !isMp4 && !seg.isInit && processedData.size >= 188) {
                     var offset = -1
                     val searchLimit = 65536.coerceAtMost(processedData.size - 376)
                     for (o in 0..searchLimit) {
@@ -14015,6 +14057,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private var pendingImageSearch: ByteArray? = null
+    private var pendingImageTabId: String? = null
+    private val pendingNavigation = mutableSetOf<String>()
 
     private val imageSearchLauncher = registerForActivityResult(
         ActivityResultContracts.GetContent()
@@ -14058,6 +14102,8 @@ class MainActivity : AppCompatActivity() {
     fun searchImageBytes(bytes: ByteArray) {
         pendingImageSearch = bytes
         createNewTab("https://www.google.com/robots.txt", isPrivate = isPrivateMode, switchTo = true)
+        // the new tab is not the visible one yet when a cached page finishes, so remember which tab it is
+        pendingImageTabId = (if (isPrivateMode) privateTabs else normalTabs).lastOrNull()?.id
     }
 
     private val settingsLauncher = registerForActivityResult(
@@ -15030,6 +15076,9 @@ class MainActivity : AppCompatActivity() {
         tabAdapter = TabPagerAdapter()
         binding.tabViewPager.adapter = tabAdapter
         binding.tabViewPager.offscreenPageLimit = 3
+        // a changed tab must rebind in place, not be swapped for a second page view
+        ((binding.tabViewPager.getChildAt(0) as? androidx.recyclerview.widget.RecyclerView)
+            ?.itemAnimator as? androidx.recyclerview.widget.SimpleItemAnimator)?.supportsChangeAnimations = false
         binding.tabViewPager.isUserInputEnabled = false
         binding.tabViewPager.setBackgroundColor(storage.getThemeConfig().backgroundColor)
 
@@ -15187,6 +15236,7 @@ class MainActivity : AppCompatActivity() {
     fun loadUrlInCurrentTab(url: String) {
         val tab = currentTab()
         if (tab != null) {
+            if (webViewCache[tab.id]?.url != url) pendingNavigation.add(tab.id)
             tab.url = url
             tab.lastVisitedUrl = url
             tab.isStartPage = false
@@ -15727,7 +15777,17 @@ class MainActivity : AppCompatActivity() {
                         return super.shouldInterceptRequest(view, request)
                     }
 
+                    // Google and similar sites change the address without loading a new page
+                    override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                        super.doUpdateVisitedHistory(view, url, isReload)
+                        if (url == null || !url.startsWith("http") || tab.isStartPage || tab.id in pendingNavigation) return
+                        tab.url = url
+                        tab.lastVisitedUrl = url
+                        if (currentTab()?.id == tab.id) updateChromeUI()
+                    }
+
                     override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                        pendingNavigation.remove(tab.id)
                         if (url?.startsWith("https://search.app.goo.gl/") == true) {
                             view?.stopLoading()
                             if (view?.canGoBack() == true) view.goBack()
@@ -15759,8 +15819,12 @@ class MainActivity : AppCompatActivity() {
                     }
 
                     override fun onPageFinished(view: WebView?, url: String?) {
+                        if (view?.getTag(R.id.webView) == true) {
+                            view.setTag(R.id.webView, false)
+                            view.clearHistory()
+                        }
                         val imageBytes = pendingImageSearch
-                        if (imageBytes != null && view != null && view === currentWebView() && url?.contains("google.com") == true) {
+                        if (imageBytes != null && view != null && tab.id == pendingImageTabId && url?.contains("google.com") == true) {
                             pendingImageSearch = null
                             ImageSearch.uploadBytes(view, imageBytes)
                         }
@@ -15907,7 +15971,12 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 b.swipeRefreshLayout.setOnRefreshListener { wv.reload() }
-                if (wv.url != tab.url && tab.url.isNotBlank()) {
+                // a reused page view still holds the previous tab's page
+                val reused = wv.tag != null && wv.tag != tab.id
+                wv.tag = tab.id
+                webViewCache.entries.removeAll { it.value === wv && it.key != tab.id }
+                if (reused) wv.setTag(R.id.webView, true)
+                if ((reused || wv.url != tab.url) && tab.url.isNotBlank()) {
                     wv.loadUrl(tab.url)
                 }
             }
@@ -19710,135 +19779,243 @@ internal object DownloadSheet {
 ''',
     "app/src/main/java/com/onni/browser/HlsMuxer.kt": r'''package com.onni.browser
 
+import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
+import kotlin.math.max
 
 internal object HlsMuxer {
 
+    private const val MIN_BUFFER_SIZE = 4 * 1024 * 1024 // 4 MB
+    private const val DISCONTINUITY_THRESHOLD_US = 10_000_000L // 10 seconds
+
+    @Throws(IOException::class)
     fun merge(video: File, audio: File, out: File) {
         var videoExtractor: MediaExtractor? = null
         var audioExtractor: MediaExtractor? = null
         var muxer: MediaMuxer? = null
+        var success = false
 
         try {
             videoExtractor = MediaExtractor().apply { setDataSource(video.absolutePath) }
             audioExtractor = MediaExtractor().apply { setDataSource(audio.absolutePath) }
-
             muxer = MediaMuxer(out.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
 
-            val videoTrackIndex = selectTrack(videoExtractor, "video/")
-            val audioTrackIndex = selectTrack(audioExtractor, "audio/")
-
-            if (videoTrackIndex < 0 || audioTrackIndex < 0) {
-                throw IOException("Both a video track in the video file and an audio track in the audio file are required.")
-            }
-
-            var videoOutIndex = -1
-            var audioOutIndex = -1
-            var maxBufferSize = 4 * 1024 * 1024 // 4 MB default direct buffer
-
-            videoExtractor.selectTrack(videoTrackIndex)
-            val videoFormat = videoExtractor.getTrackFormat(videoTrackIndex)
-            videoOutIndex = muxer.addTrack(videoFormat)
-            if (videoFormat.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
-                maxBufferSize = maxOf(maxBufferSize, videoFormat.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE))
-            }
-
-            audioExtractor.selectTrack(audioTrackIndex)
-            val audioFormat = audioExtractor.getTrackFormat(audioTrackIndex)
-            audioOutIndex = muxer.addTrack(audioFormat)
-            if (audioFormat.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
-                maxBufferSize = maxOf(maxBufferSize, audioFormat.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE))
-            }
-
-            // Determine minimum start offset to keep A/V in sync and avoid negative timestamps
-            val videoFirstTime = getFirstSampleTime(videoExtractor)
-            val audioFirstTime = getFirstSampleTime(audioExtractor)
-            val startOffset = minOf(videoFirstTime, audioFirstTime)
+            val videoSource = Source.create(videoExtractor, "video/", muxer, requireVideo = true, requireAudio = false)
+                ?: throw IOException("No video track found")
+            val audioSource = Source.create(audioExtractor, "audio/", muxer, requireVideo = false, requireAudio = true)
+                ?: throw IOException("No audio track found")
 
             muxer.start()
+            muxStreams(listOf(videoSource, audioSource), muxer)
 
-            val buffer = ByteBuffer.allocateDirect(maxBufferSize)
-            val bufferInfo = android.media.MediaCodec.BufferInfo()
+            muxer.stop()
+            success = true
+        } catch (e: Exception) {
+            if (e is IOException) throw e
+            throw IOException("Merge failed: ${e.message}", e)
+        } finally {
+            try { videoExtractor?.release() } catch (_: Exception) {}
+            try { audioExtractor?.release() } catch (_: Exception) {}
+            try { muxer?.release() } catch (_: Exception) {}
+            if (!success) {
+                try { if (out.exists()) out.delete() } catch (_: Exception) {}
+            }
+        }
+    }
 
-            var isVideoDone = false
-            var isAudioDone = false
+    @Throws(IOException::class)
+    fun remux(input: File, out: File) {
+        var extractor: MediaExtractor? = null
+        var muxer: MediaMuxer? = null
+        var success = false
 
-            while (!isVideoDone || !isAudioDone) {
-                val videoTime = if (!isVideoDone) videoExtractor.sampleTime else Long.MAX_VALUE
-                val audioTime = if (!isAudioDone) audioExtractor.sampleTime else Long.MAX_VALUE
+        try {
+            extractor = MediaExtractor().apply { setDataSource(input.absolutePath) }
+            muxer = MediaMuxer(out.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
 
-                // Interleave samples by timestamp
-                if (!isVideoDone && (videoTime <= audioTime || isAudioDone)) {
-                    bufferInfo.offset = 0
-                    bufferInfo.size = videoExtractor.readSampleData(buffer, 0)
-                    if (bufferInfo.size < 0) {
-                        isVideoDone = true
-                    } else {
-                        bufferInfo.presentationTimeUs = maxOf(0L, videoExtractor.sampleTime - startOffset)
-                        bufferInfo.flags = translateFlags(videoExtractor.sampleFlags)
-                        muxer.writeSampleData(videoOutIndex, buffer, bufferInfo)
-                        videoExtractor.advance()
+            val source = Source.create(extractor, null, muxer, requireVideo = true, requireAudio = true)
+                ?: throw IOException("At least one video or audio track is required for remuxing.")
+
+            muxer.start()
+            muxStreams(listOf(source), muxer)
+
+            muxer.stop()
+            success = true
+        } catch (e: Exception) {
+            if (e is IOException) throw e
+            throw IOException("Remux failed: ${e.message}", e)
+        } finally {
+            try { extractor?.release() } catch (_: Exception) {}
+            try { muxer?.release() } catch (_: Exception) {}
+            if (!success) {
+                try { if (out.exists()) out.delete() } catch (_: Exception) {}
+            }
+        }
+    }
+
+    private class Source(
+        val extractor: MediaExtractor,
+        val trackMap: Map<Int, Int> // extractorTrack -> muxerTrack
+    ) {
+        val isAudioMap = mutableMapOf<Int, Boolean>()
+        val lastRaw = mutableMapOf<Int, Long>()
+        val offset = mutableMapOf<Int, Long>()
+        val lastOut = mutableMapOf<Int, Long>()
+
+        companion object {
+            fun create(
+                extractor: MediaExtractor,
+                mimePrefix: String?,
+                muxer: MediaMuxer,
+                requireVideo: Boolean,
+                requireAudio: Boolean
+            ): Source? {
+                val trackMap = mutableMapOf<Int, Int>()
+                val isAudioMap = mutableMapOf<Int, Boolean>()
+                var videoFound = false
+                var audioFound = false
+
+                for (i in 0 until extractor.trackCount) {
+                    val format = extractor.getTrackFormat(i)
+                    val mime = format.getString(MediaFormat.KEY_MIME) ?: continue
+
+                    val isVideo = mime.startsWith("video/")
+                    val isAudio = mime.startsWith("audio/")
+
+                    val matches = when {
+                        mimePrefix != null -> mime.startsWith(mimePrefix)
+                        else -> (isVideo && !videoFound) || (isAudio && !audioFound)
                     }
-                } else if (!isAudioDone) {
-                    bufferInfo.offset = 0
-                    bufferInfo.size = audioExtractor.readSampleData(buffer, 0)
-                    if (bufferInfo.size < 0) {
-                        isAudioDone = true
-                    } else {
-                        bufferInfo.presentationTimeUs = maxOf(0L, audioExtractor.sampleTime - startOffset)
-                        bufferInfo.flags = translateFlags(audioExtractor.sampleFlags)
-                        muxer.writeSampleData(audioOutIndex, buffer, bufferInfo)
-                        audioExtractor.advance()
+
+                    if (matches) {
+                        if (isVideo && videoFound && mimePrefix == null) continue
+                        if (isAudio && audioFound && mimePrefix == null) continue
+
+                        try {
+                            val muxerTrack = muxer.addTrack(format)
+                            extractor.selectTrack(i)
+                            trackMap[i] = muxerTrack
+                            isAudioMap[muxerTrack] = isAudio
+                            if (isVideo) videoFound = true
+                            if (isAudio) audioFound = true
+                            if (mimePrefix != null) break
+                        } catch (e: Exception) {
+                            if (isAudio) {
+                                throw IOException("MediaMuxer rejected audio track: ${e.message}", e)
+                            } else {
+                                throw IOException("MediaMuxer rejected video track: ${e.message}", e)
+                            }
+                        }
+                    }
+                }
+
+                if (trackMap.isEmpty()) return null
+                if (requireVideo && mimePrefix == "video/" && !videoFound) return null
+                if (requireAudio && mimePrefix == "audio/" && !audioFound) return null
+                if (mimePrefix == null && !videoFound && !audioFound) return null
+
+                return Source(extractor, trackMap).apply {
+                    for ((_, muxerTrack) in trackMap) {
+                        this.isAudioMap[muxerTrack] = isAudioMap[muxerTrack] == true
                     }
                 }
             }
-
-            muxer.stop()
-
-        } catch (e: Exception) {
-            if (out.exists()) {
-                out.delete()
-            }
-            throw if (e is IOException) e else IOException("Failed to merge HLS streams: ${e.message}", e)
-        } finally {
-            try {
-                videoExtractor?.release()
-            } catch (_: Exception) {}
-            try {
-                audioExtractor?.release()
-            } catch (_: Exception) {}
-            try {
-                muxer?.release()
-            } catch (_: Exception) {}
         }
     }
 
-    private fun selectTrack(extractor: MediaExtractor, mimePrefix: String): Int {
-        for (i in 0 until extractor.trackCount) {
-            val format = extractor.getTrackFormat(i)
-            val mime = format.getString(MediaFormat.KEY_MIME) ?: continue
-            if (mime.startsWith(mimePrefix, ignoreCase = true)) {
-                return i
+    private fun muxStreams(sources: List<Source>, muxer: MediaMuxer) {
+        var maxSize = MIN_BUFFER_SIZE
+        for (source in sources) {
+            for (i in 0 until source.extractor.trackCount) {
+                try {
+                    val format = source.extractor.getTrackFormat(i)
+                    if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+                        maxSize = max(maxSize, format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE))
+                    }
+                } catch (_: Exception) {}
             }
         }
-        return -1
-    }
 
-    private fun getFirstSampleTime(extractor: MediaExtractor): Long {
-        return if (extractor.sampleTime >= 0) extractor.sampleTime else 0L
-    }
+        val buffer = ByteBuffer.allocateDirect(maxSize)
+        val bufferInfo = MediaCodec.BufferInfo()
 
-    private fun translateFlags(extractorFlags: Int): Int {
-        var flags = 0
-        if ((extractorFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
-            flags = flags or android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME
+        // shared start time keeps audio and video in sync
+        var base = Long.MAX_VALUE
+        for (source in sources) {
+            val time = source.extractor.sampleTime
+            if (time >= 0 && time < base) base = time
         }
-        return flags
+        if (base == Long.MAX_VALUE) base = 0L
+
+        while (true) {
+            var bestSource: Source? = null
+            var bestMuxerTrack = -1
+            var bestRaw = 0L
+            var bestTime = Long.MAX_VALUE
+            var bestSize = -1
+            var bestFlags = 0
+
+            for (source in sources) {
+                val trackIndex = source.extractor.sampleTrackIndex
+                if (trackIndex < 0) continue
+                val muxerTrack = source.trackMap[trackIndex] ?: continue
+
+                val raw = source.extractor.sampleTime
+                if (raw < 0) continue
+
+                val lastR = source.lastRaw[muxerTrack]
+                var off = source.offset[muxerTrack] ?: 0L
+                if (lastR != null) {
+                    val diff = raw - lastR
+                    if (diff < -DISCONTINUITY_THRESHOLD_US || diff > DISCONTINUITY_THRESHOLD_US) {
+                        off += lastR - raw + 33333L
+                        source.offset[muxerTrack] = off
+                    }
+                }
+                var outTime = max(0L, raw + off - base)
+
+                if (source.isAudioMap[muxerTrack] == true) {
+                    val lastO = source.lastOut[muxerTrack]
+                    if (lastO != null && outTime <= lastO) {
+                        outTime = lastO + 1L
+                    }
+                }
+
+                if (outTime < bestTime) {
+                    bestTime = outTime
+                    bestSource = source
+                    bestMuxerTrack = muxerTrack
+                    bestRaw = raw
+                }
+            }
+
+            if (bestSource == null) break
+
+            buffer.clear()
+            val sampleSize = bestSource.extractor.readSampleData(buffer, 0)
+            if (sampleSize < 0) {
+                bestSource.extractor.advance()
+                continue
+            }
+
+            bestSource.lastRaw[bestMuxerTrack] = bestRaw
+            bestSource.lastOut[bestMuxerTrack] = bestTime
+
+            var flags = 0
+            if ((bestSource.extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
+                flags = flags or MediaCodec.BUFFER_FLAG_KEY_FRAME
+            }
+
+            bufferInfo.set(0, sampleSize, bestTime, flags)
+            muxer.writeSampleData(bestMuxerTrack, buffer, bufferInfo)
+
+            bestSource.extractor.advance()
+        }
     }
 }
 ''',
