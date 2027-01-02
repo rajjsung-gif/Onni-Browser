@@ -7995,6 +7995,9 @@ internal object Sound3dDialog {
             cur = p; Sound3D.save(context, p); onChange(p); styleChips()
         }
         root.addView(TextView(context).apply { text = "3D Sound"; textSize = 19f; setTextColor(Color.WHITE); setPadding(0, 0, 0, dp(10)) })
+        root.addView(TextView(context).apply {
+            text = Sound3dHelp.intro; textSize = 11f; setTextColor(Color.argb(190, 225, 232, 242)); setPadding(0, 0, 0, dp(10))
+        })
         val chipRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         Sound3D.presets.forEach { (name, p) ->
             val tv = TextView(context).apply {
@@ -8035,10 +8038,17 @@ internal object Sound3dDialog {
                 override fun onStopTrackingTouch(sb: SeekBar?) {}
             })
             rows += SliderRow(bar, vv, pair.first, fmt)
-            body.addView(hdr); body.addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(6) })
+            body.addView(hdr)
+            Sound3dHelp.tips[label]?.let { tip ->
+                body.addView(TextView(context).apply { text = tip; textSize = 11f; setTextColor(Color.argb(160, 225, 232, 242)) })
+            }
+            body.addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) })
         }
         nightSwitch.setOnCheckedChangeListener { _, checked -> if (!syncing) commit(cur.copy(preset = "Custom", night = checked)) }
         body.addView(nightSwitch)
+        Sound3dHelp.tips["Night Mode"]?.let { tip ->
+            body.addView(TextView(context).apply { text = tip; textSize = 11f; setTextColor(Color.argb(160, 225, 232, 242)) })
+        }
         root.addView(ScrollView(context).apply { addView(body) }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         val btns = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END; setPadding(0, dp(10), 0, 0) }
         val defPreset = Sound3D.presets.entries.firstOrNull()
@@ -8117,7 +8127,7 @@ function ensureGraph(){
 if(!ctx){var AC=window.AudioContext||window.webkitAudioContext;if(!AC)return false;ctx=new AC();}
 if(g)return true;
 var c=ctx,inp=c.createGain(),dry=c.createGain(),wet=c.createGain(),post=c.createGain();
-post.gain.value=0.75;
+post.gain.value=0.9;
 var bass=c.createBiquadFilter();bass.type='lowshelf';bass.frequency.value=120;
 var sub=c.createBiquadFilter();sub.type='peaking';sub.frequency.value=60;sub.Q.value=1.0;
 var treb=c.createBiquadFilter();treb.type='highshelf';treb.frequency.value=4200;
@@ -8156,30 +8166,43 @@ return true;
 }
 
 function applyParams(){
-if(!ctx||!g)return;
-var t=ctx.currentTime,tc=0.05,p=st.p,on=st.on;
-var w=p.width/100,dp=p.depth/100,rm=p.room/100,rv=p.reverb/100,sr=p.surround/100;
-g.dry.gain.setTargetAtTime(on?0:1,t,tc);
-g.wet.gain.setTargetAtTime(on?1:0,t,tc);
-g.bass.gain.setTargetAtTime((p.bass/100)*12,t,tc);
-g.sub.gain.setTargetAtTime((p.subBass/100)*9,t,tc);
-g.voice.gain.setTargetAtTime(((p.voice-50)/50)*8,t,tc);
-g.treb.gain.setTargetAtTime(((p.treble-50)/50)*9,t,tc);
-g.sideG.gain.setTargetAtTime(0.4+w*2.1,t,tc);
-g.decG.gain.setTargetAtTime(0.18+w*0.5+sr*0.32,t,tc);
-g.dirG.gain.setTargetAtTime(0.75-sr*0.22,t,tc);
-g.surG.gain.setTargetAtTime(sr*1.15,t,tc);
-g.pre.delayTime.setTargetAtTime(0.006+dp*0.058,t,tc);
-g.erG.gain.setTargetAtTime(dp*0.52+rm*0.24,t,tc);
-g.revG.gain.setTargetAtTime(rv*0.85,t,tc);
-g.loud.gain.setTargetAtTime(0.78+(p.loudness/100)*0.65+(p.night?0.32:0),t,tc);
-g.bal.pan.setTargetAtTime((p.balance-50)/50,t,tc);
-g.comp.threshold.setTargetAtTime(p.night?-24:-10,t,tc);
-g.comp.ratio.setTargetAtTime(p.night?14:6,t,tc);
-g.comp.knee.setTargetAtTime(p.night?12:10,t,tc);
-g.comp.attack.setTargetAtTime(p.night?0.002:0.004,t,tc);
-g.comp.release.setTargetAtTime(p.night?0.18:0.12,t,tc);
-if(on&&lastRoom!==p.room){lastRoom=p.room;try{g.conv.buffer=buildIR(ctx,p.room);}catch(e){}}
+if(!g||!ctx)return;
+var t=ctx.currentTime,p=st.p;
+function clamp(v,lo,hi){return Math.min(hi,Math.max(lo,v));}
+function set(param,val,tc){if(param&&param.setTargetAtTime)param.setTargetAtTime(val,t,tc||0.025);}
+var width=clamp(p.width||0,0,100)/100,depth=clamp(p.depth||0,0,100)/100;
+var room=clamp(p.room||0,0,100),roomN=room/100;
+var rev=clamp(p.reverb||0,0,100)/100,sur=clamp(p.surround||0,0,100)/100;
+var bass=clamp(p.bass||0,0,100)/100,sub=clamp(p.subBass||0,0,100)/100;
+var loud=clamp(p.loudness,0,100)/100;
+var night=!!p.night;
+set(g.dry.gain,st.on?0:1,0.03);
+set(g.wet.gain,st.on?1:0,0.03);
+var bassDb=clamp(bass*7,0,7),subDb=clamp(sub*4,0,4);
+var voiceDb=clamp(((p.voice-50)/50)*5,-5,5),trebDb=clamp(((p.treble-50)/50)*5,-5,5);
+set(g.bass.gain,bassDb);set(g.sub.gain,subDb);set(g.voice.gain,voiceDb);set(g.treb.gain,trebDb);
+var sideVal=clamp(width<=0.5?width*2:1+(width-0.5)*1.4,0,1.7);
+var decVal=clamp((width*0.6+depth*0.4)*0.3,0,0.3);
+set(g.sideG.gain,sideVal);set(g.decG.gain,decVal);
+var surVal=clamp(sur*0.4,0,0.4);
+set(g.dirG.gain,clamp(1-surVal,0.6,1.0));set(g.surG.gain,surVal);
+set(g.pre.delayTime,clamp(0.004+(roomN*0.65+depth*0.35)*0.014,0.004,0.018),0.04);
+var erVal=clamp((roomN*0.4+depth*0.35+rev*0.25)*0.08,0,0.08);
+var revVal=clamp(rev*(0.4+0.6*roomN)*0.16,0,0.16);
+set(g.erG.gain,erVal);set(g.revG.gain,revVal);
+var roomKey=Math.round(room);
+if(st.on&&roomKey!==lastRoom){lastRoom=roomKey;try{g.conv.buffer=buildIR(ctx,room);}catch(e){}}
+var low=Math.max(0,bassDb)+Math.max(0,subDb),high=Math.max(0,voiceDb)+Math.max(0,trebDb);
+var peak=Math.max(low,high)+Math.min(low,high)*0.25;
+var spatial=Math.max(0,sideVal-1)*2.0+decVal*2.0+erVal*4.0+revVal*4.0;
+var headroom=Math.pow(10,-(peak*0.5+spatial*0.5)/20);
+set(g.loud.gain,clamp((0.8+loud*0.2)*headroom,0.4,1.0),0.03);
+if(g.bal&&g.bal.pan)set(g.bal.pan,clamp((p.balance-50)/50,-1,1));
+set(g.comp.threshold,night?-24:-12,0.04);
+set(g.comp.ratio,night?8:3,0.04);
+set(g.comp.knee,24,0.04);
+set(g.comp.attack,night?0.004:0.006,0.04);
+set(g.comp.release,night?0.25:0.15,0.04);
 }
 
 function isSameOrLocal(u){
@@ -8301,6 +8324,111 @@ if(window.parent&&window.parent!==window){try{window.parent.postMessage({__onni3
             cb(if (v == "null" || v == "undefined") "" else v)
         }
     }
+}
+''',
+
+    "app/src/main/java/com/onni/browser/ImageSearch.kt": r'''package com.onni.browser
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.Base64
+import android.webkit.WebView
+import java.io.ByteArrayOutputStream
+import java.net.URLEncoder
+import kotlin.math.roundToInt
+
+internal object ImageSearch {
+    private const val LENS_BASE = "https://lens.google.com/"
+    private const val MAX_SIDE = 1200
+    private const val JPEG_QUALITY = 88
+
+    fun urlFor(imageUrl: String): String =
+        "${LENS_BASE}uploadbyurl?url=${URLEncoder.encode(imageUrl, "UTF-8")}"
+
+    fun uploadBytes(webView: WebView, bytes: ByteArray) {
+        val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+        val html = """
+            <!doctype html>
+            <html>
+            <head><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+            <body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#121212;color:#e0e0e0;font-family:sans-serif">
+              <div>Image search ho raha hai...</div>
+              <form id="f" method="POST" enctype="multipart/form-data" action="https://lens.google.com/v3/upload?hl=en&amp;re=df&amp;ep=gisbubb" style="display:none">
+                <input id="i" type="file" name="encoded_image">
+              </form>
+              <script>
+                (function () {
+                  var raw = atob("$b64");
+                  var buf = new Uint8Array(raw.length);
+                  for (var k = 0; k < raw.length; k++) buf[k] = raw.charCodeAt(k);
+                  var file = new File([buf], "image.jpg", { type: "image/jpeg" });
+                  var dt = new DataTransfer();
+                  dt.items.add(file);
+                  document.getElementById("i").files = dt.files;
+                  document.getElementById("f").submit();
+                })();
+              </script>
+            </body>
+            </html>
+        """.trimIndent()
+        webView.loadDataWithBaseURL(LENS_BASE, html, "text/html", "UTF-8", null)
+    }
+
+    fun load(context: Context, uri: Uri): ByteArray? {
+        var bmp: Bitmap? = null
+        return try {
+            val cr = context.contentResolver
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            var sample = 1
+            val longest = maxOf(bounds.outWidth, bounds.outHeight)
+            while (longest / (sample * 2) >= MAX_SIDE) sample *= 2
+            val decoded = cr.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+            } ?: return null
+            bmp = decoded
+            val maxDim = maxOf(decoded.width, decoded.height)
+            val target = if (maxDim > MAX_SIDE) {
+                val s = MAX_SIDE.toFloat() / maxDim
+                val w = (decoded.width * s).roundToInt().coerceAtLeast(1)
+                val h = (decoded.height * s).roundToInt().coerceAtLeast(1)
+                Bitmap.createScaledBitmap(decoded, w, h, true).also {
+                    if (it !== decoded) { decoded.recycle(); bmp = it }
+                }
+            } else decoded
+            ByteArrayOutputStream().use { out ->
+                if (target.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)) out.toByteArray() else null
+            }
+        } catch (_: Throwable) { null } finally { bmp?.recycle() }
+    }
+}
+''',
+
+    "app/src/main/java/com/onni/browser/Sound3dHelp.kt": r'''package com.onni.browser
+
+internal object Sound3dHelp {
+    val intro: String =
+        "Presets se fast tuning karein. Best 3D effect ke liye headphones lagayein.\n" +
+            "Agar sound echo kare to Reverb aur Room Size kam karein.\n" +
+            "Agar sound phate/crackle kare to Bass, Sub Bass aur Loudness kam karein."
+
+    val tips: Map<String, String> = mapOf(
+        "3D Width" to "Sound left-right kitna phaila hai. Badhane se wide lagta hai, kam karne se center me aata hai.",
+        "Depth" to "Sound kitna paas ya door lage. Badhane se door/3D feel, kam karne se paas lagta hai.",
+        "Room Size" to "Room ka virtual size. Badhane se bada hall lagta hai, kam karne se chhota tight room.",
+        "Reverb" to "Sound ka echo/goonj. Badhane se zyada goonj aati hai, kam karne se clear aur dry lagta hai.",
+        "Surround" to "Charo taraf ka 3D feel. Badhane se surround badhta hai, kam karne se normal stereo lagta hai.",
+        "Bass" to "Low punchy sound. Badhane se dhamak badhti hai, kam karne se sound halka aur saaf lagta hai.",
+        "Sub Bass" to "Sabse gehri bass/vibration. Badhane se rumble badhta hai, kam karne se heavy thump kam hota hai.",
+        "Voice Clarity" to "Awaaz/dialogue saaf karta hai. Badhane se vocals clear aate hain, kam karne se dabe lagte hain.",
+        "Treble" to "High/sharp detail sound. Badhane se sound bright lagta hai, kam karne se soft lagta hai.",
+        "Loudness" to "Overall volume boost. Badhane se sound tez lagta hai, kam karne se distort-free rehta hai.",
+        "Balance" to "Left-Right level. Kam karne se left, badhane se right side zyada; beech me dono barabar.",
+        "Night Mode" to "Tez aur dheemi awaaz barabar karta hai. On karne se raat me aaram, off se normal sound."
+    )
 }
 ''',
 
@@ -13763,6 +13891,43 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private var pendingImageSearch: ByteArray? = null
+
+    private val imageSearchLauncher = registerForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri -> if (uri != null) searchImage(uri) }
+
+    // browser gallery and phone gallery, then Google Lens
+    fun openImageSearch() {
+        ScreenshotGallery.showPicker(
+            this,
+            false,
+            { uris -> uris?.firstOrNull()?.let { searchImage(it) } },
+            {
+                try {
+                    imageSearchLauncher.launch("image/*")
+                } catch (_: Exception) {
+                    Toast.makeText(this, "No gallery app found", Toast.LENGTH_SHORT).show()
+                }
+            }
+        )
+    }
+
+    private fun searchImage(uri: Uri) {
+        Thread {
+            val bytes = ImageSearch.load(this, uri)
+            runOnUiThread {
+                if (bytes == null) Toast.makeText(this, "Image could not be read", Toast.LENGTH_SHORT).show()
+                else searchImageBytes(bytes)
+            }
+        }.start()
+    }
+
+    fun searchImageBytes(bytes: ByteArray) {
+        pendingImageSearch = bytes
+        createNewTab("https://www.google.com/robots.txt", isPrivate = isPrivateMode, switchTo = true)
+    }
+
     private val settingsLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -14476,6 +14641,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleExternalScheme(view: WebView?, url: String): Boolean {
         val lowerUrl = url.lowercase()
+        // Google's camera button tries to open the Lens app: use our own picker instead
+        if ((lowerUrl.startsWith("intent:") || lowerUrl.startsWith("googleapp:") || lowerUrl.startsWith("googlelens:")) &&
+            lowerUrl.contains("lens")
+        ) {
+            openImageSearch()
+            return true
+        }
         if (lowerUrl.startsWith("http:") ||
             lowerUrl.startsWith("https:") ||
             lowerUrl.startsWith("about:") ||
@@ -15443,6 +15615,11 @@ class MainActivity : AppCompatActivity() {
                     }
 
                     override fun onPageFinished(view: WebView?, url: String?) {
+                        val imageBytes = pendingImageSearch
+                        if (imageBytes != null && view != null && view === currentWebView() && url?.contains("google.com") == true) {
+                            pendingImageSearch = null
+                            ImageSearch.uploadBytes(view, imageBytes)
+                        }
                         val failed = offlineFailedUrl
                         if (failed != null) OfflineScreen.show(b.root, wv, failed) else OfflineScreen.hide(b.root, wv)
                         offlineFailedUrl = null
@@ -16171,12 +16348,17 @@ object DialogsAndScreens {
             activity.shareText(targetUrl)
         })
         scrollContent.addView(createRow(com.onni.browser.R.drawable.ic_ctx_search, "Search image") {
-            val encoded = try {
-                java.net.URLEncoder.encode(targetUrl, "UTF-8")
-            } catch (_: Exception) {
-                targetUrl
+            if (targetUrl.startsWith("http")) {
+                activity.createNewTab(ImageSearch.urlFor(targetUrl), isPrivate = false, switchTo = true)
+            } else {
+                val bytes = try {
+                    android.util.Base64.decode(targetUrl.substringAfter("base64,"), android.util.Base64.DEFAULT)
+                } catch (_: Exception) {
+                    null
+                }
+                if (targetUrl.startsWith("data:") && bytes != null) activity.searchImageBytes(bytes)
+                else Toast.makeText(activity, "This image cannot be searched", Toast.LENGTH_SHORT).show()
             }
-            activity.createNewTab("https://google.com" + encoded, isPrivate = false, switchTo = true)
         })
 
         val widthSpec = View.MeasureSpec.makeMeasureSpec(dp(290f), View.MeasureSpec.EXACTLY)
@@ -16268,6 +16450,9 @@ object DialogsAndScreens {
         b.menuActionsCard.background = MenuGlass.section(activity)
         b.menuActionsCard.addView(ScreenshotGallery.menuRow(activity, android.R.drawable.ic_menu_camera, "Take screenshot") {
             activity.dismissGlassOverlay { ScreenshotGallery.capture(activity) }
+        })
+        b.menuActionsCard.addView(ScreenshotGallery.menuRow(activity, android.R.drawable.ic_menu_search, "Image search") {
+            activity.dismissGlassOverlay { activity.openImageSearch() }
         })
         b.menuActionsCard.addView(ScreenshotGallery.menuRow(activity, android.R.drawable.ic_menu_gallery, "Screenshot gallery") {
             activity.dismissGlassOverlay { ScreenshotGallery.showGallery(activity) }
