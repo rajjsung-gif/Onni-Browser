@@ -8292,11 +8292,11 @@ set(g.bass.gain,bassDb);set(g.sub.gain,subDb);set(g.voice.gain,voiceDb);set(g.tr
 var sideVal=clamp(width<=0.5?width*2:1+(width-0.5)*1.4,0,1.7);
 var decVal=clamp((width*0.6+depth*0.4)*0.3,0,0.3);
 set(g.sideG.gain,sideVal);set(g.decG.gain,decVal);
-var surVal=clamp(sur*0.4,0,0.4);
-set(g.dirG.gain,clamp(1-surVal,0.6,1.0));set(g.surG.gain,surVal);
+var surVal=clamp(sur*0.85,0,0.85);
+set(g.dirG.gain,clamp(1-surVal*0.62,0.38,1.0));set(g.surG.gain,surVal);
 set(g.pre.delayTime,clamp(0.004+(roomN*0.65+depth*0.35)*0.014,0.004,0.018),0.04);
-var erVal=clamp((roomN*0.4+depth*0.35+rev*0.25)*0.08,0,0.08);
-var revVal=clamp(rev*(0.4+0.6*roomN)*0.16,0,0.16);
+var erVal=clamp((roomN*0.38+depth*0.32+rev*0.30)*0.24,0,0.24);
+var revVal=clamp(rev*(0.35+0.65*roomN)*0.42,0,0.42);
 set(g.erG.gain,erVal);set(g.revG.gain,revVal);
 var roomKey=Math.round(room);
 if(st.on&&roomKey!==lastRoom){lastRoom=roomKey;try{g.conv.buffer=buildIR(ctx,room);}catch(e){}}
@@ -8341,6 +8341,9 @@ if(hooked.has(v))return 'active';
 if(reloading.has(v))return '';
 var src=v.currentSrc||v.src||'';
 if(!src)return 'novideo';
+// blob: HLS/MSE URLs must never be reloaded or assigned crossOrigin.
+// Their origin is inherited from the creating page; attempt a direct hook.
+if(src.indexOf('blob:')===0)return hookEl(v)?'active':'blocked';
 if(isSameOrLocal(src))return hookEl(v)?'active':'blocked';
 if(src.indexOf('http')!==0)return 'blocked';
 var c=cors[src];
@@ -8377,8 +8380,12 @@ if((rank[r]||0)>(rank[best]||0))best=r;
 if(best)rep(best);
 }
 function resumeTry(){
+if(!st.on)return;
+if(!ensureGraph())return;
 if(ctx&&ctx.state!=='running'){
 try{var pr=ctx.resume();if(pr&&pr.then)pr.then(function(){if(st.on&&ctx.state==='running')scan();}).catch(function(){});}catch(e){}
+}else if(ctx&&ctx.state==='running'){
+try{scan();}catch(e){}
 }
 }
 function relay(){
@@ -8436,6 +8443,7 @@ if(window.parent&&window.parent!==window){try{window.parent.postMessage({__onni3
         }
     }
 }
+
 ''',
 
     "app/src/main/java/com/onni/browser/ImageSearch.kt": r'''package com.onni.browser
@@ -9250,6 +9258,7 @@ class OnniVideoPlayerOverlay(
     private var dynamicsProcessing: DynamicsProcessing? = null
     private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null
+    private var native3dAvailable = false
 
     private var subtitlesEnabled = false
     private var isFetchingSubtitles = false
@@ -11342,8 +11351,10 @@ class OnniVideoPlayerOverlay(
     private val sound3dTicker = object : Runnable {
         override fun run() {
             if (isReleased || !is3dSurroundOn) return
+            val params = Sound3D.load(activity)
+            applyNativeAudioParams(params)
             webView?.let {
-                Sound3D.update(it, Sound3D.load(activity))
+                Sound3D.update(it, params)
                 report3dStatus(it)
             }
             handler.postDelayed(this, 1500L)
@@ -11360,14 +11371,124 @@ class OnniVideoPlayerOverlay(
         Sound3dAgent.status(view) { status ->
             if (isReleased || !is3dSurroundOn || status == last3dStatus) return@status
             last3dStatus = status
-            val message = when (status) {
-                "active" -> "3D Sound is working on this video"
-                "blocked" -> "This site does not allow 3D sound on its video"
-                "nogesture" -> "Tap the video once to start 3D sound"
+            val message = when {
+                native3dAvailable -> "3D Sound ON • Android audio effects active"
+                status == "active" -> "3D Sound is working on this video"
+                status == "blocked" -> "This site blocks Web Audio 3D; native audio effects unavailable"
+                status == "nogesture" -> "Tap the video once to start 3D sound"
                 else -> null
             }
             message?.let { Toast.makeText(activity, it, Toast.LENGTH_SHORT).show() }
         }
+    }
+
+    /**
+     * Android global output-mix effects (audio session 0) work independently of
+     * WebView media/CORS. Some OEMs deny global effects; keep Web Audio as the
+     * parallel fallback and report native availability honestly.
+     */
+    private fun initializeNativeAudioEffects() {
+        if (dspInitialized) return
+        dspInitialized = true
+        native3dAvailable = false
+        try {
+            virtualizer = try { Virtualizer(0, 0) } catch (_: Throwable) { null }
+            bassBoost = try { BassBoost(0, 0) } catch (_: Throwable) { null }
+            presetReverb = try { PresetReverb(0, 0) } catch (_: Throwable) { null }
+            equalizer = try { Equalizer(0, 0) } catch (_: Throwable) { null }
+
+            var anyEnabled = false
+            virtualizer?.let { fx ->
+                try { fx.enabled = true; anyEnabled = anyEnabled || fx.enabled } catch (_: Throwable) {}
+            }
+            bassBoost?.let { fx ->
+                try { fx.enabled = true; anyEnabled = anyEnabled || fx.enabled } catch (_: Throwable) {}
+            }
+            presetReverb?.let { fx ->
+                try { fx.enabled = true; anyEnabled = anyEnabled || fx.enabled } catch (_: Throwable) {}
+            }
+            equalizer?.let { fx ->
+                try { fx.enabled = true; anyEnabled = anyEnabled || fx.enabled } catch (_: Throwable) {}
+            }
+            native3dAvailable = anyEnabled
+        } catch (_: Throwable) {
+            native3dAvailable = false
+        }
+        applyNativeAudioParams(Sound3D.load(activity))
+    }
+
+    private fun applyNativeAudioParams(params: Sound3dParams) {
+        if (!dspInitialized) return
+        val width = params.width.coerceIn(0, 100)
+        val bass = params.bass.coerceIn(0, 100)
+        val subBass = params.subBass.coerceIn(0, 100)
+        val room = params.room.coerceIn(0, 100)
+        val reverb = params.reverb.coerceIn(0, 100)
+
+        virtualizer?.let { fx ->
+            try {
+                fx.setStrength((width * 10).coerceIn(0, 1000).toShort())
+                fx.enabled = is3dSurroundOn
+            } catch (_: Throwable) {}
+        }
+        bassBoost?.let { fx ->
+            try {
+                fx.setStrength(((bass + subBass) * 5).coerceIn(0, 1000).toShort())
+                fx.enabled = is3dSurroundOn
+            } catch (_: Throwable) {}
+        }
+        presetReverb?.let { fx ->
+            try {
+                val preset = when {
+                    reverb <= 0 -> PresetReverb.PRESET_NONE
+                    room < 25 -> PresetReverb.PRESET_SMALLROOM
+                    room < 50 -> PresetReverb.PRESET_MEDIUMHALL
+                    room < 78 -> PresetReverb.PRESET_LARGEHALL
+                    else -> PresetReverb.PRESET_PLATE
+                }
+                fx.preset = preset
+                fx.enabled = is3dSurroundOn && reverb > 0
+            } catch (_: Throwable) {}
+        }
+        equalizer?.let { fx ->
+            try {
+                if (fx.numberOfBands > 0) {
+                    val minLevel = fx.bandLevelRange[0].toInt()
+                    val maxLevel = fx.bandLevelRange[1].toInt()
+                    for (i in 0 until fx.numberOfBands) {
+                        val center = fx.getCenterFreq(i.toShort()) / 1000f
+                        val targetDb = when {
+                            center < 120f -> ((bass - 50) / 50f) * 450f + ((subBass - 50) / 50f) * 250f
+                            center < 250f -> ((bass - 50) / 50f) * 350f
+                            center > 4000f -> ((params.treble - 50) / 50f) * 350f
+                            else -> 0f
+                        }
+                        fx.setBandLevel(i.toShort(), targetDb.toInt().coerceIn(minLevel, maxLevel).toShort())
+                    }
+                }
+                fx.enabled = is3dSurroundOn
+            } catch (_: Throwable) {}
+        }
+    }
+
+    private fun releaseNativeAudioEffects() {
+        native3dAvailable = false
+        try { virtualizer?.enabled = false } catch (_: Throwable) {}
+        try { bassBoost?.enabled = false } catch (_: Throwable) {}
+        try { presetReverb?.enabled = false } catch (_: Throwable) {}
+        try { equalizer?.enabled = false } catch (_: Throwable) {}
+        try { dynamicsProcessing?.enabled = false } catch (_: Throwable) {}
+        try { virtualizer?.release() } catch (_: Throwable) {}
+        try { bassBoost?.release() } catch (_: Throwable) {}
+        try { presetReverb?.release() } catch (_: Throwable) {}
+        try { equalizer?.release() } catch (_: Throwable) {}
+        try { dynamicsProcessing?.release() } catch (_: Throwable) {}
+        virtualizer = null
+        bassBoost = null
+        presetReverb = null
+        equalizer = null
+        dynamicsProcessing = null
+        dspInitialized = false
     }
 
     private fun turn3dOn() {
@@ -11375,6 +11496,8 @@ class OnniVideoPlayerOverlay(
         ticks3d = 0
         is3dSurroundOn = true
         tvAudio3dValue.text = "ON"
+        initializeNativeAudioEffects()
+        applyNativeAudioParams(Sound3D.load(activity))
         handler.removeCallbacks(sound3dTicker)
         handler.post(sound3dTicker)
     }
@@ -11394,6 +11517,7 @@ class OnniVideoPlayerOverlay(
         is3dSurroundOn = false
         handler.removeCallbacks(sound3dTicker)
         webView?.let { Sound3D.disable(it) }
+        releaseNativeAudioEffects()
     }
 
     private fun currentVideoFingerprint(): String {
@@ -12576,6 +12700,7 @@ function isolate(doc) {
         removeAlohaShield()
     }
 }
+
 ''',
 
     "app/src/main/java/com/onni/browser/HeartNavBar.kt": r'''/**
